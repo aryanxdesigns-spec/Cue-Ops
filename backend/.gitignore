@@ -1,0 +1,6 @@
+.env
+.env.saas
+__pycache__/
+*.py[cod]
+.venv/
+venv/
