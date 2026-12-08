@@ -9,8 +9,8 @@ from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from .config import SaaSSettings
 
-CLUB_DATABASE_PREFIX = "cueops_club_"
-_CLUB_DATABASE_RE = re.compile(r"^cueops_club_[a-f0-9]{32}$")
+CLUB_DATABASE_PREFIX = "club_"
+_CLUB_DATABASE_RE = re.compile(r"^club_[a-f0-9]{32}$")
 
 _client: Optional[AsyncIOMotorClient] = None
 _platform_db: Optional[AsyncIOMotorDatabase] = None

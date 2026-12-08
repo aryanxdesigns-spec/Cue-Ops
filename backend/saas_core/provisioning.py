@@ -20,7 +20,7 @@ def make_club_id() -> str:
 
 def make_database_name() -> str:
     # Never derive a database name from user input.
-    return f"cueops_club_{uuid.uuid4().hex}"
+    return f"club_{uuid.uuid4().hex}"
 
 
 def make_slug(name: str) -> str:
