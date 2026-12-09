@@ -1,5 +1,5 @@
 
-import { useState, Suspense } from "react";
+import { useState, Suspense, useEffect } from "react";
 import { NavLink, Outlet, Link, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import api from "@/lib/api";
 
 const links = [
   { to: "/memberships", end: true, label: "Overview", icon: LayoutDashboard },
@@ -24,6 +25,11 @@ export default function MembershipLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [club, setClub] = useState("Sadda Adda Snooker");
+
+  useEffect(() => {
+    api.get("/club").then((r) => setClub(r.data.name)).catch(() => {});
+  }, []);
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -130,7 +136,7 @@ export default function MembershipLayout() {
       {/* Main content */}
       <div className="flex-1 min-w-0 w-0 h-full min-h-0 flex flex-col lg:ml-56">
 
-        <header className="h-16 shrink-0 border-b border-[#1c1c1c] flex items-center gap-3 px-4 sm:px-6 lg:px-8 bg-[#0A0A0A]">
+        <header className="relative h-16 shrink-0 border-b border-[#1c1c1c] flex items-center gap-3 px-4 sm:px-6 lg:px-8 bg-[#0A0A0A]">
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -141,10 +147,19 @@ export default function MembershipLayout() {
           >
             <Menu className="w-5 h-5" />
           </button>
-
-          <h1 className="font-bold text-lg sm:text-xl truncate">
-            Membership Management
-          </h1>
+          <h1 className="font-bold text-lg sm:text-xl truncate">Membership Management</h1>
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-220px)] sm:w-auto sm:max-w-[45%] pointer-events-none">
+            <div className="text-base sm:text-xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 sm:gap-3 rounded-xl border border-[#262626] bg-[#141414] px-2.5 sm:px-3 py-2 max-w-[46vw] ml-auto" aria-label={`Signed in as ${user?.name || "user"}, ${user?.role || "user"}`}>
+            <div className="w-8 h-8 rounded-full bg-green-700/15 border border-green-700/30 flex items-center justify-center shrink-0 text-green-400 text-xs font-bold">{(user?.name || "U").trim().charAt(0).toUpperCase()}</div>
+            <div className="min-w-0 text-right leading-tight">
+              <div className="text-[10px] sm:text-xs text-gray-300 whitespace-nowrap">
+                Hi, <span className="text-white font-semibold">{user?.name || "there"}</span>{" "}
+                <span className="text-green-400 font-semibold capitalize">({user?.role || "user"})</span>
+              </div>
+            </div>
+          </div>
         </header>
 
         <main className="w-full min-w-0 flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-4 sm:p-6 lg:p-8">

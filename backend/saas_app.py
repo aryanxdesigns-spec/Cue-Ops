@@ -1,5 +1,9 @@
 from __future__ import annotations
+from pathlib import Path
+from dotenv import load_dotenv
+from fastapi import Body, Depends, FastAPI, HTTPException, status
 
+load_dotenv(Path(__file__).resolve().parent / ".env.saas")
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import os
@@ -210,6 +214,77 @@ async def super_admin_extend_trial(
         }},
     )
     return {"ok": True, "club_id": club_id, "trial_ends_at": new_end}
+
+
+@app.post("/api/super-admin/clubs/{club_id}/reduce-trial")
+async def super_admin_reduce_trial(
+    club_id: str,
+    body: dict = Body(...),
+    admin=Depends(require_platform_admin),
+):
+    days = body.get("days")
+
+    if isinstance(days, bool) or not isinstance(days, int) or days < 1 or days > 365:
+        raise HTTPException(
+            status_code=400,
+            detail="Days must be a whole number between 1 and 365",
+        )
+
+    platform = get_platform_db()
+
+    subscription = await platform.subscriptions.find_one({
+        "club_id": club_id
+    })
+
+    if not subscription:
+        raise HTTPException(
+            status_code=404,
+            detail="Subscription not found",
+        )
+
+    if subscription.get("status") != "trial":
+        raise HTTPException(
+            status_code=400,
+            detail="Only trial subscriptions can be reduced",
+        )
+
+    now = datetime.now(timezone.utc)
+    current_end = subscription.get("ends_at")
+
+    if not current_end:
+        raise HTTPException(
+            status_code=400,
+            detail="Trial end date not found",
+        )
+
+    # MongoDB may return a naive UTC datetime.
+    if current_end.tzinfo is None:
+        current_end = current_end.replace(tzinfo=timezone.utc)
+
+    new_end = current_end - timedelta(days=days)
+
+    if new_end <= now:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot reduce the trial beyond its remaining time",
+        )
+
+    await platform.subscriptions.update_one(
+        {"club_id": club_id},
+        {
+            "$set": {
+                "ends_at": new_end,
+                "updated_at": now,
+            }
+        },
+    )
+
+    return {
+        "ok": True,
+        "club_id": club_id,
+        "days_reduced": days,
+        "trial_ends_at": new_end,
+    }
 
 
 @app.get("/api/club/me")

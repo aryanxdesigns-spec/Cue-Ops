@@ -207,9 +207,8 @@ export default function Sessions() {
   const [clearSessionTarget, setClearSessionTarget] = useState(null);
   const [exhaustionTarget, setExhaustionTarget] = useState(null);
   const [exhaustionDuration, setExhaustionDuration] = useState(30);
-  const [timerPromptTarget, setTimerPromptTarget] = useState(null);
+  const [pendingTimerPrompts, setPendingTimerPrompts] = useState([]);
   const dismissedExhaustionIdRef = useRef(null);
-  const dismissedTimerPromptIdRef = useRef(null);
   const navigate = useNavigate();
 
   const load = async () => {
@@ -219,10 +218,11 @@ export default function Sessions() {
     ]);
     setSessions(s.data);
     setSnacks(sn.data);
-    const pendingTimerPrompts = (s.data || []).filter((x) => x.game_timer_enabled && x.timer_mode === "awaiting_decision");
-    if (pendingTimerPrompts.length === 0) dismissedTimerPromptIdRef.current = null;
-    const timerPrompt = pendingTimerPrompts.find((x) => x.id !== dismissedTimerPromptIdRef.current);
-    setTimerPromptTarget(timerPrompt || null);
+    setPendingTimerPrompts(
+      (s.data || []).filter(
+        (x) => x.game_timer_enabled && x.timer_mode === "awaiting_decision",
+      ),
+    );
     const exhausted = (s.data || []).find((x) =>
       x.billing_type === "membership" &&
       x.game_type === "ps5" &&
@@ -317,8 +317,6 @@ export default function Sessions() {
     try {
       await api.post(`/sessions/${session.id}/timer/continue`);
       toast.success("Count-up timer started · ₹5 per minute");
-      dismissedTimerPromptIdRef.current = session.id;
-      setTimerPromptTarget(null);
       await load();
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -330,8 +328,6 @@ export default function Sessions() {
     try {
       await api.post(`/sessions/${session.id}/timer/extend`, { duration_minutes: durationMinutes });
       toast.success(`${durationMinutes}-minute timer started`);
-      dismissedTimerPromptIdRef.current = session.id;
-      setTimerPromptTarget(null);
       await load();
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -340,8 +336,6 @@ export default function Sessions() {
 
   const endExpiredTimer = async (session) => {
     if (!canEnd) return;
-    dismissedTimerPromptIdRef.current = session.id;
-    setTimerPromptTarget(null);
     await openEndModal(session);
   };
 
@@ -542,6 +536,7 @@ export default function Sessions() {
         </div>
       )}
 
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {sessions.map((s) => {
           const e = computeBill(
@@ -567,6 +562,7 @@ export default function Sessions() {
           const membershipRemaining = s.membership_state
             ? Math.max(0, Math.floor(Number(s.membership_state.remaining_seconds_today || 0) - (!s.is_paused && s.membership_state.as_of ? (Date.now() - new Date(s.membership_state.as_of).getTime()) / 1000 : 0)))
             : 0;
+          const timerPromptTarget = pendingTimerPrompts.find((x) => x.id === s.id);
           return (
             <div
               key={s.id}
@@ -753,8 +749,11 @@ export default function Sessions() {
                 </button>}
               </div>
 
-              {timerPromptTarget?.id === s.id && (canExtend || canResume || canEnd) && (
-                <div className="absolute inset-0 z-[75] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+              {!endModal && !exhaustionTarget && timerPromptTarget && (canExtend || canResume || canEnd) && (
+                <div
+                  className="absolute inset-0 z-[75] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+                  data-testid={`timer-prompt-${s.table_number}`}
+                >
                   <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#141414] p-6 space-y-4 shadow-2xl">
                     <div className="text-xs uppercase tracking-[0.2em] text-amber-400 font-bold">Timer completed</div>
                     <h3 className="text-xl font-bold">Table {timerPromptTarget.table_number} · Continue playing?</h3>
@@ -979,9 +978,6 @@ export default function Sessions() {
               console.error(e);
             }
 
-            if (endModal?.session?.game_timer_enabled && endModal.session.timer_mode === "awaiting_decision") {
-              dismissedTimerPromptIdRef.current = null;
-            }
             setBillingSessionId(null);
             setBillingResumeSessionId(null);
             setEndModal(null);

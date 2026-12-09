@@ -140,6 +140,29 @@ def local_now():
     return now_utc().astimezone(get_club_timezone())
 
 
+async def _generate_invoice_no():
+    """Generate a unique, yearly sequential invoice number across all invoice types."""
+    year = local_now().strftime("%y")
+    counter = await db.counters.find_one_and_update(
+        {"_id": f"invoice_sequence_{year}"},
+        {"$inc": {"sequence": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    sequence = int(counter["sequence"])
+    letter_index = (sequence - 1) // 999
+    number = ((sequence - 1) % 999) + 1
+    # Continue alphabetically if a year ever exceeds 999 invoices per letter.
+    letters = ""
+    value = letter_index
+    while True:
+        letters = chr(ord("A") + (value % 26)) + letters
+        value = value // 26 - 1
+        if value < 0:
+            break
+    return f"INV-{letters}{number:03d}-{year}"
+
+
 def local_day_range(day=None):
     day = day or local_now().date()
 
@@ -2201,6 +2224,7 @@ async def create_food_order(
 
     order = {
         "id": str(uuid.uuid4()),
+        "invoice_no": await _generate_invoice_no() if order_status == "completed" else None,
         "customer_name": (body.customer_name or "").strip(),
         "items": order_items,
         "total": round(total, 2),
@@ -2305,6 +2329,7 @@ async def complete_food_order(
             "final_total": final_total,
             "payment_method": payment_method,
             "paid_at": iso(now_utc()),
+            "invoice_no": await _generate_invoice_no(),
             "completed_by": user["id"],
             "completed_by_name": user.get("name", ""),
         }
@@ -3061,12 +3086,7 @@ async def create_managed_member(
     payment_id = None
     if payment_amount > 0:
         payment_id = str(uuid.uuid4())
-        payment_invoice = (
-            "MEM-"
-            + now_utc().strftime("%Y%m%d")
-            + "-"
-            + member["id"][:6].upper()
-        )
+        payment_invoice = await _generate_invoice_no()
         payment_doc = {
             "id": payment_id,
             "membership_id": member["id"],
@@ -4522,7 +4542,7 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
 
     grand_total_exact = round(subtotal + tax_amount, 2)
     grand_total = int(round(grand_total_exact))  # nearest whole rupee — frozen
-    invoice_no = "INV-" + datetime.now().strftime("%Y%m%d") + "-" + s["id"][:6].upper()
+    invoice_no = await _generate_invoice_no()
 
     # Auto-ended sessions are invoiced as credit/outstanding, never as collected cash.
     split_payments = []
@@ -4621,6 +4641,7 @@ class CustomerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     mobile: str = Field(min_length=10, max_length=10, pattern=r"^[6-9][0-9]{9}$")
     initial_amount: float = Field(default=0, ge=0, le=100000000)
+    initial_balance_type: Literal["advance", "outstanding"] = "advance"
     initial_method: Literal["cash", "upi", "card", "bank"] = "cash"
 
 class CustomerUpdate(BaseModel):
@@ -4923,24 +4944,60 @@ async def khata_create_customer(body: CustomerCreate, user=Depends(require_permi
         async with mongo_session.start_transaction():
             await db.customers.insert_one(customer, session=mongo_session)
             if initial_paise > 0:
-                opening_payment = await _khata_apply_payment(
-                    customer["id"], initial_paise, body.initial_method,
-                    "Opening balance received while creating customer account",
-                    user, mongo_session,
-                    idempotency_key=f"opening-{customer['id']}",
-                )
+                if body.initial_balance_type == "advance":
+                    opening_payment = await _khata_apply_payment(
+                        customer["id"], initial_paise, body.initial_method,
+                        "Opening advance received while creating customer account",
+                        user, mongo_session,
+                        idempotency_key=f"opening-{customer['id']}",
+                    )
+                    summary = await _khata_refresh_account(customer["id"], mongo_session)
+                    await db.customer_ledger.update_one(
+                        {"id": opening_payment["id"]},
+                        {"$set": {
+                            "outstanding_after_paise": summary["outstanding_paise"],
+                            "advance_after_paise": summary["advance_paise"],
+                            "is_opening_payment": True,
+                        }},
+                        session=mongo_session,
+                    )
+                    customer["opening_payment_transaction_id"] = opening_payment["transaction_id"]
+                else:
+                    now = now_utc()
+                    invoice_id = str(uuid.uuid4())
+                    credit_reference = _khata_ref("CRD")
+                    invoice_no = await _generate_invoice_no()
+                    await db.customer_credit_invoices.insert_one({
+                        "id": invoice_id,
+                        "invoice_no": invoice_no,
+                        "credit_reference": credit_reference,
+                        "customer_id": customer["id"],
+                        "session_id": None,
+                        "source_type": "opening_balance",
+                        "customer_name_at_time": name,
+                        "amount_paise": initial_paise,
+                        "remaining_paise": initial_paise,
+                        "status": "open",
+                        "idempotency_key": f"opening-outstanding-{customer['id']}",
+                        "created_at": iso(now),
+                        "created_by": user.get("id"),
+                        "created_by_name": user.get("name", ""),
+                    }, session=mongo_session)
+                    await db.customer_ledger.insert_one({
+                        "id": str(uuid.uuid4()),
+                        "transaction_id": credit_reference,
+                        "customer_id": customer["id"],
+                        "type": "credit_add",
+                        "amount_paise": initial_paise,
+                        "invoice_id": invoice_id,
+                        "source_type": "opening_balance",
+                        "sequence": 1,
+                        "created_at": iso(now),
+                        "created_by": user.get("id"),
+                        "created_by_name": user.get("name", ""),
+                    }, session=mongo_session)
                 summary = await _khata_refresh_account(customer["id"], mongo_session)
-                await db.customer_ledger.update_one(
-                    {"id": opening_payment["id"]},
-                    {"$set": {
-                        "outstanding_after_paise": summary["outstanding_paise"],
-                        "advance_after_paise": summary["advance_paise"],
-                        "is_opening_payment": True,
-                    }},
-                    session=mongo_session,
-                )
                 customer.update(summary)
-                customer["opening_payment_transaction_id"] = opening_payment["transaction_id"]
     customer.pop("_id", None)
     customer["outstanding"] = _paise_to_money(customer.get("outstanding_paise", 0))
     customer["advance"] = _paise_to_money(customer.get("advance_paise", 0))
@@ -5173,7 +5230,7 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
     end_value = snapshot.get("end_time") or iso(now)
     credit_reference = _khata_ref("CRD")
     invoice_id = str(uuid.uuid4())
-    invoice_no = "INV-" + local_now().strftime("%Y%m%d") + "-" + session_id[:6].upper()
+    invoice_no = await _generate_invoice_no()
     payment_result = None
 
     async with await client.start_session() as mongo_session:
@@ -5186,6 +5243,7 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
                 raise HTTPException(status_code=409, detail="This session has already been added to customer credit")
             invoice = {
                 "id": invoice_id,
+                "invoice_no": invoice_no,
                 "credit_reference": credit_reference,
                 "customer_id": body.customer_id,
                 "session_id": session_id,
@@ -6957,7 +7015,7 @@ async def report_payments(
             {
                 "id": f"food-{order['id']}",
                 "food_order_id": order["id"],
-                "invoice_no": f"FOOD-{order['id'][:6].upper()}",
+                "invoice_no": order.get("invoice_no") or "",
                 "amount": float(
                     order.get(
                         "final_total",

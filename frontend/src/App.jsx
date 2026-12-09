@@ -15,6 +15,7 @@ const Sessions = lazy(() => import("@/pages/Sessions"));
 const Snacks = lazy(() => import("@/pages/Snacks"));
 const FoodOrders = lazy(() => import("@/pages/FoodOrders"));
 const Reports = lazy(() => import("@/pages/Reports"));
+const ReportsLayout = lazy(() => import("@/pages/ReportsLayout"));
 const Expenses = lazy(() => import("@/pages/Expenses"));
 const Staff = lazy(() => import("@/pages/Staff"));
 const Settings = lazy(() => import("@/pages/Settings"));
@@ -55,12 +56,15 @@ export default function App() {
       <Route path="/tables" element={<Protected perm="view_tables"><Tables /></Protected>} />
       <Route path="/sessions" element={<Protected perm="view_sessions"><Sessions /></Protected>} />
       <Route path="/snacks" element={<Protected perm="view_snacks"><Snacks /></Protected>} />
-      <Route path="/reports" element={<Protected perm="view_reports"><Reports /></Protected>} />
       <Route path="/expenses" element={<Protected perm="view_expenses"><Expenses /></Protected>} />
       <Route path="/staff" element={<Protected perm="view_staff"><Staff /></Protected>} />
       <Route path="/settings" element={<Protected perm="view_settings"><Settings /></Protected>} />
       <Route path="/bill/:id" element={<Bill />} />
       <Route path="/food-orders" element={<Protected perm="view_food_orders"><FoodOrders /></Protected>} />
+    </Route>
+    <Route path="/reports" element={<Protected perm="view_reports"><ReportsLayout /></Protected>}>
+      <Route index element={<Navigate to="overview" replace />} />
+      <Route path=":section" element={<Protected perm="view_reports"><Reports /></Protected>} />
     </Route>
     <Route path="/credit" element={<Protected perm="view_credit"><CreditLayout /></Protected>}>
       <Route index element={<CreditOverview />} />

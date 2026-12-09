@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import api, { inr, formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -219,6 +220,7 @@ function DatePicker({
 
 export default function Reports() {
   const { can } = useAuth();
+  const location = useLocation();
   const tabs = [
     { key: "overview", label: "Overview", perm: "view_reports" },
     { key: "revenue", label: "Revenue", perm: "view_revenue" },
@@ -228,7 +230,10 @@ export default function Reports() {
     { key: "snacks", label: "Snacks", perm: "view_revenue" },
   ].filter((t) => can(t.perm));
 
-  const [tab, setTab] = useState(tabs[0]?.key || "overview");
+  const requestedTab = location.pathname.split("/")[2] || "overview";
+  const tab = tabs.some((item) => item.key === requestedTab)
+    ? requestedTab
+    : tabs[0]?.key || "overview";
   const [period, setPeriod] = useState("monthly");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -253,22 +258,9 @@ export default function Reports() {
             Reports
           </h1>
           <p className="text-gray-400 mt-2 text-sm">
-            Financial and operational analytics — tap a tab to switch view.
+            Financial and operational analytics.
           </p>
         </div>
-      </div>
-
-      <div className="flex gap-2 flex-wrap border-b border-[#262626]">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            data-testid={`rep-tab-${t.key}`}
-            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 transition-all ${tab === t.key ? "border-green-600 text-white" : "border-transparent text-gray-500 hover:text-gray-300"}`}
-          >
-            {t.label}
-          </button>
-        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
