@@ -26,8 +26,9 @@ from saas_core.schemas import (
     ExtendTrialRequest,
     SuperAdminLoginRequest,
     ClubStatusUpdate,
+    UpdateClubRequest,
 )
-from saas_core.security import bind_tenant_database, require_platform_admin
+from saas_core.security import bind_tenant_database, require_platform_admin, hash_password
 
 # Import the existing club API only in isolated SaaS mode. main.py then uses
 # TenantDatabaseProxy and cannot create a connection to the legacy production DB.
@@ -160,6 +161,80 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
             "trial_ends_at": subscription.get("ends_at"),
         })
     return result
+
+
+@app.patch("/api/super-admin/clubs/{club_id}")
+async def super_admin_update_club(
+    club_id: str,
+    body: UpdateClubRequest,
+    admin=Depends(require_platform_admin),
+):
+    platform = get_platform_db()
+    club = await platform.clubs.find_one({"_id": club_id})
+    if not club:
+        raise HTTPException(status_code=404, detail="Club not found")
+
+    database_name = club.get("database_name")
+    if not database_name:
+        raise HTTPException(status_code=500, detail="Club database is not configured")
+
+    owner_identity = await platform.login_identities.find_one(
+        {"club_id": club_id, "role": "club_admin"},
+        {"_id": 0, "user_id": 1},
+    )
+    if not owner_identity:
+        raise HTTPException(status_code=404, detail="Club owner login identity was not found")
+
+    user_id = owner_identity["user_id"]
+    normalized_email = str(body.owner_email).strip().lower()
+    duplicate_email = await platform.login_identities.find_one(
+        {
+            "club_id": club_id,
+            "email_normalized": normalized_email,
+            "user_id": {"$ne": user_id},
+        },
+        {"_id": 1},
+    )
+    if duplicate_email:
+        raise HTTPException(status_code=409, detail="This email is already used by another user in this club")
+
+    tenant_db = get_client()[database_name]
+    owner_user = await tenant_db.users.find_one({"id": user_id}, {"_id": 0, "id": 1})
+    if not owner_user:
+        raise HTTPException(status_code=404, detail="Club owner account was not found")
+
+    now = datetime.now(timezone.utc)
+    user_updates = {"name": body.owner_name, "email": normalized_email}
+    if body.owner_password:
+        user_updates["password_hash"] = hash_password(body.owner_password)
+
+    await tenant_db.users.update_one({"id": user_id}, {"$set": user_updates})
+    await platform.login_identities.update_one(
+        {"club_id": club_id, "user_id": user_id},
+        {"$set": {"email_normalized": normalized_email, "updated_at": now}},
+    )
+    await platform.clubs.update_one(
+        {"_id": club_id},
+        {"$set": {
+            "name": body.club_name,
+            "owner_name": body.owner_name,
+            "owner_email": normalized_email,
+            "updated_at": now,
+        }},
+    )
+    await tenant_db.settings.update_one(
+        {"key": "saas_club_metadata", "club_id": club_id},
+        {"$set": {"club_name": body.club_name, "updated_at": now.isoformat()}},
+    )
+
+    return {
+        "ok": True,
+        "club_id": club_id,
+        "club_name": body.club_name,
+        "owner_name": body.owner_name,
+        "owner_email": normalized_email,
+        "password_updated": bool(body.owner_password),
+    }
 
 
 @app.patch("/api/super-admin/clubs/{club_id}/status")

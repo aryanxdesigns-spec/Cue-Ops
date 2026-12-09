@@ -3,7 +3,7 @@ import {
   Activity, AlertCircle, ArrowDownRight, ArrowUpRight, Building2, Check,
   ChevronDown, Clock3, Command, CreditCard, LayoutDashboard, LogOut,
   Menu, Plus, RefreshCw, Search, Settings, ShieldCheck, SlidersHorizontal,
-  Users, X, CalendarDays, Ban, RotateCcw, Eye, LoaderCircle
+  Users, X, CalendarDays, Ban, RotateCcw, Eye, LoaderCircle, Pencil
 } from 'lucide-react';
 
 const TOKEN_KEY = 'cueops_platform_token';
@@ -32,6 +32,9 @@ function App() {
   const [createBusy, setCreateBusy] = useState(false);
   const [selectedClub, setSelectedClub] = useState(null);
   const [actionBusy, setActionBusy] = useState('');
+  const [editingClub, setEditingClub] = useState(null);
+  const [editForm, setEditForm] = useState({ club_name: '', owner_name: '', owner_email: '', owner_password: '' });
+  const [editBusy, setEditBusy] = useState(false);
 
   const request = useCallback(async (path, options = {}, authToken = token) => {
     if (!API_BASE || API_BASE.includes('YOUR-BACKEND-DOMAIN')) throw new Error('Set the backend URL in super-admin/public/config.js before signing in.');
@@ -82,6 +85,32 @@ function App() {
       await loadClubs(true); setPage('clubs');
     } catch (err) { setError(err.message); }
     finally { setCreateBusy(false); }
+  };
+
+  const openEditClub = (club) => {
+    setEditingClub(club);
+    setEditForm({ club_name: club.club_name || '', owner_name: club.owner_name || '', owner_email: club.owner_email || '', owner_password: '' });
+    setError('');
+    setNotice('');
+  };
+
+  const saveClubEdits = async (event) => {
+    event.preventDefault();
+    if (!editingClub) return;
+    setEditBusy(true); setError(''); setNotice('');
+    try {
+      const payload = {
+        club_name: editForm.club_name.trim(),
+        owner_name: editForm.owner_name.trim(),
+        owner_email: editForm.owner_email.trim(),
+        ...(editForm.owner_password ? { owner_password: editForm.owner_password } : {}),
+      };
+      await request(`/api/super-admin/clubs/${encodeURIComponent(editingClub.club_id)}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      setNotice(`Updated ${payload.club_name}. Owner login details have been updated.`);
+      setEditingClub(null);
+      await loadClubs(true);
+    } catch (err) { setError(err.message); }
+    finally { setEditBusy(false); }
   };
 
   const runClubAction = async (club, action) => {
@@ -143,11 +172,12 @@ function App() {
         {error && <div className="alert alert-error"><AlertCircle size={17}/><span>{error}</span><button onClick={() => setError('')}><X size={15}/></button></div>}
         {notice && <div className="alert alert-success"><Check size={17}/><span>{notice}</span><button onClick={() => setNotice('')}><X size={15}/></button></div>}
         {page === 'overview' && <Overview stats={stats} clubs={clubs} loading={loading} onCreate={createClub} form={createForm} setForm={setCreateForm} busy={createBusy} onNavigate={setPage} onSelect={setSelectedClub}/>}
-        {page === 'clubs' && <ClubList clubs={filteredClubs} allCount={clubs.length} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} loading={loading} onSelect={setSelectedClub} onAction={runClubAction} actionBusy={actionBusy}/>}
+        {page === 'clubs' && <ClubList clubs={filteredClubs} allCount={clubs.length} search={search} setSearch={setSearch} filter={filter} setFilter={setFilter} loading={loading} onSelect={setSelectedClub} onEdit={openEditClub} onAction={runClubAction} actionBusy={actionBusy}/>}
         {page === 'trials' && <TrialList clubs={filteredClubs.filter(c => c.subscription_status === 'trial')} search={search} setSearch={setSearch} onSelect={setSelectedClub} onExtend={c => runClubAction(c, 'extend')} onReduce={c => runClubAction(c, 'reduce')} actionBusy={actionBusy}/>}
         {page === 'access' && <AccessList clubs={clubs} onAction={runClubAction} actionBusy={actionBusy} onSelect={setSelectedClub}/>}
       </div>
     </main>
+    {editingClub && <EditClubModal club={editingClub} form={editForm} setForm={setEditForm} onSubmit={saveClubEdits} onClose={() => setEditingClub(null)} busy={editBusy}/>}
     {selectedClub && <ClubModal club={selectedClub} onClose={() => setSelectedClub(null)} onAction={runClubAction} actionBusy={actionBusy}/>}
   </div>;
 }
@@ -165,13 +195,13 @@ function Overview({ stats, clubs, loading, onCreate, form, setForm, busy, onNavi
   </>;
 }
 
-function ClubList({ clubs, allCount, search, setSearch, filter, setFilter, loading, onSelect, onAction, actionBusy }) {
-  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>All clubs</h2><p>Manage tenant details, trial periods and access.</p></div><div className="toolbar-controls"><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search club or owner…"/></div><div className="select-wrap"><SlidersHorizontal size={15}/><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All clubs</option><option value="trial">Trials running</option><option value="expired">Expired</option><option value="suspended">Suspended</option><option value="active">Active access</option></select><ChevronDown size={14}/></div></div></div><div className="table-meta">Showing <strong>{clubs.length}</strong> of {allCount} clubs</div><div className="table-scroll"><table><thead><tr><th>Club</th><th>Owner</th><th>Access status</th><th>Trial started</th><th>Trial ends</th><th>Remaining</th><th className="right">Actions</th></tr></thead><tbody>{clubs.map(c=><ClubRow key={c.club_id} club={c} onSelect={onSelect} onAction={onAction} actionBusy={actionBusy}/>)}</tbody></table>{!clubs.length && <EmptyState text={loading ? 'Loading clubs…' : 'No clubs match your filters.'}/>}</div></section>;
+function ClubList({ clubs, allCount, search, setSearch, filter, setFilter, loading, onSelect, onEdit, onAction, actionBusy }) {
+  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>All clubs</h2><p>Manage tenant details, trial periods and access.</p></div><div className="toolbar-controls"><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search club or owner…"/></div><div className="select-wrap"><SlidersHorizontal size={15}/><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All clubs</option><option value="trial">Trials running</option><option value="expired">Expired</option><option value="suspended">Suspended</option><option value="active">Active access</option></select><ChevronDown size={14}/></div></div></div><div className="table-meta">Showing <strong>{clubs.length}</strong> of {allCount} clubs</div><div className="table-scroll"><table><thead><tr><th>Club</th><th>Owner</th><th>Access status</th><th>Trial started</th><th>Trial ends</th><th>Remaining</th><th className="right">Actions</th></tr></thead><tbody>{clubs.map(c=><ClubRow key={c.club_id} club={c} onSelect={onSelect} onEdit={onEdit} onAction={onAction} actionBusy={actionBusy}/>)}</tbody></table>{!clubs.length && <EmptyState text={loading ? 'Loading clubs…' : 'No clubs match your filters.'}/>}</div></section>;
 }
 
-function ClubRow({ club, onSelect, onAction, actionBusy }) {
+function ClubRow({ club, onSelect, onEdit, onAction, actionBusy }) {
   const remaining = daysRemaining(club.trial_ends_at); const active = club.status === 'active';
-  return <tr><td><button className="club-name-button" onClick={()=>onSelect(club)}><span className="club-avatar small">{initials(club.club_name)}</span><span><strong>{club.club_name}</strong><small>{club.club_code || club.club_id}</small></span></button></td><td><strong className="owner-name">{club.owner_name || '—'}</strong><small className="cell-sub">{club.owner_email || '—'}</small></td><td><StatusPill club={club}/></td><td>{formatDate(club.trial_starts_at || club.created_at)}</td><td>{formatDate(club.trial_ends_at)}</td><td><span className={`remaining ${remaining < 0 ? 'expired' : remaining <= 3 ? 'warning' : ''}`}>{remaining < 0 ? 'Expired' : `${remaining} days`}</span></td><td><div className="row-actions"><button className="mini-btn" title="View details" onClick={()=>onSelect(club)}><Eye size={15}/></button><button className="mini-btn" title="Extend trial" disabled={!!actionBusy} onClick={()=>onAction(club,'extend')}>+7d</button>{club.subscription_status === 'trial' && remaining > 0 && <button className="mini-btn" title="Reduce trial" disabled={!!actionBusy} onClick={()=>onAction(club,'reduce')}>−d</button>}<button className={`mini-btn ${active ? 'danger-mini' : 'success-mini'}`} disabled={!!actionBusy} onClick={()=>onAction(club,active?'suspend':'activate')}>{active ? <Ban size={14}/> : <RotateCcw size={14}/>}</button></div></td></tr>;
+  return <tr><td><button className="club-name-button" onClick={()=>onSelect(club)}><span className="club-avatar small">{initials(club.club_name)}</span><span><strong>{club.club_name}</strong><small>{club.club_code || club.club_id}</small></span></button></td><td><strong className="owner-name">{club.owner_name || '—'}</strong><small className="cell-sub">{club.owner_email || '—'}</small></td><td><StatusPill club={club}/></td><td>{formatDate(club.trial_starts_at || club.created_at)}</td><td>{formatDate(club.trial_ends_at)}</td><td><span className={`remaining ${remaining < 0 ? 'expired' : remaining <= 3 ? 'warning' : ''}`}>{remaining < 0 ? 'Expired' : `${remaining} days`}</span></td><td><div className="row-actions"><button className="mini-btn" title="View details" onClick={()=>onSelect(club)}><Eye size={15}/></button><button className="mini-btn" title="Edit club and owner details" onClick={()=>onEdit(club)}><Pencil size={14}/></button><button className="mini-btn" title="Extend trial" disabled={!!actionBusy} onClick={()=>onAction(club,'extend')}>+7d</button>{club.subscription_status === 'trial' && remaining > 0 && <button className="mini-btn" title="Reduce trial" disabled={!!actionBusy} onClick={()=>onAction(club,'reduce')}>−d</button>}<button className={`mini-btn ${active ? 'danger-mini' : 'success-mini'}`} disabled={!!actionBusy} onClick={()=>onAction(club,active?'suspend':'activate')}>{active ? <Ban size={14}/> : <RotateCcw size={14}/>}</button></div></td></tr>;
 }
 
 function TrialList({ clubs, search, setSearch, onSelect, onExtend, onReduce, actionBusy }) {
@@ -182,6 +212,21 @@ function AccessList({ clubs, onAction, actionBusy, onSelect }) {
   const blocked=clubs.filter(c=>c.status==='suspended'||daysRemaining(c.trial_ends_at)<0);
   const enabled=clubs.filter(c=>c.status==='active'&&daysRemaining(c.trial_ends_at)>=0);
   return <div className="access-layout"><section className="panel access-summary"><div className="access-summary-icon"><ShieldCheck size={22}/></div><div><h2>Access overview</h2><p>Access changes take effect through the platform authentication checks.</p></div><div className="access-summary-numbers"><div><strong>{enabled.length}</strong><span>Enabled</span></div><div><strong>{blocked.length}</strong><span>Needs attention</span></div></div></section><section className="panel table-panel"><div className="table-toolbar"><div><h2>Access requiring attention</h2><p>Suspended clubs and expired trials.</p></div><span className="attention-tag">{blocked.length} flagged</span></div><div className="access-list">{blocked.map(c=><div className="access-row" key={c.club_id}><div className="club-avatar">{initials(c.club_name)}</div><div className="access-copy"><strong>{c.club_name}</strong><span>{c.owner_email}</span></div><StatusPill club={c}/><div className="access-reason">{c.status==='suspended'?'Manually suspended': 'Trial expired'}</div><div className="row-actions"><button className="mini-btn" onClick={()=>onSelect(c)}><Eye size={15}/></button>{c.status==='suspended'&&<button className="mini-btn success-mini" disabled={!!actionBusy} onClick={()=>onAction(c,'activate')}><RotateCcw size={14}/> Restore</button>}{daysRemaining(c.trial_ends_at)<0&&<button className="mini-btn" disabled={!!actionBusy} onClick={()=>onAction(c,'extend')}>Extend</button>}</div></div>)}{!blocked.length&&<EmptyState text="No clubs currently require access attention."/>}</div></section></div>;
+}
+
+function EditClubModal({ club, form, setForm, onSubmit, onClose, busy }) {
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <section className="detail-modal">
+      <div className="modal-head"><div><div className="section-kicker">EDIT CLUB</div><h2>{club.club_name}</h2></div><button type="button" className="icon-btn" onClick={onClose} disabled={busy}><X size={19}/></button></div>
+      <form className="create-form" onSubmit={onSubmit}>
+        <div className="field full"><label>Club name</label><input required minLength="2" maxLength="120" value={form.club_name} onChange={e => setForm({ ...form, club_name: e.target.value })}/></div>
+        <div className="field full"><label>Owner name</label><input required minLength="2" maxLength="80" value={form.owner_name} onChange={e => setForm({ ...form, owner_name: e.target.value })}/></div>
+        <div className="field full"><label>Owner email</label><input type="email" required value={form.owner_email} onChange={e => setForm({ ...form, owner_email: e.target.value })}/></div>
+        <div className="field full"><label>New password (optional)</label><input type="password" minLength="8" maxLength="128" autoComplete="new-password" value={form.owner_password} onChange={e => setForm({ ...form, owner_password: e.target.value })} placeholder="Leave blank to keep current password"/><small>Use at least 8 characters with a letter, number and symbol.</small></div>
+        <div className="modal-actions"><button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="spin"/> : <Check size={16}/>} {busy ? 'Saving…' : 'Save changes'}</button></div>
+      </form>
+    </section>
+  </div>;
 }
 
 function ClubModal({ club, onClose, onAction, actionBusy }) {

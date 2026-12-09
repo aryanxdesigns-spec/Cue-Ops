@@ -35,6 +35,37 @@ class CreateClubRequest(BaseModel):
         return value
 
 
+class UpdateClubRequest(BaseModel):
+    club_name: str = Field(min_length=2, max_length=120)
+    owner_name: str = Field(min_length=2, max_length=80)
+    owner_email: EmailStr
+    owner_password: str | None = Field(default=None, max_length=128)
+
+    @field_validator("club_name", "owner_name")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("This field is required")
+        return value
+
+    @field_validator("owner_password")
+    @classmethod
+    def validate_optional_owner_password(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        if (
+            len(value) < 8
+            or not any(char.isalpha() for char in value)
+            or not any(char.isdigit() for char in value)
+            or not any(not char.isalnum() for char in value)
+        ):
+            raise ValueError(
+                "Owner password must be at least 8 characters and include a letter, number and symbol."
+            )
+        return value
+
+
 class ClubSummary(BaseModel):
     club_id: str
     club_name: str

@@ -214,7 +214,9 @@ export default function AppLayout() {
   }, [user?.id, can]);
 
   useEffect(() => {
-    api.get("/club").then((r) => setClub(r.data.name)).catch(() => {});
+    api.get("/club/me")
+      .then((r) => setClub(r.data.club?.name || r.data.club_name || "Sadda Adda Snooker"))
+      .catch(() => {});
   }, []);
 
   const items = navItems.filter((i) => !i.perm || can(i.perm));

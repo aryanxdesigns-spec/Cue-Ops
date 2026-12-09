@@ -7080,6 +7080,23 @@ async def report_payments(
 # ---- Club info ----
 @api.get("/club")
 async def club_info():
+    if SAAS_MODE:
+        from saas_core.database import get_platform_db
+
+        metadata = await db.settings.find_one(
+            {"key": "saas_club_metadata"},
+            {"_id": 0, "club_id": 1},
+        )
+        club_id = (metadata or {}).get("club_id")
+        if club_id:
+            club_record = await get_platform_db().clubs.find_one(
+                {"_id": club_id},
+                {"_id": 0, "club_name": 1},
+            )
+            club_name = (club_record or {}).get("club_name")
+            if club_name:
+                return {"name": club_name}
+
     return {"name": CLUB_NAME}
 
 @api.get("/")
