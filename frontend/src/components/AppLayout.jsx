@@ -265,7 +265,7 @@ export default function AppLayout() {
             </button>
           </div>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-140px)] sm:w-auto sm:max-w-[50%] pointer-events-none">
-            <div className="text-base sm:text-xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
+            <div className="text-base sm:text-2xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
           </div>
           <div className="relative ml-auto min-w-0 flex items-center justify-end">
             <div className="hidden sm:flex items-center gap-2 sm:gap-3 rounded-xl border border-[#262626] bg-[#141414] px-2.5 sm:px-3 py-2 max-w-[46vw]" aria-label={`Signed in as ${user?.name || "user"}, ${user?.role || "user"}`}>

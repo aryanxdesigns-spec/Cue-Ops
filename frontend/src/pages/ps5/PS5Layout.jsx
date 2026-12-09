@@ -27,7 +27,7 @@ export default function PS5Layout() {
   const navigate = useNavigate();
   const audioRef = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [club, setClub] = useState("Sadda Adda Snooker");
+  const [club, setClub] = useState("");
 
   useEffect(() => {
     const unlock = async () => {
@@ -181,7 +181,7 @@ export default function PS5Layout() {
   }, [user?.id, can]);
 
   useEffect(() => {
-    api.get("/club").then((r) => setClub(r.data.name)).catch(() => {});
+    api.get("/club/me").then((r) => setClub(r.data.club_name || r.data.club?.name || "")).catch(() => {});
   }, []);
 
   const closeMenu = () => setMenuOpen(false);
@@ -297,11 +297,8 @@ export default function PS5Layout() {
             <Menu className="w-5 h-5" />
           </button>
 
-          <h1 className="font-bold text-lg sm:text-xl truncate">
-            PS5 Management
-          </h1>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-220px)] sm:w-auto sm:max-w-[45%] pointer-events-none">
-            <div className="text-base sm:text-xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
+            <div className="text-base sm:text-2xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
           </div>
           <div
             className="hidden sm:flex items-center gap-2 sm:gap-3 rounded-xl border border-[#262626] bg-[#141414] px-2.5 sm:px-3 py-2 max-w-[46vw] ml-auto"

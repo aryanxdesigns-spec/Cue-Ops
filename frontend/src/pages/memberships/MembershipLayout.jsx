@@ -25,10 +25,10 @@ export default function MembershipLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [club, setClub] = useState("Sadda Adda Snooker");
+  const [club, setClub] = useState("");
 
   useEffect(() => {
-    api.get("/club").then((r) => setClub(r.data.name)).catch(() => {});
+    api.get("/club/me").then((r) => setClub(r.data.club_name || r.data.club?.name || "")).catch(() => {});
   }, []);
 
   const closeMenu = () => setMenuOpen(false);
@@ -147,9 +147,8 @@ export default function MembershipLayout() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <h1 className="font-bold text-lg sm:text-xl truncate">Membership Management</h1>
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-220px)] sm:w-auto sm:max-w-[45%] pointer-events-none">
-            <div className="text-base sm:text-xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
+            <div className="text-base sm:text-2xl font-bold tracking-tight whitespace-nowrap truncate text-center" aria-label={`Club: ${club}`}>{club}</div>
           </div>
           <div className="hidden sm:flex items-center gap-2 sm:gap-3 rounded-xl border border-[#262626] bg-[#141414] px-2.5 sm:px-3 py-2 max-w-[46vw] ml-auto" aria-label={`Signed in as ${user?.name || "user"}, ${user?.role || "user"}`}>
             <div className="w-8 h-8 rounded-full bg-green-700/15 border border-green-700/30 flex items-center justify-center shrink-0 text-green-400 text-xs font-bold">{(user?.name || "U").trim().charAt(0).toUpperCase()}</div>
