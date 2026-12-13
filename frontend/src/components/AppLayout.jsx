@@ -26,7 +26,7 @@ import { Suspense } from "react";
 const navItems = [
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard", perm: "view_dashboard" },
   { to: "/tables", icon: Grid3x3, label: "Tables", perm: "view_tables" },
-  { to: "/ps5", icon: Gamepad2, label: "PS5 Management", perm: "view_ps5" },
+  { to: "/ps5", icon: Gamepad2, label: "Bookings", perm: "view_ps5" },
   { to: "/memberships", icon: Users, label: "Membership", perm: "view_memberships" },
   { to: "/sessions", icon: Timer, label: "Sessions", perm: "view_sessions" },
   { to: "/snacks", icon: UtensilsCrossed, label: "Snacks", perm: "view_snacks" },
@@ -39,7 +39,7 @@ const navItems = [
 ];
 
 export default function AppLayout() {
-  const { user, logout, can } = useAuth();
+  const { user, logout, can, moduleEnabled } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -219,7 +219,12 @@ export default function AppLayout() {
       .catch(() => {});
   }, []);
 
-  const items = navItems.filter((i) => !i.perm || can(i.perm));
+  const items = navItems.filter((i) => {
+    if (i.to === "/ps5" && !moduleEnabled("bookings")) return false;
+    if (i.to === "/memberships" && !moduleEnabled("memberships")) return false;
+    if (i.to === "/credit" && !moduleEnabled("credit_management")) return false;
+    return !i.perm || can(i.perm);
+  });
   const handleLogout = () => { logout(); navigate("/login"); };
   const closeMenu = () => setOpen(false);
 

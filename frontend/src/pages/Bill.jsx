@@ -24,7 +24,7 @@ export default function Bill() {
   useEffect(() => {
     api.get(`/sessions/${id}`).then((r) => setS(r.data));
     api
-      .get("/club")
+      .get("/club/me")
       .then((r) => setClub(r.data.name))
       .catch(() => {});
   }, [id]);

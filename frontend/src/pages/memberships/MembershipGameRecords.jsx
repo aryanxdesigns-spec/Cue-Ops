@@ -8,7 +8,7 @@ import PageSkeleton from "@/components/states/PageSkeleton";
 export default function MembershipGameRecords() {
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
-  const [ps5Filter, setPs5Filter] = useState("all");
+  const [gameFilter, setGameFilter] = useState("all");
   const [packageFilter, setPackageFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -34,15 +34,8 @@ export default function MembershipGameRecords() {
     load();
   }, []);
 
-  const ps5Options = useMemo(
-    () =>
-      [...new Set(rows.map((row) => row.table_number).filter(Boolean))].sort(
-        (a, b) =>
-          String(a).localeCompare(String(b), undefined, {
-            numeric: true,
-            sensitivity: "base",
-          })
-      ),
+  const gameOptions = useMemo(
+    () => [...new Set(rows.map((row) => row.game_type).filter(Boolean))].sort(),
     [rows]
   );
 
@@ -62,19 +55,19 @@ export default function MembershipGameRecords() {
 
     return rows.filter((row) => {
       const matchesSearch =
-        `${row.member_name || ""} ${row.member_id || ""} ${row.table_number || ""} ${row.plan || ""}`
+        `${row.member_name || ""} ${row.member_id || ""} ${row.game_name || row.game_type || ""} ${row.table_number || ""} ${row.plan || ""}`
           .toLowerCase()
           .includes(query);
 
-      const matchesPs5 =
-        ps5Filter === "all" || String(row.table_number || "") === ps5Filter;
+      const matchesGame =
+        gameFilter === "all" || String(row.game_type || "") === gameFilter;
 
       const matchesPackage =
         packageFilter === "all" || String(row.plan || "") === packageFilter;
 
-      return matchesSearch && matchesPs5 && matchesPackage;
+      return matchesSearch && matchesGame && matchesPackage;
     });
-  }, [rows, search, ps5Filter, packageFilter]);
+  }, [rows, search, gameFilter, packageFilter]);
 
   if (loading && !rows.length) return <PageSkeleton />;
   if (loadError && !rows.length) {
@@ -93,6 +86,7 @@ export default function MembershipGameRecords() {
     { label: "Member", width: "14%" },
     { label: "Member ID", width: "12%" },
     { label: "Package", width: "12%" },
+    { label: "Game", width: "10%" },
     { label: "Table", width: "8%" },
     { label: "Start", width: "11%" },
     { label: "End", width: "11%" },
@@ -124,21 +118,21 @@ export default function MembershipGameRecords() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search member, ID or table..."
+            placeholder="Search member, ID, game or table..."
             className="!w-full !h-11 !pl-10 !pr-4 !bg-[#111111] !border !border-[#262626] !rounded-lg !text-sm !text-white placeholder:!text-gray-500 outline-none focus:!border-green-700 focus:!ring-1 focus:!ring-green-700/30 transition-colors"
           />
         </div>
 
         <select
-          value={ps5Filter}
-          onChange={(e) => setPs5Filter(e.target.value)}
-          aria-label="Filter by PS5"
+          value={gameFilter}
+          onChange={(e) => setGameFilter(e.target.value)}
+          aria-label="Filter by game"
           className="w-full h-11 px-3 rounded-lg bg-[#111111] border border-[#262626] text-sm text-gray-200 outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700/30"
         >
-          <option value="all">All PS5 stations</option>
-          {ps5Options.map((station) => (
-            <option key={station} value={String(station)}>
-              {station}
+          <option value="all">All games</option>
+          {gameOptions.map((game) => (
+            <option key={game} value={game}>
+              {game === "ps5" ? "PS5" : game.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
             </option>
           ))}
         </select>
@@ -206,6 +200,10 @@ export default function MembershipGameRecords() {
                   </td>
 
                   <td className="px-3.5 py-4 text-gray-300 whitespace-nowrap">
+                    {r.game_name || (r.game_type === "ps5" ? "PS5" : (r.game_type || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())) || "—"}
+                  </td>
+
+                  <td className="px-3.5 py-4 text-gray-300 whitespace-nowrap">
                     {r.table_number || "—"}
                   </td>
 
@@ -248,11 +246,11 @@ export default function MembershipGameRecords() {
               {!filtered.length && (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-12 text-center text-sm text-gray-500"
                   >
-                    {search || ps5Filter !== "all" || packageFilter !== "all"
-                      ? "No matching game records found."
+                    {search || gameFilter !== "all" || packageFilter !== "all"
+                      ? "No matching membership game records found."
                       : "No membership game records found."}
                   </td>
                 </tr>

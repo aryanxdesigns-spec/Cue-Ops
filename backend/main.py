@@ -25,11 +25,11 @@ from typing import List, Optional, Dict
 
 import bcrypt
 import jwt
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query, WebSocket, WebSocketDisconnect, Body
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 
 # ---- DB ----
 # The SaaS entrypoint imports this module only as a legacy route collection.
@@ -39,6 +39,7 @@ if SAAS_MODE:
     from saas_core.database import (
         TenantDatabaseProxy, TenantMongoClientProxy, get_active_tenant_databases,
         get_database_for_club, set_tenant_database, reset_tenant_database,
+        get_platform_db,
     )
     from saas_core.tenant_context import (
         get_current_timezone, set_current_timezone, reset_current_timezone,
@@ -230,12 +231,14 @@ def _fixed_block_price(game_type: str, player_count: int, duration_minutes: int,
     return float(base) + max(0, duration_minutes - 30) * extra_rate
 
 
-def _dt_seconds_since(value, now):
+def _dt_seconds_since(value, now, multiplier=1):
+    """Elapsed session time, optionally accelerated for authorized test sessions."""
     if not value:
         return 0.0
     try:
         start = datetime.fromisoformat(value)
-        return max(0.0, (now - start).total_seconds())
+        speed = max(1.0, min(60.0, float(multiplier or 1)))
+        return max(0.0, (now - start).total_seconds()) * speed
     except (TypeError, ValueError):
         return 0.0
 
@@ -247,12 +250,12 @@ def _game_timer_played_seconds(session, now=None):
         if segment.get("kind") == "fixed":
             played = float(segment.get("played_seconds", 0))
             if segment.get("started_at") and not session.get("is_paused"):
-                played += _dt_seconds_since(segment.get("started_at"), now)
+                played += _dt_seconds_since(segment.get("started_at"), now, session.get("test_time_multiplier", 1))
             total += played
         elif segment.get("kind") == "countup":
             total += float(segment.get("elapsed_seconds", 0))
             if segment.get("started_at") and not session.get("is_paused"):
-                total += _dt_seconds_since(segment.get("started_at"), now)
+                total += _dt_seconds_since(segment.get("started_at"), now, session.get("test_time_multiplier", 1))
     return max(0, int(total))
 
 
@@ -266,8 +269,8 @@ def _game_timer_amount(session, now=None):
         elif seg.get("kind") == "countup":
             seconds = float(seg.get("elapsed_seconds", 0) or 0)
             if seg.get("started_at") and not session.get("is_paused"):
-                seconds += _dt_seconds_since(seg.get("started_at"), now)
-            total += ((int(seconds) + 59) // 60) * float(seg.get("rate_per_minute", 5) or 5)
+                seconds += _dt_seconds_since(seg.get("started_at"), now, session.get("test_time_multiplier", 1))
+            total += ((int(seconds) + 59) // 60) * float(5 if seg.get("rate_per_minute") is None else seg.get("rate_per_minute"))
     return round(total + float(session.get("rd_amount", 0) or 0), 2)
 
 
@@ -282,14 +285,14 @@ def _game_timer_segment_summary(session, now=None):
         if kind == "fixed":
             seconds = float(seg.get("played_seconds", 0) or 0)
             if seg.get("started_at") and not session.get("is_paused"):
-                seconds += _dt_seconds_since(seg.get("started_at"), now)
+                seconds += _dt_seconds_since(seg.get("started_at"), now, session.get("test_time_multiplier", 1))
             amount = float(seg.get("amount", 0) or 0)
             label = f"Timer block {index}"
         elif kind == "countup":
             seconds = float(seg.get("elapsed_seconds", 0) or 0)
             if seg.get("started_at") and not session.get("is_paused"):
-                seconds += _dt_seconds_since(seg.get("started_at"), now)
-            amount = ((int(seconds) + 59) // 60) * float(seg.get("rate_per_minute", 5) or 5)
+                seconds += _dt_seconds_since(seg.get("started_at"), now, session.get("test_time_multiplier", 1))
+            amount = ((int(seconds) + 59) // 60) * float(5 if seg.get("rate_per_minute") is None else seg.get("rate_per_minute"))
             label = f"Extra time {index}"
         else:
             continue
@@ -318,14 +321,14 @@ def _pause_game_timer(session, now):
     segments = list(session.get("game_billing_segments", []))
     mode = session.get("timer_mode")
     if mode == "countdown" and session.get("timer_started_at"):
-        elapsed = _dt_seconds_since(session.get("timer_started_at"), now)
+        elapsed = _dt_seconds_since(session.get("timer_started_at"), now, session.get("test_time_multiplier", 1))
         remaining = max(0, int(float(session.get("timer_remaining_seconds", 0)) - elapsed))
         if segments and segments[-1].get("kind") == "fixed" and segments[-1].get("started_at"):
             segments[-1]["played_seconds"] = float(segments[-1].get("played_seconds", 0)) + min(elapsed, float(session.get("timer_remaining_seconds", 0)))
             segments[-1]["started_at"] = None
         updates.update({"timer_remaining_seconds": remaining, "timer_started_at": None})
     elif mode == "countup" and segments and segments[-1].get("kind") == "countup" and segments[-1].get("started_at"):
-        segments[-1]["elapsed_seconds"] = float(segments[-1].get("elapsed_seconds", 0)) + _dt_seconds_since(segments[-1]["started_at"], now)
+        segments[-1]["elapsed_seconds"] = float(segments[-1].get("elapsed_seconds", 0)) + _dt_seconds_since(segments[-1]["started_at"], now, session.get("test_time_multiplier", 1))
         segments[-1]["started_at"] = None
         updates["timer_started_at"] = None
     if segments:
@@ -354,7 +357,7 @@ async def _sync_game_timer(session, now=None):
         return session
     now = now or now_utc()
     if session.get("timer_mode") == "countdown" and not session.get("is_paused") and session.get("timer_started_at"):
-        elapsed = _dt_seconds_since(session.get("timer_started_at"), now)
+        elapsed = _dt_seconds_since(session.get("timer_started_at"), now, session.get("test_time_multiplier", 1))
         remaining = max(0, int(float(session.get("timer_remaining_seconds", 0)) - elapsed))
         if remaining <= 0:
             segments = list(session.get("game_billing_segments", []))
@@ -375,6 +378,22 @@ async def _sync_game_timer(session, now=None):
         # Keep the persisted remaining value paired with the original timer_started_at.
         # The client and server both derive the live remainder from that same anchor.
     return session
+
+
+def _game_management_player(game, player_count):
+    return next((p for p in (game or {}).get("player_options", []) if int(p.get("players", -1)) == int(player_count)), None)
+
+
+def _enabled_game_options(game, player_count):
+    player = _game_management_player(game, player_count)
+    return [o for o in (player or {}).get("pricing_options", []) if o.get("enabled", True) is not False]
+
+
+def _game_time_rate(option):
+    unit = option.get("billing_unit", "per_minute")
+    if unit == "per_hour":
+        return float(option.get("hour_rate", 0)) / 60.0
+    return float(option.get("minute_rate", 0))
 
 
 def _new_fixed_segment(game_type, player_count, duration_minutes, now, pricing=None):
@@ -408,10 +427,25 @@ class ResetPasswordReq(BaseModel):
     token: str
     password: str
 
+class TableTypeIn(BaseModel):
+    name: str
+    size: Literal["large", "medium", "small", "ps"]
+    supported_games: List[str]
+    status: Literal["active", "inactive"] = "active"
+
+class TableTypeUpdate(BaseModel):
+    name: Optional[str] = None
+    size: Optional[Literal["large", "medium", "small", "ps"]] = None
+    supported_games: Optional[List[str]] = None
+    status: Optional[Literal["active", "inactive"]] = None
+
 class TableIn(BaseModel):
     table_number: str
     table_name: str
-    table_size: Literal["large", "small"] = "large"
+    table_size: Literal["large", "medium", "small", "ps", "ps5"] = "large"
+    table_type_id: Optional[str] = None
+    table_type_name: Optional[str] = None
+    supported_games: Optional[List[str]] = None
     hourly_rate: float = 0
     status: str = "available"  # available | running | reserved | maintenance
 
@@ -429,9 +463,10 @@ class PS5BookingCreate(BaseModel):
     customer_name: str
     phone: Optional[str] = ""
     table_id: Optional[str] = None
+    game_type: Optional[str] = "ps5"
     start_at: str
     end_at: str
-    player_count: int = Field(ge=1, le=4)
+    player_count: int = Field(ge=1, le=6)
     membership_id: Optional[str] = None
     notes: Optional[str] = ""
 
@@ -440,14 +475,27 @@ class TableUpdate(BaseModel):
     table_name: Optional[str] = None
     hourly_rate: Optional[float] = None
     status: Optional[str] = None
-    table_size: Optional[Literal["large", "small"]] = None
+    table_size: Optional[Literal["large", "medium", "small", "ps", "ps5"]] = None
+    table_type_id: Optional[str] = None
+    table_type_name: Optional[str] = None
+    supported_games: Optional[List[str]] = None
 
 class SnackIn(BaseModel):
     name: str
     category: str
-    price: float
-    stock_quantity: int = 0
+    price: float = Field(ge=0, allow_inf_nan=False)
+    stock_quantity: int = Field(default=0, ge=0)
     image_url: Optional[str] = None
+
+    @field_validator("name", "category", mode="before")
+    @classmethod
+    def validate_required_text(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("Must be a non-empty string")
+        value = value.strip()
+        if not value:
+            raise ValueError("Must not be empty")
+        return value
 
 class SnackUpdate(BaseModel):
     name: Optional[str] = None
@@ -469,7 +517,8 @@ class SessionStart(BaseModel):
     player_count: Optional[int] = Field(default=2, ge=1, le=6)
     rd_selected: bool = False
     duration_minutes: Optional[int] = Field(default=30, ge=1, le=1440)
-    game_type: Optional[Literal["snooker", "mini_snooker", "pool", "ps5"]] = None
+    game_type: Optional[str] = None
+    billing_mode: Optional[Literal["fixed_duration", "time_based"]] = None
 
 class TimerExtend(BaseModel):
     duration_minutes: int = Field(ge=1, le=1440)
@@ -482,8 +531,13 @@ class MembershipCreate(BaseModel):
 class MembershipPackageIn(BaseModel):
     name: str
     price: float = Field(ge=0)
-    total_hours: int = Field(gt=0)
-    daily_minutes: int = Field(default=120, gt=0)
+    game_ids: List[str] = Field(min_items=1)
+    total_credit_mode: Literal["shared", "per_game"]
+    shared_total_hours: Optional[int] = Field(default=None, ge=1)
+    game_total_hours: Dict[str, int] = Field(default_factory=dict)
+    daily_limit_mode: Literal["shared", "per_game"]
+    shared_daily_minutes: Optional[int] = Field(default=None, ge=1)
+    game_daily_minutes: Dict[str, int] = Field(default_factory=dict)
     validity_days: int = Field(default=30, gt=0)
     description: Optional[str] = ""
     is_active: bool = True
@@ -509,13 +563,15 @@ class FoodOrderCreate(BaseModel):
     items: List[SnackOrderItem]
     discount: float = 0
     payment_method: Optional[str] = None
+    customer_id: Optional[str] = None
     # Food Only sales are completed at checkout; table orders remain pending.
     status: Literal["pending", "completed"] = "pending"
 
 class FoodOrderAttach(BaseModel):
     table_id: str
     # PS5 is a valid game type when starting a session from a food order.
-    game_type: Optional[Literal["snooker", "mini_snooker", "pool", "ps5"]] = None
+    game_type: Optional[str] = None
+    billing_mode: Optional[Literal["fixed_duration", "time_based"]] = None
     # Membership billing is supported only for PS5 and is validated by start_session.
     billing_type: Literal["normal", "membership"] = "normal"
     membership_id: Optional[str] = None
@@ -848,6 +904,8 @@ async def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
 
+    if SAAS_MODE:
+        user["club_id"] = payload.get("club_id")
     USER_CACHE[cache_key] = (user, now)
     return user
 
@@ -956,6 +1014,7 @@ DEFAULT_STAFF_PERMISSIONS = {
     "view_dashboard": True,
     "view_tables": True,
     "view_ps5": True,
+    "view_bookings": True,
     "view_memberships": True,
     "view_sessions": True,
     "view_snacks": True,
@@ -974,6 +1033,8 @@ DEFAULT_STAFF_PERMISSIONS = {
     # PS5 bookings and stations
     "ps5_create_booking": False,
     "ps5_cancel_booking": False,
+    "bookings_create": False,
+    "bookings_cancel": False,
     "ps5_stations_create": False,
     "ps5_stations_edit": False,
     "ps5_stations_delete": False,
@@ -1030,7 +1091,8 @@ ALL_PERMISSIONS = list(DEFAULT_STAFF_PERMISSIONS.keys())
 
 PERMISSION_PARENT = {
     **{key: "view_tables" for key in ("tables_create", "tables_edit", "tables_delete")},
-    **{key: "view_ps5" for key in ("ps5_create_booking", "ps5_cancel_booking", "ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete")},
+    **{key: "view_ps5" for key in ("ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete")},
+    **{key: "view_bookings" for key in ("bookings_create", "bookings_cancel")},
     **{key: "view_memberships" for key in ("memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages")},
     **{key: "view_sessions" for key in ("sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_clear", "sessions_add_snacks", "sessions_remove_snacks")},
     **{key: "view_snacks" for key in ("snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories")},
@@ -1046,7 +1108,7 @@ PERMISSION_PARENT = {
 # This preserves existing staff access until an admin chooses a more restricted setup.
 LEGACY_MANAGE_TO_ACTIONS = {
     "manage_tables": ("tables_create", "tables_edit", "tables_delete"),
-    "manage_ps5": ("ps5_create_booking", "ps5_cancel_booking", "ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete"),
+    "manage_ps5": ("ps5_create_booking", "ps5_cancel_booking", "bookings_create", "bookings_cancel", "ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete"),
     "manage_memberships": ("memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages"),
     "manage_sessions": ("sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_add_snacks", "sessions_remove_snacks"),
     "manage_snacks": ("snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories"),
@@ -1109,6 +1171,120 @@ def require_permission(perm: str):
         return user
     return _dep
 
+async def _assert_club_module_enabled(user, module_key: str):
+    """Enforce Super Admin module switches on tenant APIs, not only in the UI."""
+    if not SAAS_MODE:
+        return
+    club_id = (user or {}).get("club_id")
+    if not club_id:
+        raise HTTPException(status_code=403, detail="Tenant context is unavailable")
+    field = {"memberships": "memberships_enabled", "bookings": "bookings_enabled", "credit_management": "credit_management_enabled"}.get(module_key)
+    if not field:
+        return
+    club = await get_platform_db().clubs.find_one({"_id": club_id}, {"_id": 0, field: 1})
+    if not club or club.get(field, True) is False:
+        raise HTTPException(status_code=403, detail=f"{module_key.replace('_', ' ').title()} are disabled for this club by Super Admin")
+
+
+def require_module_permission(permission: str, module_key: str):
+    async def _dependency(user=Depends(require_permission(permission))):
+        await _assert_club_module_enabled(user, module_key)
+        return user
+    return _dependency
+
+
+async def _get_club_module_access(user):
+    """Return the authoritative Super Admin feature switches for this tenant."""
+    access = {
+        "bookings": True,
+        "memberships": True,
+        "credit_management": True,
+    }
+    if not SAAS_MODE:
+        return access
+    club_id = (user or {}).get("club_id")
+    if not club_id:
+        raise HTTPException(status_code=403, detail="Tenant context is unavailable")
+    club = await get_platform_db().clubs.find_one(
+        {"_id": club_id},
+        {"_id": 0, "bookings_enabled": 1, "memberships_enabled": 1, "credit_management_enabled": 1},
+    )
+    if not club:
+        raise HTTPException(status_code=403, detail="Club module configuration was not found")
+    access["bookings"] = club.get("bookings_enabled", True) is not False
+    access["memberships"] = club.get("memberships_enabled", True) is not False
+    access["credit_management"] = club.get("credit_management_enabled", True) is not False
+    return access
+
+
+def _apply_module_access_to_permissions(raw_permissions, module_access):
+    """A tenant feature switch always overrides staff/admin permission values."""
+    permissions = normalize_permissions(raw_permissions)
+    if not module_access.get("bookings", True):
+        for key in ("view_ps5", "view_bookings", "ps5_create_booking", "ps5_cancel_booking",
+                    "bookings_create", "bookings_cancel"):
+            if key in permissions:
+                permissions[key] = False
+    if not module_access.get("memberships", True):
+        for key in ("view_memberships", "memberships_create_member", "memberships_edit_member",
+                    "memberships_delete_member", "memberships_manage_packages"):
+            permissions[key] = False
+    if not module_access.get("credit_management", True):
+        for key in ("view_credit", "credit_create_customer", "credit_edit_customer",
+                    "credit_delete_customer", "credit_record_payment"):
+            permissions[key] = False
+    return permissions
+
+
+async def _developer_mode_is_allowed(user):
+    """In SaaS mode, developer timing is controlled by the platform administrator."""
+    if not SAAS_MODE:
+        return True
+    club_id = (user or {}).get("club_id")
+    if not club_id:
+        raise HTTPException(status_code=403, detail="Tenant context is unavailable")
+    club = await get_platform_db().clubs.find_one(
+        {"_id": club_id},
+        {"_id": 0, "developer_mode_enabled": 1},
+    )
+    return bool((club or {}).get("developer_mode_enabled", False))
+
+
+# ---- Developer timing controls (tenant-scoped; only users with settings_update) ----
+class DeveloperTimingUpdate(BaseModel):
+    enabled: bool = False
+    multiplier: int = Field(default=1, ge=1, le=60)
+
+
+@api.get("/settings/developer-timing")
+async def get_developer_timing(user=Depends(require_permission("settings_update"))):
+    if not await _developer_mode_is_allowed(user):
+        return {"enabled": False, "multiplier": 1, "allowed_multipliers": [1, 5, 10, 30, 60], "access_allowed": False}
+    saved = await db.settings.find_one({"key": "developer_timing"}, {"_id": 0})
+    value = (saved or {}).get("value") or {}
+    return {
+        "enabled": bool(value.get("enabled", False)),
+        "multiplier": int(value.get("multiplier", 1) or 1),
+        "allowed_multipliers": [1, 5, 10, 30, 60],
+        "access_allowed": True,
+    }
+
+
+@api.put("/settings/developer-timing")
+async def update_developer_timing(body: DeveloperTimingUpdate, user=Depends(require_permission("settings_update"))):
+    if not await _developer_mode_is_allowed(user):
+        raise HTTPException(status_code=403, detail="Developer Mode access is disabled for this club by Super Admin")
+    if body.multiplier not in (1, 5, 10, 30, 60):
+        raise HTTPException(status_code=400, detail="Choose 1x, 5x, 10x, 30x or 60x")
+    value = {"enabled": bool(body.enabled), "multiplier": body.multiplier if body.enabled else 1}
+    await db.settings.update_one(
+        {"key": "developer_timing"},
+        {"$set": {"key": "developer_timing", "value": value, "updated_at": iso(now_utc()), "updated_by": user.get("id")}},
+        upsert=True,
+    )
+    return {"ok": True, **value}
+
+
 # ---- Game pricing settings (admin only) ----
 @api.get("/settings/game-pricing")
 async def get_game_pricing(user=Depends(require_permission("view_settings"))):
@@ -1137,6 +1313,210 @@ async def update_game_pricing(body: GamePricingUpdate, user=Depends(require_perm
     }
     await db.settings.update_one({"key": "game_pricing"}, {"$set": {"key": "game_pricing", "value": normalized, "updated_at": iso(now_utc()), "updated_by": user["id"]}}, upsert=True)
     return normalized
+
+
+# ---- Dynamic club-specific game management ----
+def _normalize_game_payload(payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid game data")
+
+    name = " ".join(str(payload.get("name", "")).split())
+    if not name or len(name) > 80:
+        raise HTTPException(status_code=400, detail="Game name is required (maximum 80 characters)")
+
+    player_options = payload.get("player_options")
+    if not isinstance(player_options, list) or not player_options:
+        raise HTTPException(status_code=400, detail="Add at least one player option")
+
+    normalized_players = []
+    seen_players = set()
+    for player in player_options:
+        if not isinstance(player, dict):
+            raise HTTPException(status_code=400, detail="Invalid player configuration")
+        count = player.get("players")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 100:
+            raise HTTPException(status_code=400, detail="Player count must be between 1 and 100")
+        if count in seen_players:
+            raise HTTPException(status_code=400, detail="Duplicate player count")
+        seen_players.add(count)
+
+        options = player.get("pricing_options", [])
+        if not isinstance(options, list):
+            raise HTTPException(status_code=400, detail="Invalid pricing options")
+        normalized_options = []
+        seen_fixed_durations = set()
+        for option in options:
+            if not isinstance(option, dict):
+                raise HTTPException(status_code=400, detail="Invalid pricing option")
+            kind = option.get("type")
+            if kind == "fixed_duration":
+                duration = option.get("duration_minutes")
+                price = option.get("price")
+                if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 10080:
+                    raise HTTPException(status_code=400, detail="Duration must be between 1 and 10080 minutes")
+                if duration in seen_fixed_durations:
+                    raise HTTPException(status_code=400, detail="Duplicate fixed duration for a player count")
+                seen_fixed_durations.add(duration)
+                if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(float(price)) or price < 0:
+                    raise HTTPException(status_code=400, detail="Prices must be valid non-negative numbers")
+                normalized_options.append({"type": kind, "duration_minutes": duration, "price": float(price), "enabled": option.get("enabled", True) is not False})
+            elif kind == "time_based":
+                minute_rate = option.get("minute_rate")
+                hour_rate = option.get("hour_rate")
+                billing_unit = option.get("billing_unit")
+                for rate in (minute_rate, hour_rate):
+                    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(float(rate)) or rate < 0:
+                        raise HTTPException(status_code=400, detail="Time-based rates must be valid non-negative numbers")
+                if billing_unit not in ("per_minute", "per_hour"):
+                    raise HTTPException(status_code=400, detail="Billing unit must be per_minute or per_hour")
+                if any(existing["type"] == "time_based" for existing in normalized_options):
+                    raise HTTPException(status_code=400, detail="Only one time-based pricing configuration is allowed per player count")
+                normalized_options.append({
+                    "type": "time_based",
+                    "minute_rate": float(minute_rate),
+                    "hour_rate": float(hour_rate),
+                    "billing_unit": billing_unit,
+                    "enabled": option.get("enabled", True) is not False,
+                })
+            elif kind in ("per_minute", "additional_time"):
+                # Retain support for existing saved configurations; the new editor
+                # creates time_based pricing instead of these legacy option types.
+                price = option.get("price")
+                if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(float(price)) or price < 0:
+                    raise HTTPException(status_code=400, detail="Prices must be valid non-negative numbers")
+                if any(existing["type"] == kind for existing in normalized_options):
+                    raise HTTPException(status_code=400, detail=f"Only one {kind.replace('_', ' ')} rate is allowed per player count")
+                normalized_options.append({"type": kind, "price": float(price), "enabled": option.get("enabled", True) is not False})
+            else:
+                raise HTTPException(status_code=400, detail="Unsupported pricing type")
+        normalized_players.append({"players": count, "pricing_options": normalized_options})
+
+    normalized_players.sort(key=lambda item: item["players"])
+    membership_enabled = payload.get("membership_enabled", False)
+    booking_enabled = payload.get("booking_enabled", False)
+    if not isinstance(membership_enabled, bool) or not isinstance(booking_enabled, bool):
+        raise HTTPException(status_code=400, detail="Membership and booking allowances must be true or false")
+
+    return {
+        "name": name,
+        "normalized_name": name.casefold(),
+        "description": str(payload.get("description", "")).strip()[:300],
+        "player_options": normalized_players,
+        "status": "inactive" if payload.get("status") == "inactive" else "active",
+        "membership_enabled": membership_enabled,
+        "booking_enabled": booking_enabled,
+    }
+
+
+@api.get("/games")
+async def list_games(user=Depends(require_permission("view_settings"))):
+    return await db.games.find({}, {"_id": 0}).sort("created_at", 1).to_list(1000)
+
+
+
+@api.post("/games", status_code=201)
+async def create_game(
+    payload: dict = Body(...),
+    user=Depends(require_permission("settings_update"))
+):
+    game = _normalize_game_payload(payload)
+
+    duplicate = await db.games.find_one(
+        {"normalized_name": game["normalized_name"]},
+        {"_id": 1}
+    )
+
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="A game with this name already exists"
+        )
+
+    now = now_utc()
+
+    game.update({
+        "id": str(uuid.uuid4()),
+        "created_at": iso(now),
+        "updated_at": iso(now),
+        "created_by": user["id"],
+        "updated_by": user["id"]
+    })
+
+    # Insert a copy so MongoDB's ObjectId does not get added
+    # to the response document.
+    await db.games.insert_one(game.copy())
+
+    return game
+
+
+@api.put("/games/{game_id}")
+async def update_game(game_id: str, payload: dict = Body(...), user=Depends(require_permission("settings_update"))):
+    existing = await db.games.find_one({"id": game_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Game not found")
+    game = _normalize_game_payload(payload)
+    duplicate = await db.games.find_one({"normalized_name": game["normalized_name"], "id": {"$ne": game_id}}, {"_id": 1})
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A game with this name already exists")
+    game.update({"updated_at": iso(now_utc()), "updated_by": user["id"]})
+    await db.games.update_one({"id": game_id}, {"$set": game})
+    return {**existing, **game, "id": game_id}
+
+
+@api.delete("/games/{game_id}")
+async def delete_or_deactivate_game(game_id: str, user=Depends(require_permission("settings_update"))):
+    """
+    Permanently remove a game only when no tenant data depends on it.
+    Otherwise preserve the game and deactivate it so existing records remain valid.
+    """
+    game = await db.games.find_one({"id": game_id}, {"_id": 0})
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+
+    normalized_name = str(game.get("normalized_name") or "").strip().casefold()
+    legacy_game_type = str(game.get("name") or "").strip().casefold().replace(" ", "_")
+    game_keys = list({key for key in (normalized_name, legacy_game_type) if key})
+
+    # Any session or booking record is a historical/business record and must
+    # keep its game reference, even when the session/booking is no longer active.
+    session_query = {"$or": [{"game_id": game_id}, {"game_type": {"$in": game_keys}}]}
+    booking_query = {"$or": [{"game_id": game_id}, {"game_type": {"$in": game_keys}}]}
+    membership_query = {"game_ids": game_id}
+    table_query = {"$or": [{"game_type": {"$in": game_keys}}, {"supported_games": {"$in": game_keys}}]}
+
+    session_count = await db.sessions.count_documents(session_query)
+    booking_count = await db.ps5_bookings.count_documents(booking_query)
+    membership_count = await db.memberships.count_documents(membership_query)
+    table_count = await db.tables.count_documents(table_query)
+
+    blockers = []
+    if session_count:
+        blockers.append(f"{session_count} session record(s)")
+    if booking_count:
+        blockers.append(f"{booking_count} booking record(s)")
+    if membership_count:
+        blockers.append(f"{membership_count} membership package(s)")
+    if table_count:
+        blockers.append(f"{table_count} table configuration(s)")
+
+    now = iso(now_utc())
+    if blockers:
+        await db.games.update_one(
+            {"id": game_id},
+            {"$set": {"status": "inactive", "updated_at": now, "updated_by": user["id"]}},
+        )
+        return {
+            "ok": True,
+            "id": game_id,
+            "action": "deactivated",
+            "status": "inactive",
+            "reason": "This game is referenced by " + ", ".join(blockers) + ".",
+            "blockers": blockers,
+        }
+
+    await db.games.delete_one({"id": game_id})
+    return {"ok": True, "id": game_id, "action": "deleted", "status": "deleted"}
+
 
 LOGIN_ATTEMPTS = defaultdict(deque)
 
@@ -1396,11 +1776,13 @@ async def logout(user=Depends(get_current_user)):
 @api.get("/users")
 async def list_users(user=Depends(require_admin)):
     users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(1000)
+    module_access = await _get_club_module_access(user)
     for target in users:
         if target.get("role") == "admin":
-            target["permissions"] = {key: True for key in ALL_PERMISSIONS}
+            raw_permissions = {key: True for key in ALL_PERMISSIONS}
         else:
-            target["permissions"] = normalize_permissions(target.get("permissions"))
+            raw_permissions = target.get("permissions")
+        target["permissions"] = _apply_module_access_to_permissions(raw_permissions, module_access)
     return users
 
 class UserIn(BaseModel):
@@ -1455,7 +1837,7 @@ async def create_user(body: UserIn, user=Depends(require_admin)):
         raise HTTPException(status_code=400, detail="Email already exists")
     perms = body.permissions if body.permissions is not None else DEFAULT_STAFF_PERMISSIONS.copy()
     # normalize keys
-    perms = normalize_permissions(perms)
+    perms = _apply_module_access_to_permissions(perms, await _get_club_module_access(user))
     new_user = {
         "id": str(uuid.uuid4()),
         "name": body.name,
@@ -1479,7 +1861,8 @@ async def update_permissions(user_id: str, body: PermissionsUpdate, user=Depends
     target = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
-    perms = normalize_permissions(body.permissions)
+    module_access = await _get_club_module_access(user)
+    perms = _apply_module_access_to_permissions(body.permissions, module_access)
     print("=" * 50)
     print("UPDATING USER:", user_id)
     print("NEW PERMISSIONS:", perms)
@@ -1492,7 +1875,12 @@ async def update_permissions(user_id: str, body: PermissionsUpdate, user=Depends
 
 @api.get("/permissions/available")
 async def available_permissions(user=Depends(require_admin)):
-    return {"permissions": ALL_PERMISSIONS, "defaults": DEFAULT_STAFF_PERMISSIONS}
+    module_access = await _get_club_module_access(user)
+    return {
+        "permissions": ALL_PERMISSIONS,
+        "defaults": _apply_module_access_to_permissions(DEFAULT_STAFF_PERMISSIONS, module_access),
+        "module_access": module_access,
+    }
 
 @api.delete("/users/{user_id}")
 async def delete_user(user_id: str, user=Depends(require_admin)):
@@ -1526,7 +1914,7 @@ async def _ps5_active_session_blocks_booking(table_id: str, booking_start: datet
     time cannot be predicted safely.
     """
     active_session = await db.sessions.find_one(
-        {"table_id": table_id, "status": "active", "game_type": "ps5"},
+        {"table_id": table_id, "status": "active"},
         {"_id": 0}
     )
     if not active_session:
@@ -1622,7 +2010,7 @@ async def _ps5_mark_no_shows(now=None):
         # A session linked to this booking means the customer arrived, even if
         # the booking status update was interrupted.
         started = await db.sessions.find_one(
-            {"ps5_booking_id": booking["id"], "status": "active"},
+            {"$or": [{"ps5_booking_id": booking["id"]}, {"booking_id": booking["id"]}], "status": "active"},
             {"_id": 1}
         )
         if not started:
@@ -1630,6 +2018,222 @@ async def _ps5_mark_no_shows(now=None):
                 {"id": booking["id"], "status": "confirmed"},
                 {"$set": {"status": "no_show", "no_show_at": iso(now)}}
             )
+
+
+@api.get("/booking-games")
+async def list_booking_games(user=Depends(require_permission("view_bookings"))):
+    await _assert_club_module_enabled(user, "bookings")
+    return await db.games.find(
+        {"status": {"$ne": "inactive"}, "booking_enabled": True},
+        {"_id": 0, "id": 1, "name": 1, "normalized_name": 1, "membership_enabled": 1}
+    ).sort("created_at", 1).to_list(1000)
+
+
+@api.get("/bookings")
+async def list_bookings(user=Depends(require_permission("view_bookings"))):
+    await _assert_club_module_enabled(user, "bookings")
+    now = now_utc()
+    await _ps5_mark_no_shows(now)
+    rows = await db.ps5_bookings.find(
+        {"status": {"$in": ["confirmed", "no_show", "started", "completed", "cancelled"]}},
+        {"_id": 0}
+    ).sort("start_at", 1).to_list(5000)
+    return [booking for booking in rows if _ps5_parse_datetime(booking["end_at"]) >= now - timedelta(days=1)]
+
+
+async def _insert_booking_with_station_lock(booking: dict):
+    """Serialize booking allocation per station and commit the booking atomically.
+
+    A write to the station document creates a MongoDB write-conflict boundary:
+    concurrent transactions for the same station cannot both pass the overlap
+    check and insert overlapping confirmed bookings.
+    """
+    table_id = booking["table_id"]
+    start = _ps5_parse_datetime(booking["start_at"])
+    end = _ps5_parse_datetime(booking["end_at"])
+
+    for attempt in range(3):
+        try:
+            async with await client.start_session() as mongo_session:
+                async with mongo_session.start_transaction():
+                    lock = await db.tables.update_one(
+                        {"id": table_id},
+                        {"$inc": {"booking_lock_version": 1}},
+                        session=mongo_session,
+                    )
+                    if lock.matched_count != 1:
+                        raise HTTPException(status_code=404, detail="Booking station not found")
+
+                    if await _ps5_active_session_blocks_booking(table_id, start):
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Selected station is occupied by an active session",
+                        )
+
+                    existing = await db.ps5_bookings.find(
+                        {"table_id": table_id, "status": "confirmed"},
+                        {"_id": 0, "start_at": 1, "end_at": 1},
+                        session=mongo_session,
+                    ).to_list(5000)
+                    for current in existing:
+                        current_start = _ps5_parse_datetime(current["start_at"])
+                        current_end = _ps5_parse_datetime(current["end_at"])
+                        if start < current_end and end > current_start:
+                            raise HTTPException(
+                                status_code=409,
+                                detail="Selected station already has an overlapping booking",
+                            )
+
+                    await db.ps5_bookings.insert_one(booking.copy(), session=mongo_session)
+            return
+        except HTTPException:
+            raise
+        except Exception as exc:
+            retryable = (
+                (hasattr(exc, "has_error_label") and (
+                    exc.has_error_label("TransientTransactionError")
+                    or exc.has_error_label("UnknownTransactionCommitResult")
+                ))
+                or getattr(exc, "code", None) in (112, 251)
+            )
+            if retryable and attempt < 2:
+                continue
+            if retryable:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Booking availability changed during allocation. Please retry.",
+                ) from exc
+            raise
+
+
+@api.post("/bookings")
+async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user)):
+    await _assert_club_module_enabled(user, "bookings")
+    if body.membership_id:
+        await _assert_club_module_enabled(user, "memberships")
+    if not (has_permission(user, "bookings_create") or has_permission(user, "ps5_create_booking")):
+        raise HTTPException(status_code=403, detail="Permission denied: bookings_create")
+    customer_name = (body.customer_name or "").strip()
+    if not customer_name:
+        raise HTTPException(status_code=400, detail="Customer name is required")
+    game_type = (body.game_type or "").strip().casefold().replace(" ", "_")
+    enabled_games = await db.games.find({"status": {"$ne": "inactive"}, "booking_enabled": True}, {"_id": 0}).to_list(1000)
+    allowed_game = next((game for game in enabled_games if str(game.get("normalized_name") or game.get("name") or "").strip().casefold().replace(" ", "_") == game_type or str(game.get("name") or "").strip().casefold().replace(" ", "_") == game_type), None)
+    if not allowed_game:
+        raise HTTPException(status_code=400, detail="Selected game is not enabled for bookings in Game Management")
+    start, end = _ps5_parse_datetime(body.start_at), _ps5_parse_datetime(body.end_at)
+    duration_seconds = (end - start).total_seconds()
+    duration_minutes = int(duration_seconds / 60)
+    if duration_seconds <= 0 or duration_seconds % 60 != 0 or duration_minutes not in (30, 60, 90, 120, 180, 240, 300, 360):
+        raise HTTPException(status_code=400, detail="Booking duration must be between 30 minutes and 6 hours in supported increments")
+    if start < now_utc():
+        raise HTTPException(status_code=400, detail="Cannot create a booking in the past")
+    game_type = str(allowed_game.get("normalized_name") or allowed_game.get("name") or game_type).strip().casefold().replace(" ", "_")
+    stations_all = await db.tables.find({}, {"_id": 0}).sort("table_number", 1).to_list(1000)
+    stations = [t for t in stations_all if game_type in [str(g).strip().casefold().replace(" ", "_") for g in (t.get("supported_games") or [t.get("game_type")])]]
+    if not stations:
+        raise HTTPException(status_code=400, detail=f"No station supports {allowed_game.get('name', game_type)}")
+    membership = None
+    if body.membership_id:
+        await _assert_club_module_enabled(user, "memberships")
+        if allowed_game.get("membership_enabled") is not True:
+            raise HTTPException(status_code=403, detail="Membership bookings are not enabled for this game in Game Management")
+        membership = await db.memberships.find_one({"id": body.membership_id, "status": "active"}, {"_id": 0})
+        if not membership:
+            raise HTTPException(status_code=404, detail="Active membership not found")
+        game_id = allowed_game.get("id")
+        if not game_id or game_id not in (membership.get("game_ids") or []):
+            raise HTTPException(status_code=403, detail="This membership package does not include the selected game")
+        state = await _membership_status(membership, at=start, game_id=game_id)
+        if state.get("is_expired") or state.get("remaining_total_seconds", 0) <= 0:
+            raise HTTPException(status_code=400, detail="Membership is expired or has no remaining credit for this game")
+        if duration_minutes > 120:
+            raise HTTPException(status_code=400, detail="Membership bookings cannot exceed 120 minutes")
+        daily_allowance = min(int(state.get("daily_minutes") or 0), 120) * 60
+        existing_reservations = await db.ps5_bookings.find(
+            {"membership_id": membership["id"], "game_type": game_type, "status": "confirmed"},
+            {"_id": 0, "start_at": 1, "end_at": 1}
+        ).to_list(1000)
+        day_cursor = start.astimezone(get_club_timezone()).date()
+        final_day = (end - timedelta(microseconds=1)).astimezone(get_club_timezone()).date()
+        while day_cursor <= final_day:
+            day_start = datetime.combine(day_cursor, datetime.min.time(), tzinfo=get_club_timezone()).astimezone(timezone.utc)
+            day_end = (datetime.combine(day_cursor, datetime.min.time(), tzinfo=get_club_timezone()) + timedelta(days=1)).astimezone(timezone.utc)
+            requested = max(0, (min(end, day_end) - max(start, day_start)).total_seconds())
+            reserved = 0
+            for reservation in existing_reservations:
+                r_start = _ps5_parse_datetime(reservation["start_at"])
+                r_end = _ps5_parse_datetime(reservation["end_at"])
+                reserved += max(0, (min(r_end, day_end) - max(r_start, day_start)).total_seconds())
+            if membership.get("daily_limit_mode", "shared") == "per_game":
+                day_usage = ((membership.get("game_daily_usage") or {}).get(game_id) or {})
+            else:
+                day_usage = membership.get("daily_usage") or {}
+            used = float(day_usage.get(day_cursor.isoformat(), 0) or 0)
+            if used + reserved + requested > daily_allowance:
+                remaining = max(0, int((daily_allowance - used - reserved) // 60))
+                raise HTTPException(status_code=400, detail=f"Membership daily limit exceeded. Only {remaining} minute(s) remain for {day_cursor.isoformat()}.")
+            day_cursor += timedelta(days=1)
+    pricing = await _get_game_pricing()
+    if game_type == "ps5":
+        hourly_rate = (pricing.get("ps5") or {}).get("players", {}).get(str(body.player_count))
+        if hourly_rate is None:
+            raise HTTPException(status_code=400, detail="Invalid PS5 player count or pricing")
+        amount = 0.0 if membership else round(float(hourly_rate) * duration_seconds / 3600, 2)
+    else:
+        if game_type == "pool" and duration_minutes not in (30, 60):
+            raise HTTPException(status_code=400, detail="Pool bookings must be 30 or 60 minutes")
+        amount = 0.0 if membership else _fixed_block_price(game_type, int(body.player_count), duration_minutes, pricing)
+        hourly_rate = round(amount * 60 / duration_minutes, 2)
+    selected = next((t for t in stations if t.get("id") == body.table_id), None) if body.table_id else None
+    candidates = [selected] if selected else stations
+    if body.table_id and not selected:
+        raise HTTPException(status_code=404, detail="Selected station does not support this game")
+    for station in candidates:
+        if not station or station.get("status") == "maintenance":
+            continue
+        if station.get("status") == "running" and not await db.sessions.find_one({"table_id": station["id"], "status": "active"}, {"_id": 1}):
+            continue
+        if await _ps5_station_is_available(station["id"], start, end):
+            selected = station
+            break
+        if body.table_id:
+            raise HTTPException(status_code=409, detail="Selected station already has an overlapping booking or active session")
+    else:
+        selected = None
+    if not selected:
+        raise HTTPException(status_code=409, detail=f"No {allowed_game.get('name', game_type)} station is available for this time")
+    now = now_utc()
+    booking = {
+        "id": str(uuid.uuid4()), "customer_name": customer_name,
+        "phone": (body.phone or "").strip(), "table_id": selected["id"],
+        "table_number": selected["table_number"], "table_name": selected.get("table_name", ""),
+        "game_type": game_type, "start_at": iso(start), "end_at": iso(end),
+        "duration_minutes": duration_minutes, "player_count": body.player_count,
+        "hourly_rate": float(hourly_rate), "billing_type": "membership" if membership else "normal",
+        "membership_id": membership["id"] if membership else None,
+        "membership_name": membership.get("member_name") if membership else None,
+        "amount": amount, "payment_due_at_session_end": bool(membership),
+        "notes": (body.notes or "").strip(), "status": "confirmed", "created_at": iso(now),
+        "created_by": user["id"], "created_by_name": user.get("name", ""),
+    }
+    await _insert_booking_with_station_lock(booking)
+    return booking
+
+
+@api.post("/bookings/{booking_id}/cancel")
+async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
+    if not (has_permission(user, "bookings_cancel") or has_permission(user, "ps5_cancel_booking")):
+        raise HTTPException(status_code=403, detail="Permission denied: bookings_cancel")
+    booking = await db.ps5_bookings.find_one({"id": booking_id})
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if booking.get("status") != "confirmed":
+        raise HTTPException(status_code=400, detail="Booking is already cancelled or completed")
+    result = await db.ps5_bookings.update_one({"id": booking_id, "status": "confirmed"}, {"$set": {"status": "cancelled", "cancelled_at": iso(now_utc()), "cancelled_by": user["id"]}})
+    if result.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Booking was already changed")
+    return {"ok": True, "message": "Booking cancelled"}
 
 
 @api.get("/ps5-bookings")
@@ -1790,7 +2394,7 @@ async def create_ps5_booking(body: PS5BookingCreate, user=Depends(require_permis
         "created_by": user["id"],
         "created_by_name": user.get("name", ""),
     }
-    await db.ps5_bookings.insert_one(booking.copy())
+    await _insert_booking_with_station_lock(booking)
     return booking
 
 
@@ -1814,6 +2418,199 @@ async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("p
         raise HTTPException(status_code=409, detail="Booking was already changed")
     return {"ok": True, "message": "PS5 booking cancelled"}
 
+
+@api.get("/table-types")
+async def list_table_types(user=Depends(require_permission("view_settings"))):
+    return await db.table_types.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+
+
+@api.post("/table-types")
+async def create_table_type(
+    body: TableTypeIn,
+    user=Depends(require_permission("settings_update"))
+):
+    name = " ".join((body.name or "").strip().split())
+    games = list(dict.fromkeys(
+        (g or "").strip().lower()
+        for g in body.supported_games
+        if (g or "").strip()
+    ))
+
+    allowed_games = await db.games.find(
+        {"status": {"$ne": "inactive"}},
+        {"_id": 0, "name": 1}
+    ).to_list(1000)
+
+    allowed = {
+        str(game.get("name", "")).strip().casefold()
+        for game in allowed_games
+        if str(game.get("name", "")).strip()
+    }
+
+    if not name:
+        raise HTTPException(
+            status_code=400,
+            detail="Table type name is required"
+        )
+
+    if not games or any(g not in allowed for g in games):
+        raise HTTPException(
+            status_code=400,
+            detail="Select supported games from Game Management"
+        )
+
+    if body.size == "ps" and games != ["ps5"]:
+        raise HTTPException(
+            status_code=400,
+            detail="PS type can support PS5 only"
+        )
+
+    if body.size != "ps" and "ps5" in games:
+        raise HTTPException(
+            status_code=400,
+            detail="PS5 must use the PS table type"
+        )
+
+    duplicate = await db.table_types.find_one(
+        {
+            "name": {
+                "$regex": f"^{re.escape(name)}$",
+                "$options": "i"
+            }
+        },
+        {"_id": 1}
+    )
+
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="A table type with this name already exists"
+        )
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": name,
+        "size": body.size,
+        "supported_games": games,
+        "status": body.status,
+        "created_at": iso(now_utc())
+    }
+
+    await db.table_types.insert_one(doc.copy())
+    return doc
+
+
+@api.put("/table-types/{type_id}")
+async def update_table_type(
+    type_id: str,
+    body: TableTypeUpdate,
+    user=Depends(require_permission("settings_update"))
+):
+    current = await db.table_types.find_one(
+        {"id": type_id},
+        {"_id": 0}
+    )
+
+    if not current:
+        raise HTTPException(
+            status_code=404,
+            detail="Table type not found"
+        )
+
+    update = {
+        k: v
+        for k, v in body.model_dump(exclude_unset=True).items()
+        if v is not None
+    }
+
+    if "name" in update:
+        update["name"] = " ".join(update["name"].strip().split())
+
+        if not update["name"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Table type name is required"
+            )
+
+    if "supported_games" in update:
+        update["supported_games"] = list(dict.fromkeys(
+            (g or "").strip().lower()
+            for g in update["supported_games"]
+            if (g or "").strip()
+        ))
+
+    size = update.get("size", current["size"])
+    games = update.get(
+        "supported_games",
+        current["supported_games"]
+    )
+
+    allowed_games = await db.games.find(
+        {"status": {"$ne": "inactive"}},
+        {"_id": 0, "name": 1}
+    ).to_list(1000)
+
+    allowed = {
+        str(game.get("name", "")).strip().casefold()
+        for game in allowed_games
+        if str(game.get("name", "")).strip()
+    }
+
+    if not games or any(g not in allowed for g in games):
+        raise HTTPException(
+            status_code=400,
+            detail="Select supported games from Game Management"
+        )
+
+    if (size == "ps" and games != ["ps5"]) or (
+        size != "ps" and "ps5" in games
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="PS table types must support PS5 only"
+        )
+
+    if "name" in update:
+        duplicate = await db.table_types.find_one(
+            {
+                "id": {"$ne": type_id},
+                "name": {
+                    "$regex": f"^{re.escape(update['name'])}$",
+                    "$options": "i"
+                }
+            },
+            {"_id": 1}
+        )
+
+        if duplicate:
+            raise HTTPException(
+                status_code=409,
+                detail="A table type with this name already exists"
+            )
+
+    if update:
+        await db.table_types.update_one(
+            {"id": type_id},
+            {"$set": update}
+        )
+
+    return await db.table_types.find_one(
+        {"id": type_id},
+        {"_id": 0}
+    )
+
+
+@api.delete("/table-types/{type_id}")
+async def deactivate_table_type(type_id: str, user=Depends(require_permission("settings_update"))):
+    current = await db.table_types.find_one({"id": type_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Table type not found")
+    used = await db.tables.find_one({"table_type_id": type_id}, {"_id": 1})
+    if used:
+        await db.table_types.update_one({"id": type_id}, {"$set": {"status": "inactive"}})
+        return {"ok": True, "status": "inactive"}
+    await db.table_types.delete_one({"id": type_id})
+    return {"ok": True, "deleted": True}
 
 @api.get("/tables")
 async def list_tables(user=Depends(get_current_user)):
@@ -1851,11 +2648,24 @@ async def create_table(body: TableIn, user=Depends(require_permission("tables_cr
     duplicate = await db.tables.find_one({"table_number": {"$regex": f"^{__import__('re').escape(table_number)}$", "$options": "i"}}, {"_id": 1})
     if duplicate:
         raise HTTPException(status_code=409, detail="A table or PS5 station with this number already exists")
+    table_type = None
+    if body.table_type_id:
+        table_type = await db.table_types.find_one({"id": body.table_type_id, "status": "active"}, {"_id": 0})
+        if not table_type:
+            raise HTTPException(status_code=400, detail="Selected table type is unavailable")
+    size = table_type.get("size") if table_type else body.table_size
+    games = table_type.get("supported_games") if table_type else (body.supported_games or (["ps5"] if size in ("ps", "ps5") else (["snooker"] if size == "large" else ["pool", "mini_snooker"])))
+    is_ps = size in ("ps", "ps5") or games == ["ps5"]
     t = {
         "id": str(uuid.uuid4()), "table_number": table_number, "table_name": table_name,
-        "table_size": body.table_size, "supported_games": ["snooker"] if body.table_size == "large" else ["pool", "mini_snooker"],
+        "table_size": "ps5" if is_ps else size,
+        "table_type_id": table_type.get("id") if table_type else body.table_type_id,
+        "table_type_name": table_type.get("name") if table_type else body.table_type_name,
+        "supported_games": ["ps5"] if is_ps else games,
         "hourly_rate": 0.0, "status": body.status, "created_at": iso(now_utc()),
     }
+    if is_ps:
+        t["game_type"] = "ps5"
     await db.tables.insert_one(t.copy())
     return {k: v for k, v in t.items() if k != "_id"}
 
@@ -1961,11 +2771,27 @@ async def update_table(table_id: str, body: TableUpdate, user=Depends(require_pe
     existing = await db.tables.find_one({"id": table_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Table not found")
-    if existing.get("game_type") == "ps5":
-        raise HTTPException(status_code=400, detail="PS5 stations are managed separately")
-    if "table_size" in update:
-        update["supported_games"] = ["snooker"] if update["table_size"] == "large" else ["pool", "mini_snooker"]
-    res = await db.tables.update_one({"id": table_id}, {"$set": update, "$unset": {"game_type": ""}})
+    is_ps5 = existing.get("game_type") == "ps5" or existing.get("table_size") == "ps5"
+    if is_ps5:
+        active_session = await db.sessions.find_one({"table_id": table_id, "status": "active"}, {"_id": 1})
+        if active_session and "status" in update:
+            raise HTTPException(status_code=409, detail="Cannot change station status while it has an active session")
+    if "table_type_id" in update:
+        selected_type = await db.table_types.find_one({"id": update["table_type_id"], "status": "active"}, {"_id": 0})
+        if not selected_type:
+            raise HTTPException(status_code=400, detail="Selected table type is unavailable")
+        update.update({"table_type_name": selected_type["name"], "table_size": "ps5" if selected_type["size"] == "ps" else selected_type["size"], "supported_games": selected_type["supported_games"]})
+        if selected_type["size"] == "ps":
+            update["game_type"] = "ps5"
+        else:
+            update.pop("game_type", None)
+    elif "table_size" in update and "supported_games" not in update:
+        update["supported_games"] = ["ps5"] if update["table_size"] in ("ps", "ps5") else (["snooker"] if update["table_size"] == "large" else ["pool", "mini_snooker"])
+    if "supported_games" in update and update["supported_games"] == ["ps5"]:
+        update["game_type"] = "ps5"
+        update["table_size"] = "ps5"
+    unset = {} if update.get("game_type") == "ps5" else ({"game_type": ""} if not is_ps5 else {})
+    res = await db.tables.update_one({"id": table_id}, {"$set": update, **({"$unset": unset} if unset else {})})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
     t = await db.tables.find_one({"id": table_id}, {"_id": 0})
@@ -2122,6 +2948,103 @@ async def delete_snack(snack_id: str, user=Depends(require_permission("snacks_de
 
 # ---- Sessions ----
 
+
+
+async def _khata_add_food_order_credit(order: dict, customer_id: str, user: dict):
+    """Add a completed Food Only sale to a customer's Khata; no cash payment is recorded."""
+    await _assert_club_module_enabled(user, "credit_management")
+    customer = await _khata_customer_or_404(customer_id)
+    amount_paise = _money_to_paise(order.get("final_total", order.get("total", 0)))
+    if amount_paise <= 0:
+        raise HTTPException(status_code=400, detail="Food credit amount must be greater than zero")
+
+    existing = await db.customer_credit_invoices.find_one(
+        {"food_order_id": order["id"]}, {"_id": 0}
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail="This food order has already been added to customer credit")
+
+    now = now_utc()
+    invoice_id = str(uuid.uuid4())
+    credit_reference = _khata_ref("CRD")
+    invoice_no = order.get("invoice_no") or await _generate_invoice_no()
+
+    async with await client.start_session() as mongo_session:
+        async with mongo_session.start_transaction():
+            current_customer = await _khata_customer_or_404(customer_id, mongo_session)
+            if await db.customer_credit_invoices.find_one(
+                {"food_order_id": order["id"]}, {"_id": 0}, session=mongo_session
+            ):
+                raise HTTPException(status_code=409, detail="This food order is already on customer credit")
+
+            invoice = {
+                "id": invoice_id,
+                "invoice_no": invoice_no,
+                "credit_reference": credit_reference,
+                "customer_id": customer_id,
+                "food_order_id": order["id"],
+                # Food Only invoices are not tied to a table session.
+                # Omit session_id entirely so the sparse unique session index
+                # does not index an explicit null value.
+                "source_type": "food_order",
+                "amount_paise": amount_paise,
+                "remaining_paise": amount_paise,
+                "status": "open",
+                "created_at": iso(now),
+                "created_by": user.get("id"),
+                "created_by_name": user.get("name", ""),
+            }
+            await db.customer_credit_invoices.insert_one(invoice, session=mongo_session)
+            await db.customer_ledger.insert_one({
+                "id": str(uuid.uuid4()),
+                "transaction_id": credit_reference,
+                "customer_id": customer_id,
+                "type": "credit_add",
+                "amount_paise": amount_paise,
+                "invoice_id": invoice_id,
+                "food_order_id": order["id"],
+                "source_type": "food_order",
+                "sequence": 1,
+                "created_at": iso(now),
+                "created_by": user.get("id"),
+                "created_by_name": user.get("name", ""),
+            }, session=mongo_session)
+
+            advance_applied_paise = await _khata_apply_existing_advance_to_invoice(
+                customer_id,
+                invoice_id,
+                user,
+                mongo_session,
+                source_type="food_order",
+                created_at=now,
+            )
+
+            await db.food_orders.update_one(
+                {"id": order["id"]},
+                {"$set": {
+                    "customer_id": customer_id,
+                    "credit_customer_name": current_customer.get("name", ""),
+                    "customer_name": current_customer.get("name", ""),
+                    "credit_invoice_id": invoice_id,
+                    "credit_reference": credit_reference,
+                    "payment_method": "credit",
+                    "billing_type": "credit",
+                    "paid_at": None,
+                    "invoice_no": invoice_no,
+                }},
+                session=mongo_session,
+            )
+            account = await _khata_refresh_account(customer_id, mongo_session)
+
+    return {
+        "invoice_id": invoice_id,
+        "invoice_no": invoice_no,
+        "credit_reference": credit_reference,
+        "customer_name": customer.get("name", ""),
+        "advance_applied": _paise_to_money(advance_applied_paise),
+        "outstanding": _paise_to_money(account.get("outstanding_paise", 0)),
+    }
+
 @api.post("/food-orders")
 async def create_food_order(
     body: FoodOrderCreate,
@@ -2129,6 +3052,13 @@ async def create_food_order(
 ):
     if not body.items:
         raise HTTPException(status_code=400, detail="At least one item is required")
+
+    is_credit_sale = (body.payment_method or "").strip().lower() == "credit"
+    if is_credit_sale:
+        await _assert_club_module_enabled(user, "credit_management")
+        if not body.customer_id:
+            raise HTTPException(status_code=400, detail="Select a credit customer for this sale")
+        await _khata_customer_or_404(body.customer_id)
 
     order_items = []
     total = 0.0
@@ -2244,6 +3174,28 @@ async def create_food_order(
         order["completed_by_name"] = user.get("name", "")
 
     await db.food_orders.insert_one(order.copy())
+
+    if order_status == "completed" and is_credit_sale:
+        try:
+            credit_result = await _khata_add_food_order_credit(order, body.customer_id, user)
+            order.update({
+                "customer_id": body.customer_id,
+                "credit_customer_name": credit_result["customer_name"],
+                "credit_invoice_id": credit_result["invoice_id"],
+                "credit_reference": credit_result["credit_reference"],
+                "payment_method": "credit",
+                "billing_type": "credit",
+                "paid_at": None,
+            })
+        except Exception:
+            await db.food_orders.delete_one({"id": order["id"]})
+            for deducted_id, deducted_quantity in deducted_stock:
+                await db.snacks.update_one(
+                    {"id": deducted_id},
+                    {"$inc": {"stock_quantity": deducted_quantity}}
+                )
+            raise
+
     return order
 
 async def _session_with_details(s):
@@ -2316,6 +3268,18 @@ async def complete_food_order(
         body.get("payment_method")
         or "Cash"
     )
+    is_credit_sale = str(payment_method).strip().lower() == "credit"
+    credit_result = None
+    if is_credit_sale:
+        await _assert_club_module_enabled(user, "credit_management")
+        customer_id = body.get("customer_id")
+        if not customer_id:
+            raise HTTPException(status_code=400, detail="Select a credit customer for this sale")
+        credit_result = await _khata_add_food_order_credit(
+            {**order, "final_total": final_total},
+            customer_id,
+            user,
+        )
 
     result = await db.food_orders.update_one(
     {
@@ -2327,9 +3291,14 @@ async def complete_food_order(
             "status": "completed",
             "discount": round(discount, 2),
             "final_total": final_total,
-            "payment_method": payment_method,
-            "paid_at": iso(now_utc()),
-            "invoice_no": await _generate_invoice_no(),
+            "payment_method": "credit" if is_credit_sale else payment_method,
+            "customer_id": body.get("customer_id") if is_credit_sale else None,
+            "credit_customer_name": credit_result.get("customer_name") if credit_result else None,
+            "credit_invoice_id": credit_result.get("invoice_id") if credit_result else None,
+            "credit_reference": credit_result.get("credit_reference") if credit_result else None,
+            "billing_type": "credit" if is_credit_sale else None,
+            "paid_at": None if is_credit_sale else iso(now_utc()),
+            "invoice_no": credit_result.get("invoice_no") if credit_result else await _generate_invoice_no(),
             "completed_by": user["id"],
             "completed_by_name": user.get("name", ""),
         }
@@ -2554,6 +3523,7 @@ async def start_table_from_food_order(
         SessionStart(
             table_id=body.table_id,
             game_type=body.game_type,
+            billing_mode=body.billing_mode,
             customer_name=order.get("customer_name", ""),
             notes="",
             billing_type=body.billing_type,
@@ -2662,7 +3632,7 @@ async def list_sessions(
         if r.get("billing_type") == "membership":
             membership = await db.memberships.find_one({"id": r.get("membership_id")}, {"_id": 0})
             if membership:
-                r["membership_state"] = await _membership_status(membership)
+                r["membership_state"] = await _membership_status(membership, game_id=r.get("membership_game_id") or r.get("game_id"))
         r["table"] = table_map.get(r.get("table_id"))
         r["snacks_total"] = sum(
             item.get("subtotal", 0)
@@ -2700,7 +3670,7 @@ def _membership_plan(plan):
 
 
 async def _settle_membership_usage(session, until=None):
-    """Accrue only unpaused membership play time, split at club-local midnight."""
+    """Accrue membership play time against the selected game's allowance."""
     if session.get("billing_type") != "membership" or session.get("status") != "active":
         return session
     membership_id = session.get("membership_id")
@@ -2710,6 +3680,9 @@ async def _settle_membership_usage(session, until=None):
     membership = await db.memberships.find_one({"id": membership_id})
     if not membership:
         raise HTTPException(status_code=409, detail="Membership record not found")
+    game_id = session.get("membership_game_id") or session.get("game_id")
+    if game_id and game_id not in (membership.get("game_ids") or []):
+        raise HTTPException(status_code=409, detail="Membership is not eligible for this game")
     cursor = datetime.fromisoformat(cursor_raw)
     end = until or now_utc()
     requested_end = end
@@ -2720,99 +3693,128 @@ async def _settle_membership_usage(session, until=None):
             session.update({"membership_exhausted": True, "pause_reason": "MEMBERSHIP_EXPIRED"})
         return session
     if cursor >= expiry:
-        await db.sessions.update_one({"id": session["id"]}, {"$set": {
-            "is_paused": True, "pause_started_at": iso(expiry),
-            "pause_reason": "MEMBERSHIP_EXPIRED", "membership_exhausted": True,
-            "membership_usage_cursor": iso(expiry),
-        }})
-        session.update({"is_paused": True, "pause_started_at": iso(expiry), "pause_reason": "MEMBERSHIP_EXPIRED", "membership_exhausted": True, "membership_usage_cursor": iso(expiry)})
-        return session
+        updates = {"is_paused": True, "pause_started_at": iso(expiry), "pause_reason": "MEMBERSHIP_EXPIRED", "membership_exhausted": True, "membership_usage_cursor": iso(expiry)}
+        await db.sessions.update_one({"id": session["id"]}, {"$set": updates}); session.update(updates); return session
     end = min(end, expiry)
     if end <= cursor:
         return session
+
     usage = dict(membership.get("daily_usage") or {})
-    remaining_seconds = (end - cursor).total_seconds()
-    point = cursor
+    game_usage = dict(membership.get("game_daily_usage") or {})
+    game_days = dict(game_usage.get(game_id, {})) if game_id else {}
+    total_mode = membership.get("total_credit_mode", "shared")
+    daily_mode = membership.get("daily_limit_mode", "shared")
+    if total_mode == "per_game":
+        total_cap = int((membership.get("game_total_hours") or {}).get(game_id, 0)) * 3600
+        total_used = sum(float(v or 0) for v in game_days.values())
+    else:
+        total_cap = int(membership.get("shared_total_hours") or membership.get("total_hours") or _membership_total_hours(membership)) * 3600
+        total_used = sum(float(v or 0) for v in usage.values())
+    if daily_mode == "per_game":
+        daily_cap = int((membership.get("game_daily_minutes") or {}).get(game_id, 0)) * 60
+        daily_bucket = game_days
+    else:
+        daily_cap = int(membership.get("shared_daily_minutes") or membership.get("daily_minutes") or 120) * 60
+        daily_bucket = usage
+    remaining_seconds = (end - cursor).total_seconds(); point = cursor
     exhausted_at = expiry if requested_end > expiry else None
-    daily_cap = min(int(membership.get("daily_minutes", 120)) * 60, 7200)
-    total_cap = _membership_total_hours(membership) * 3600
-    total_used = sum(float(v or 0) for v in usage.values())
     total_available = max(0.0, total_cap - total_used)
-    if total_available <= 0:
-        exhausted_at = cursor
+    if total_available <= 0: exhausted_at = cursor
     while remaining_seconds > 0 and total_available > 0 and not exhausted_at:
         local_point = point.astimezone(get_club_timezone())
-        next_midnight_local = (local_point.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1))
-        next_midnight_utc = next_midnight_local.astimezone(timezone.utc)
-        segment_end = min(end, next_midnight_utc)
+        midnight = (local_point.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
+        segment_end = min(end, midnight)
         segment_seconds = max(0, (segment_end - point).total_seconds())
         key = _membership_day_key(point)
-        already_used = float(usage.get(key, 0))
-        available = max(0.0, daily_cap - already_used)
-        credited = min(segment_seconds, available, total_available)
-        usage[key] = already_used + credited
+        already = float(daily_bucket.get(key, 0) or 0)
+        credited = min(segment_seconds, max(0.0, daily_cap - already), total_available)
+        daily_bucket[key] = already + credited
+        usage[key] = float(usage.get(key, 0) or 0) + credited
+        if total_mode == "per_game" and daily_mode != "per_game":
+            game_days[key] = float(game_days.get(key, 0) or 0) + credited
         total_available -= credited
-        if credited < segment_seconds:
-            exhausted_at = point + timedelta(seconds=credited)
-            break
-        if total_available <= 0:
-            exhausted_at = point + timedelta(seconds=credited)
-            break
-        point = segment_end
-        remaining_seconds -= segment_seconds
-    if not exhausted_at and point == end and end.astimezone(get_club_timezone()).date() == (end - timedelta(microseconds=1)).astimezone(get_club_timezone()).date():
-        final_key = _membership_day_key(end - timedelta(microseconds=1))
-        if float(usage.get(final_key, 0)) >= daily_cap:
-            exhausted_at = end
+        if credited < segment_seconds or total_available <= 0:
+            exhausted_at = point + timedelta(seconds=credited); break
+        point = segment_end; remaining_seconds -= segment_seconds
+    if game_id and (total_mode == "per_game" or daily_mode == "per_game"):
+        game_usage[game_id] = game_days
+    updates = {"daily_usage": usage}
+    if game_usage: updates["game_daily_usage"] = game_usage
+    await db.memberships.update_one({"id": membership_id}, {"$set": updates})
     cursor_to_store = exhausted_at or end
-    await db.memberships.update_one({"id": membership_id}, {"$set": {"daily_usage": usage}})
     session_update = {"membership_usage_cursor": iso(cursor_to_store)}
     if exhausted_at:
         reason = "MEMBERSHIP_EXPIRED" if exhausted_at == expiry else "MEMBERSHIP_EXHAUSTED"
         session_update.update({"is_paused": True, "pause_started_at": iso(exhausted_at), "pause_reason": reason, "membership_exhausted": True})
-    await db.sessions.update_one({"id": session["id"]}, {"$set": session_update})
-    session.update(session_update)
+    await db.sessions.update_one({"id": session["id"]}, {"$set": session_update}); session.update(session_update)
     return session
 
 
-async def _membership_status(membership, at=None):
-    at = at or now_utc()
-    local = at.astimezone(get_club_timezone())
-    key = local.date().isoformat()
-    allowance = min(int(membership.get("daily_minutes", 120)), 120) * 60
+async def _membership_status(membership, at=None, game_id=None):
+    at = at or now_utc(); local = at.astimezone(get_club_timezone()); key = local.date().isoformat()
     usage = membership.get("daily_usage") or {}
-    used = float(usage.get(key, 0))
-    total_used = sum(float(v or 0) for v in usage.values())
-    total_hours = _membership_total_hours(membership)
-    total_seconds = total_hours * 3600
-    total_remaining = max(0, int(total_seconds - total_used))
+    game_usage = membership.get("game_daily_usage") or {}
+    game_days = game_usage.get(game_id, {}) if game_id else {}
+    total_mode = membership.get("total_credit_mode", "shared")
+    daily_mode = membership.get("daily_limit_mode", "shared")
+    if total_mode == "per_game":
+        if game_id:
+            total_hours = int((membership.get("game_total_hours") or {}).get(game_id, 0))
+            total_used = sum(float(v or 0) for v in game_days.values())
+        else:
+            total_hours = sum(int(v or 0) for v in (membership.get("game_total_hours") or {}).values())
+            total_used = sum(float(v or 0) for days in game_usage.values() for v in days.values())
+    else:
+        total_hours = int(membership.get("shared_total_hours") or membership.get("total_hours") or _membership_total_hours(membership))
+        total_used = sum(float(v or 0) for v in usage.values())
+    if daily_mode == "per_game":
+        if game_id:
+            daily_minutes = int((membership.get("game_daily_minutes") or {}).get(game_id, 0))
+            used = float(game_days.get(key, 0) or 0)
+        else:
+            daily_minutes = sum(int(v or 0) for v in (membership.get("game_daily_minutes") or {}).values())
+            used = sum(float(days.get(key, 0) or 0) for days in game_usage.values())
+    else:
+        daily_minutes = int(membership.get("shared_daily_minutes") or membership.get("daily_minutes") or 120)
+        used = float(usage.get(key, 0) or 0)
+    total_remaining = max(0, int(total_hours * 3600 - total_used))
     expiry = datetime.fromisoformat(membership["expires_at"])
     expired = at >= expiry or membership.get("status") != "active"
     return {
-        "membership_id": membership["id"],
-        "member_name": membership.get("member_name", ""),
-        "phone": membership.get("phone", ""),
-        "plan": membership.get("plan", "").title(),
+        "membership_id": membership["id"], "member_name": membership.get("member_name", ""),
+        "phone": membership.get("phone", ""), "plan": membership.get("plan", "").title(),
         "package_name": membership.get("package_name") or membership.get("plan", "").title(),
-        "monthly_fee": membership.get("monthly_fee", 0),
-        "total_hours": total_hours,
-        "total_used_seconds": int(total_used),
-        "remaining_total_seconds": total_remaining,
-        "daily_minutes": min(int(membership.get("daily_minutes", 120)), 120),
-        "expires_at": membership["expires_at"],
-        "is_expired": expired,
-        "used_seconds_today": int(used),
-        "remaining_seconds_today": max(0, int(allowance - used)),
+        "monthly_fee": membership.get("monthly_fee", 0), "total_hours": total_hours,
+        "total_credit_mode": total_mode, "daily_limit_mode": daily_mode,
+        "total_used_seconds": int(total_used), "remaining_total_seconds": total_remaining,
+        "daily_minutes": max(0, daily_minutes), "expires_at": membership["expires_at"],
+        "is_expired": expired, "used_seconds_today": int(used),
+        "remaining_seconds_today": max(0, int(daily_minutes * 60 - used)),
+        "game_id": game_id,"game_total_hours": ((membership.get("game_total_hours") or {}).get(game_id) if game_id
+    else dict(membership.get("game_total_hours") or {})),
+"game_daily_minutes": (
+    (membership.get("game_daily_minutes") or {}).get(game_id)
+    if game_id
+    else dict(membership.get("game_daily_minutes") or {})
+),
+        "game_daily_minutes": (
+    (membership.get("game_daily_minutes") or {}).get(game_id)
+    if game_id
+    else dict(membership.get("game_daily_minutes") or {})
+),
         "as_of": iso(at),
     }
 
 
 @api.get("/memberships")
-async def list_memberships(user=Depends(require_permission("view_memberships"))):
+async def list_memberships(game_id: Optional[str] = None, user=Depends(require_permission("view_memberships"))):
+    await _assert_club_module_enabled(user, "memberships")
     rows = await db.memberships.find({"status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     result = []
     for membership in rows:
-        result.append({**membership, **(await _membership_status(membership))})
+        if game_id and game_id not in (membership.get("game_ids") or []):
+            continue
+        result.append({**membership, **(await _membership_status(membership, game_id=game_id))})
     return result
 
 
@@ -2837,45 +3839,17 @@ async def create_membership(body: MembershipCreate, user=Depends(require_permiss
 # ---- Membership administration ----
 
 async def _ensure_membership_packages():
-    """One-time bootstrap only. Never recreate packages after an admin deletes them."""
-    marker = await db.settings.find_one({"key": "membership_packages_seeded_v2"})
+    """Mark package setup initialized without creating game-specific legacy plans."""
+    marker = await db.settings.find_one({"key": "membership_packages_seeded_v3"})
     if marker:
         return
 
-    # If any package already exists, this is an established installation.
-    # Mark it initialized rather than recreating deleted defaults.
-    if await db.membership_packages.count_documents({}) > 0:
-        await db.settings.update_one(
-            {"key": "membership_packages_seeded_v2"},
-            {"$set": {"key": "membership_packages_seeded_v2", "completed_at": iso(now_utc())}},
-            upsert=True,
-        )
-        return
-
-    now = iso(now_utc())
-    plans = [
-        ("Bronze", 1099, 10),
-        ("Silver", 2199, 20),
-        ("Gold", 3199, 30),
-        ("Platinum", 4199, 40),
-    ]
-    for name, price, hours in plans:
-        await db.membership_packages.insert_one({
-            "id": str(uuid.uuid4()),
-            "name": name,
-            "price": price,
-            "total_hours": hours,
-            "daily_minutes": 120,
-            "validity_days": 30,
-            "description": f"{hours} total hours · max 2 hours/day · valid 30 days",
-            "is_active": True,
-            "created_at": now,
-            "updated_at": now,
-        })
-
     await db.settings.update_one(
-        {"key": "membership_packages_seeded_v2"},
-        {"$set": {"key": "membership_packages_seeded_v2", "completed_at": iso(now_utc())}},
+        {"key": "membership_packages_seeded_v3"},
+        {"$set": {
+            "key": "membership_packages_seeded_v3",
+            "completed_at": iso(now_utc()),
+        }},
         upsert=True,
     )
 
@@ -2893,25 +3867,99 @@ async def membership_admin_overview(user=Depends(require_permission("view_member
     return {"total_members": len(members), "active_members": len(active), "expired_members": len(expired),
             "monthly_collection": round(collected, 2), "recent_members": recent, "expiring_soon": expiring}
 
+@api.get("/membership-admin/eligible-games")
+async def membership_eligible_games(
+    user=Depends(require_permission("view_memberships"))
+):
+    return await db.games.find(
+        {"status": "active", "membership_enabled": True},
+        {"_id": 0, "id": 1, "name": 1}
+    ).sort("created_at", 1).to_list(1000)
+
+
+async def _normalize_membership_package(body: MembershipPackageIn):
+    game_ids = list(dict.fromkeys(body.game_ids))
+    eligible_games = await db.games.find(
+        {
+            "id": {"$in": game_ids},
+            "status": "active",
+            "membership_enabled": True,
+        },
+        {"_id": 0, "id": 1, "name": 1}
+    ).to_list(len(game_ids))
+    game_names = {game["id"]: game["name"] for game in eligible_games}
+
+    if len(game_names) != len(game_ids):
+        raise HTTPException(
+            status_code=400,
+            detail="One or more selected games are inactive or do not have Membership enabled"
+        )
+
+    values = body.dict()
+    values["game_ids"] = game_ids
+    values["game_names"] = game_names
+
+    if body.total_credit_mode == "shared":
+        if not body.shared_total_hours or body.shared_total_hours <= 0:
+            raise HTTPException(status_code=400, detail="Enter valid shared total hours")
+        values["game_total_hours"] = {}
+    else:
+        if any(
+            isinstance(body.game_total_hours.get(game_id), bool)
+            or not isinstance(body.game_total_hours.get(game_id), int)
+            or body.game_total_hours[game_id] <= 0
+            for game_id in game_ids
+        ):
+            raise HTTPException(status_code=400, detail="Enter positive total hours for every selected game")
+        values["shared_total_hours"] = None
+        values["game_total_hours"] = {
+            game_id: body.game_total_hours[game_id] for game_id in game_ids
+        }
+
+    if body.daily_limit_mode == "shared":
+        if not body.shared_daily_minutes or body.shared_daily_minutes <= 0:
+            raise HTTPException(status_code=400, detail="Enter a valid shared daily limit")
+        values["game_daily_minutes"] = {}
+    else:
+        if any(
+            isinstance(body.game_daily_minutes.get(game_id), bool)
+            or not isinstance(body.game_daily_minutes.get(game_id), int)
+            or body.game_daily_minutes[game_id] <= 0
+            for game_id in game_ids
+        ):
+            raise HTTPException(status_code=400, detail="Enter a positive daily limit for every selected game")
+        values["shared_daily_minutes"] = None
+        values["game_daily_minutes"] = {
+            game_id: body.game_daily_minutes[game_id] for game_id in game_ids
+        }
+
+    values["name"] = body.name.strip()
+    if not values["name"]:
+        raise HTTPException(status_code=400, detail="Package name is required")
+    return values
+
+
 @api.get("/membership-admin/packages")
 async def membership_packages(
     user=Depends(require_permission("view_memberships"))
 ):
     return await db.membership_packages.find(
-        {},
+        {"game_ids": {"$exists": True}},
         {"_id": 0}
     ).sort("created_at", -1).to_list(500)
 
 
 @api.post("/membership-admin/packages")
 async def create_membership_package(body: MembershipPackageIn, user=Depends(require_permission("memberships_manage_packages"))):
-    name = body.name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="Package name is required")
-    if await db.membership_packages.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}}):
+    values = await _normalize_membership_package(body)
+    name = values["name"]
+    if await db.membership_packages.find_one({
+        "game_ids": {"$exists": True},
+        "name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}
+    }):
         raise HTTPException(status_code=409, detail="A package with this name already exists")
     now = iso(now_utc())
-    item = {"id": str(uuid.uuid4()), **body.dict(), "name": name, "created_at": now, "updated_at": now}
+    item = {"id": str(uuid.uuid4()), **values, "created_at": now, "updated_at": now}
     await db.membership_packages.insert_one(item.copy())
     item.pop("_id", None)
     return item
@@ -2921,8 +3969,14 @@ async def update_membership_package(package_id: str, body: MembershipPackageIn, 
     item = await db.membership_packages.find_one({"id": package_id})
     if not item:
         raise HTTPException(status_code=404, detail="Package not found")
-    values = body.dict()
-    values["name"] = values["name"].strip()
+    values = await _normalize_membership_package(body)
+    duplicate = await db.membership_packages.find_one({
+        "id": {"$ne": package_id},
+        "game_ids": {"$exists": True},
+        "name": {"$regex": f"^{re.escape(values['name'])}$", "$options": "i"}
+    })
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A package with this name already exists")
     values["updated_at"] = iso(now_utc())
     await db.membership_packages.update_one({"id": package_id}, {"$set": values})
     return await db.membership_packages.find_one({"id": package_id}, {"_id": 0})
@@ -2990,9 +4044,11 @@ async def delete_membership_package(
             detail="Package not found"
         )
 
-    # Never delete a package that has been assigned to a member.
+    # Keep historical inactive membership records, but only active members
+    # should prevent a package from being permanently deleted.
     member_count = await db.memberships.count_documents({
-        "package_id": package_id
+        "package_id": package_id,
+        "status": {"$ne": "inactive"}
     })
 
     if member_count > 0:
@@ -3045,6 +4101,18 @@ async def create_managed_member(
     validity_days = int(package.get("validity_days", 30) or 30)
     expiry = _membership_expiry(now, validity_days)
 
+    total_credit_mode = package.get("total_credit_mode", "shared")
+    daily_limit_mode = package.get("daily_limit_mode", "shared")
+    game_total_hours = package.get("game_total_hours") or {}
+    game_daily_minutes = package.get("game_daily_minutes") or {}
+    total_hours = (
+        int(package.get("shared_total_hours") or 0)
+        if total_credit_mode == "shared"
+        else sum(int(game_total_hours.get(game_id) or 0) for game_id in package.get("game_ids", []))
+    )
+    if total_hours <= 0:
+        raise HTTPException(status_code=400, detail="The selected package has an invalid total credit configuration")
+
     member = {
         "id": str(uuid.uuid4()),
         "member_name": name,
@@ -3053,8 +4121,16 @@ async def create_managed_member(
         "package_name": package["name"],
         "plan": package["name"].lower(),
         "monthly_fee": float(package["price"]),
-        "daily_minutes": int(package.get("daily_minutes", 120) or 120),
-        "total_hours": int(package["total_hours"]),
+        "game_ids": package.get("game_ids", []),
+        "game_names": package.get("game_names", {}),
+        "total_credit_mode": total_credit_mode,
+        "shared_total_hours": package.get("shared_total_hours"),
+        "game_total_hours": game_total_hours,
+        "daily_limit_mode": daily_limit_mode,
+        "shared_daily_minutes": package.get("shared_daily_minutes"),
+        "game_daily_minutes": game_daily_minutes,
+        "daily_minutes": int(package.get("shared_daily_minutes") or 0) if daily_limit_mode == "shared" else 0,
+        "total_hours": total_hours,
         "validity_days": validity_days,
         "payment_method": body.payment_method,
         "payment_amount": round(float(package["price"]), 2),
@@ -3173,12 +4249,31 @@ async def update_managed_member(
             raise HTTPException(status_code=404, detail="Member not found")
         activated_at = datetime.fromisoformat(existing_member["activated_at"])
         validity_days = int(package.get("validity_days", 30) or 30)
+        total_credit_mode = package.get("total_credit_mode", "shared")
+        daily_limit_mode = package.get("daily_limit_mode", "shared")
+        game_total_hours = package.get("game_total_hours") or {}
+        game_daily_minutes = package.get("game_daily_minutes") or {}
+        total_hours = (
+            int(package.get("shared_total_hours") or 0)
+            if total_credit_mode == "shared"
+            else sum(int(game_total_hours.get(game_id) or 0) for game_id in package.get("game_ids", []))
+        )
+        if total_hours <= 0:
+            raise HTTPException(status_code=400, detail="The selected package has an invalid total credit configuration")
         values.update({
             "package_name": package["name"],
             "plan": package["name"].lower(),
             "monthly_fee": float(package["price"]),
-            "daily_minutes": int(package.get("daily_minutes", 120) or 120),
-            "total_hours": int(package["total_hours"]),
+            "game_ids": package.get("game_ids", []),
+            "game_names": package.get("game_names", {}),
+            "total_credit_mode": total_credit_mode,
+            "shared_total_hours": package.get("shared_total_hours"),
+            "game_total_hours": game_total_hours,
+            "daily_limit_mode": daily_limit_mode,
+            "shared_daily_minutes": package.get("shared_daily_minutes"),
+            "game_daily_minutes": game_daily_minutes,
+            "daily_minutes": int(package.get("shared_daily_minutes") or 0) if daily_limit_mode == "shared" else 0,
+            "total_hours": total_hours,
             "validity_days": validity_days,
             "expires_at": iso(_membership_expiry(activated_at, validity_days)),
         })
@@ -3279,6 +4374,12 @@ async def membership_game_records(
                 membership.get("plan", "")
             ),
 
+            "game_type": session.get("game_type", ""),
+            "game_name": (
+                "PS5"
+                if str(session.get("game_type", "")).lower() == "ps5"
+                else str(session.get("game_type", "")).replace("_", " ").title()
+            ),
             "table_number": session.get("table_number", ""),
 
             "start_time": session.get("start_time"),
@@ -3395,7 +4496,26 @@ async def staff_alerts_websocket(websocket: WebSocket):
             tenant_db = await get_database_for_club(club_id)
             tenant_token = set_tenant_database(tenant_db)
             from saas_core.database import get_platform_db
-            club_record = await get_platform_db().clubs.find_one({"_id": club_id}, {"_id": 0, "timezone": 1})
+            platform_db = get_platform_db()
+            global_maintenance = await platform_db.platform_settings.find_one({"_id": "global_maintenance"}, {"_id": 0})
+            now_utc = datetime.now(timezone.utc)
+            if global_maintenance and global_maintenance.get("enabled") is True:
+                ends_at = global_maintenance.get("ends_at")
+                if not ends_at or ends_at > now_utc:
+                    await websocket.close(code=1013, reason="CueOps is under maintenance")
+                    if tenant_token is not None:
+                        reset_tenant_database(tenant_token)
+                        tenant_token = None
+                    return
+            club_record = await platform_db.clubs.find_one({"_id": club_id}, {"_id": 0, "timezone": 1, "maintenance_enabled": 1, "maintenance_ends_at": 1})
+            if club_record and club_record.get("maintenance_enabled") is True:
+                ends_at = club_record.get("maintenance_ends_at")
+                if not ends_at or ends_at > now_utc:
+                    await websocket.close(code=1013, reason="This club is under maintenance")
+                    if tenant_token is not None:
+                        reset_tenant_database(tenant_token)
+                        tenant_token = None
+                    return
             timezone_token = set_current_timezone((club_record or {}).get("timezone") or "Asia/Kolkata")
         else:
             payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
@@ -3469,7 +4589,7 @@ def _timer_alert_remaining(session, segment, now):
         return None, None
     elapsed = float(segment.get("played_seconds", 0) or 0)
     if segment.get("started_at") and not session.get("is_paused"):
-        elapsed += _dt_seconds_since(segment.get("started_at"), now)
+        elapsed += _dt_seconds_since(segment.get("started_at"), now, session.get("test_time_multiplier", 1))
     remaining = max(0, int(math.ceil(duration - elapsed)))
     threshold = min(duration * 0.25, 10 * 60)
     return remaining, threshold
@@ -3581,6 +4701,7 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             "membership_exhausted": 1,
             "game_type": 1,
             "game_timer_enabled": 1,
+            "test_time_multiplier": 1,
             "player_count": 1,
             "rd_selected": 1,
             "rd_amount": 1,
@@ -3619,7 +4740,7 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
         if r.get("billing_type") == "membership":
             membership = await db.memberships.find_one({"id": r.get("membership_id")}, {"_id": 0})
             if membership:
-                r["membership_state"] = await _membership_status(membership)
+                r["membership_state"] = await _membership_status(membership, game_id=r.get("membership_game_id") or r.get("game_id"))
         r["table"] = table_map.get(r.get("table_id"))
         r["snacks_total"] = sum(
             float(item.get("subtotal", 0))
@@ -3669,7 +4790,7 @@ async def get_session(session_id: str, user=Depends(require_permission("view_ses
             {"_id": 0},
         )
         if membership:
-            s["membership_state"] = await _membership_status(membership)
+            s["membership_state"] = await _membership_status(membership, game_id=s.get("membership_game_id") or s.get("game_id"))
 
     return s
 
@@ -3753,6 +4874,8 @@ async def clear_session(
 
 @api.post("/sessions/start")
 async def start_session(body: SessionStart, user=Depends(require_permission("sessions_start"))):
+    if body.billing_type == "membership":
+        await _assert_club_module_enabled(user, "memberships")
     table = await db.tables.find_one(
     {"id": body.table_id},
     {"_id": 0}
@@ -3777,6 +4900,13 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     linked_booking = None
     ps5_auto_end_at = None
     ps5_auto_end_booking_id = None
+    if game_type != "ps5" and body.booking_id:
+        linked_booking = await db.ps5_bookings.find_one({
+            "id": body.booking_id, "status": "confirmed", "table_id": table["id"], "game_type": game_type
+        }, {"_id": 0})
+        if not linked_booking:
+            raise HTTPException(status_code=404, detail="Confirmed booking not found for this station and game")
+        body.duration_minutes = int(linked_booking.get("duration_minutes") or body.duration_minutes or 60)
     if game_type == "ps5":
         await _ps5_mark_no_shows()
         if body.booking_id:
@@ -3811,8 +4941,56 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
                     raise HTTPException(status_code=409, detail=f"Walk-ins are closed for this station because the next reservation starts at {reservation_label}.")
                 ps5_auto_end_booking_id = next_booking["id"]
     pricing = await _get_game_pricing()
-    game_timer_enabled = body.billing_type == "normal" and game_type in ("snooker", "mini_snooker", "pool", "ps5")
-    if game_timer_enabled:
+    managed_game = await db.games.find_one({"normalized_name": game_type.replace("_", " ").casefold(), "status": "active"}, {"_id": 0})
+    managed_player = _game_management_player(managed_game, int(body.player_count or 1)) if managed_game else None
+    managed_options = _enabled_game_options(managed_game, int(body.player_count or 1)) if managed_game else []
+    selected_managed_option = None
+    if managed_game and body.billing_type == "normal":
+        if not managed_player or not managed_options:
+            raise HTTPException(status_code=400, detail="This game has no enabled pricing for the selected player count. Configure it in Game Management.")
+        mode = body.billing_mode
+        available_modes = {o.get("type") for o in managed_options}
+        if mode not in ("fixed_duration", "time_based"):
+            if len(available_modes) == 1:
+                mode = next(iter(available_modes))
+            else:
+                raise HTTPException(status_code=400, detail="Select Fixed Timing or Continue Normally.")
+        if mode == "fixed_duration":
+            # A player count can have multiple fixed-duration packages (30, 60,
+            # 90 minutes, etc.). Select the exact enabled package requested;
+            # selecting the first fixed_duration option causes valid later
+            # durations to be rejected.
+            duration = int(body.duration_minutes or 0)
+            selected_managed_option = next(
+                (
+                    option for option in managed_options
+                    if option.get("type") == "fixed_duration"
+                    and int(option.get("duration_minutes") or 0) == duration
+                ),
+                None,
+            )
+            if not selected_managed_option:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Selected fixed duration is not configured for this game and player count.",
+                )
+        else:
+            selected_managed_option = next(
+                (option for option in managed_options if option.get("type") == mode),
+                None,
+            )
+            if not selected_managed_option:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Selected billing mode is not enabled for this player count.",
+                )
+            duration = 0
+    else:
+        mode = "fixed_duration" if body.billing_type == "normal" else None
+        duration = int(body.duration_minutes or 30)
+
+    game_timer_enabled = body.billing_type == "normal" and (bool(managed_game) or game_type in ("snooker", "mini_snooker", "pool", "ps5"))
+    if game_timer_enabled and not managed_game:
         duration = int(body.duration_minutes or 30)
         if game_type == "pool" and duration not in (30, 60):
             raise HTTPException(status_code=400, detail="Pool packages are 30 or 60 minutes")
@@ -3825,30 +5003,53 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
                 raise HTTPException(status_code=400, detail="PS5 supports 1 to 4 players")
     membership = None
     if body.billing_type == "membership":
-        if game_type != "ps5":
-            raise HTTPException(status_code=400, detail="Membership can only be used for PS5 sessions")
-        if not 1 <= int(body.player_count or 1) <= 4:
-            raise HTTPException(status_code=400, detail="PS5 membership supports 1 to 4 players")
+        if not managed_game or managed_game.get("membership_enabled") is not True:
+            raise HTTPException(status_code=403, detail="Memberships are not enabled for this game")
         if not body.membership_id:
             raise HTTPException(status_code=400, detail="Select a membership")
         membership = await db.memberships.find_one({"id": body.membership_id, "status": "active"}, {"_id": 0})
         if not membership:
             raise HTTPException(status_code=404, detail="Active membership not found")
-        membership_state = await _membership_status(membership)
+        if managed_game.get("id") not in (membership.get("game_ids") or []):
+            raise HTTPException(status_code=403, detail="This membership package does not include the selected game")
+        membership_state = await _membership_status(membership, game_id=managed_game.get("id"))
         if membership_state["is_expired"]:
             raise HTTPException(status_code=400, detail="Membership has expired")
         if membership_state["remaining_seconds_today"] <= 0:
-            raise HTTPException(status_code=400, detail="Today's 2-hour membership allowance is exhausted")
+            raise HTTPException(status_code=400, detail="Today's membership daily limit is exhausted")
         if membership_state["remaining_total_seconds"] <= 0:
-            raise HTTPException(status_code=400, detail="All purchased membership hours have been used")
+            raise HTTPException(status_code=400, detail="All membership hours for this game have been used")
         if await db.sessions.find_one({"membership_id": body.membership_id, "status": "active"}):
             raise HTTPException(status_code=409, detail="This member already has an active session")
-    membership_player_charge = ({1: 0, 2: 70, 3: 170, 4: 240}.get(int(body.player_count or 1), 0) if membership else 0)
+    membership_player_charge = ({1: 0, 2: 70, 3: 170, 4: 240}.get(int(body.player_count or 1), 0) if membership and game_type == "ps5" else 0)
     session_started_at = now_utc()
     effective_timer_seconds = int(duration * 60) if game_timer_enabled else 0
     initial_billing_segments = []
+    timer_mode = None
     if game_timer_enabled:
-        if game_type == "ps5" and ps5_auto_end_at:
+        if managed_game and mode == "time_based":
+            initial_billing_segments = [{
+                "id": str(uuid.uuid4()), "kind": "countup", "elapsed_seconds": 0,
+                "started_at": iso(session_started_at), "status": "active",
+                "rate_per_minute": _game_time_rate(selected_managed_option),
+                "billing_unit": selected_managed_option.get("billing_unit", "per_minute"),
+                "configured_minute_rate": float(selected_managed_option.get("minute_rate", 0)),
+                "configured_hour_rate": float(selected_managed_option.get("hour_rate", 0)),
+            }]
+            timer_mode = "countup"
+            effective_timer_seconds = 0
+            duration = 0
+        elif managed_game and mode == "fixed_duration":
+            amount = float(selected_managed_option.get("price", 0))
+            initial_billing_segments = [{
+                "id": str(uuid.uuid4()), "kind": "fixed", "duration_minutes": duration,
+                "duration_seconds": duration * 60, "played_seconds": 0,
+                "amount": amount, "rate_per_minute": 0,
+                "started_at": iso(session_started_at), "status": "active",
+            }]
+            timer_mode = "countdown"
+            effective_timer_seconds = duration * 60
+        elif game_type == "ps5" and ps5_auto_end_at:
             available_seconds = max(1, int((ps5_auto_end_at - session_started_at).total_seconds()))
             effective_timer_seconds = min(effective_timer_seconds, available_seconds)
             effective_minutes = max(1, math.ceil(effective_timer_seconds / 60))
@@ -3860,15 +5061,28 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
             duration = effective_minutes
         else:
             initial_billing_segments = [_new_fixed_segment(game_type, int(body.player_count or 2), duration, session_started_at, pricing)]
+        if timer_mode is None:
+            timer_mode = "countdown"
+    developer_timing = await db.settings.find_one({"key": "developer_timing"}, {"_id": 0})
+    developer_timing_value = (developer_timing or {}).get("value") or {}
+    developer_access_allowed = await _developer_mode_is_allowed(user)
+    test_time_multiplier = (
+        int(developer_timing_value.get("multiplier", 1) or 1)
+        if developer_access_allowed and developer_timing_value.get("enabled") and body.billing_type != "membership"
+        else 1
+    )
     session = {
         "id": str(uuid.uuid4()),
+        "test_time_multiplier": test_time_multiplier,
         "table_id": table["id"],
         "table_number": table["table_number"],
         "customer_name": body.customer_name or "",
         "notes": body.notes or "",
         "billing_type": body.billing_type,
         "membership_id": body.membership_id if body.billing_type == "membership" else None,
-        "ps5_booking_id": linked_booking["id"] if linked_booking else None,
+        "membership_game_id": managed_game.get("id") if membership and managed_game else None,
+        "booking_id": linked_booking["id"] if linked_booking else None,
+        "ps5_booking_id": linked_booking["id"] if linked_booking and game_type == "ps5" else None,
         "membership_plan": membership.get("plan") if membership else None,
         "membership_player_count": int(body.player_count or 1) if membership else None,
         "membership_extra_player_charge": membership_player_charge,
@@ -3887,14 +5101,16 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "rate_used": float((pricing["ps5"].get("hourly_rate") if pricing["ps5"].get("hourly_rate") is not None else table.get("hourly_rate", 0)) if game_type == "ps5" and body.billing_type == "normal" else table.get("hourly_rate", 0)),
         "game_type": game_type,
         "game_timer_enabled": game_timer_enabled,
-        "player_count": int(body.player_count or (1 if game_type == "ps5" else 2)) if game_type in ("snooker", "mini_snooker", "ps5") else None,
+        "player_count": int(body.player_count or (1 if game_type == "ps5" else 2)) if (managed_game or game_type in ("snooker", "mini_snooker", "ps5")) else None,
         "rd_selected": bool(body.rd_selected) if game_type in ("snooker", "mini_snooker") else False,
         "rd_amount": float(pricing["rd_price"]) if (game_type in ("snooker", "mini_snooker") and body.rd_selected) else 0.0,
         "pricing_snapshot": pricing,
         "game_billing_segments": initial_billing_segments,
-        "timer_mode": "countdown" if game_timer_enabled else None,
+        "timer_mode": timer_mode if game_timer_enabled else None,
         "timer_remaining_seconds": effective_timer_seconds if game_timer_enabled else 0,
         "timer_started_at": iso(session_started_at) if game_timer_enabled else None,
+        "game_management_pricing": selected_managed_option if managed_game else None,
+        "billing_mode": mode if managed_game else None,
         "timer_expired_at": None,
         "table_amount": float(membership_player_charge),
         "snacks": [],
@@ -4392,7 +5608,7 @@ async def finalize_preview(session_id: str, user=Depends(require_permission("ses
             (end - datetime.fromisoformat(s["pause_started_at"])).total_seconds(),
         )
 
-    duration_seconds = max(0, (end - start).total_seconds() - paused_seconds)
+    duration_seconds = max(0, (end - start).total_seconds() - paused_seconds) * float(s.get("test_time_multiplier", 1) or 1)
     duration_minutes = int(duration_seconds / 60)
     rate = float(s.get("rate_used", 0))
 
@@ -4442,7 +5658,10 @@ async def finalize_preview(session_id: str, user=Depends(require_permission("ses
 @api.post("/sessions/{session_id}/end")
 async def end_session(session_id: str, body: SessionEnd, user=Depends(require_permission("sessions_end"))):
     s = await db.sessions.find_one({"id": session_id}, {"_id": 0})
-    if not s or s["status"] != "active":
+    if not s:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if s.get("status") != "active":
         raise HTTPException(status_code=400, detail="Session is not active")
     automatic_end = bool(body.automatic_end and s.get("game_type") == "ps5" and s.get("ps5_auto_end_at"))
     end = _ps5_parse_datetime(s["ps5_auto_end_at"]) if automatic_end else now_utc()
@@ -4470,7 +5689,7 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
     duration_seconds = max(
         0,
         (end - start_dt).total_seconds() - paused_seconds
-    )
+    ) * float(s.get("test_time_multiplier", 1) or 1)
 
     duration_minutes = int(duration_seconds / 60)
     rate = float(s.get("rate_used", 0))
@@ -4601,25 +5820,58 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
     for p in split_payments
     ]
 
-    await asyncio.gather(
-        db.sessions.update_one(
-            {"id": session_id},
-            {"$set": update}
-        ),
-        db.tables.update_one(
-            {"id": s["table_id"]},
-            {"$set": {"status": "available"}}
-        ),
-        *[
-            db.payments.insert_one(payment)
-            for payment in payment_docs
-        ],
-    )
-    if s.get("ps5_booking_id"):
-        await db.ps5_bookings.update_one(
-            {"id": s["ps5_booking_id"], "status": "started"},
-            {"$set": {"status": "completed", "completed_at": iso(end)}}
-        )
+    # Finalize exactly once. The conditional active->completed transition is
+    # the checkout gate; invoice/payment/table writes commit in the same
+    # transaction so concurrent requests cannot create duplicate financial rows.
+    for attempt in range(3):
+        try:
+            async with await client.start_session() as mongo_session:
+                async with mongo_session.start_transaction():
+                    finalized = await db.sessions.update_one(
+                        {"id": session_id, "status": "active"},
+                        {"$set": update},
+                        session=mongo_session,
+                    )
+                    if finalized.modified_count != 1:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="Session was already finalized by another request",
+                        )
+
+                    await db.tables.update_one(
+                        {"id": s["table_id"]},
+                        {"$set": {"status": "available"}},
+                        session=mongo_session,
+                    )
+                    for payment in payment_docs:
+                        await db.payments.insert_one(payment, session=mongo_session)
+
+                    completed_booking_id = s.get("booking_id") or s.get("ps5_booking_id")
+                    if completed_booking_id:
+                        await db.ps5_bookings.update_one(
+                            {"id": completed_booking_id, "status": "started"},
+                            {"$set": {"status": "completed", "completed_at": iso(end)}},
+                            session=mongo_session,
+                        )
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            retryable = (
+                (hasattr(exc, "has_error_label") and (
+                    exc.has_error_label("TransientTransactionError")
+                    or exc.has_error_label("UnknownTransactionCommitResult")
+                ))
+                or getattr(exc, "code", None) in (112, 251)
+            )
+            if retryable and attempt < 2:
+                continue
+            if retryable:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Session checkout conflicted with another request. Refresh and verify the invoice.",
+                ) from exc
+            raise
     s = await db.sessions.find_one(
         {"id": session_id},
         {"_id": 0}
@@ -4728,6 +5980,67 @@ async def _khata_refresh_account(customer_id, mongo_session=None):
     return update
 
 
+async def _khata_apply_existing_advance_to_invoice(
+    customer_id: str,
+    invoice_id: str,
+    user: dict,
+    mongo_session,
+    source_type: str,
+    created_at=None,
+):
+    """Apply available customer advance to a newly-created credit invoice."""
+    account = await _khata_refresh_account(customer_id, mongo_session)
+    advance_available = int(account.get("advance_paise", 0) or 0)
+    if advance_available <= 0:
+        return 0
+
+    invoice = await db.customer_credit_invoices.find_one(
+        {"id": invoice_id, "customer_id": customer_id},
+        {"_id": 0},
+        session=mongo_session,
+    )
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Credit invoice not found")
+
+    invoice_due = int(invoice.get("remaining_paise", invoice.get("amount_paise", 0)) or 0)
+    applied_paise = min(advance_available, invoice_due)
+    if applied_paise <= 0:
+        return 0
+
+    remaining_paise = invoice_due - applied_paise
+    await db.customer_credit_invoices.update_one(
+        {"id": invoice_id, "customer_id": customer_id},
+        {"$set": {
+            "remaining_paise": remaining_paise,
+            "status": "settled" if remaining_paise == 0 else "partial",
+            "advance_applied_paise": int(invoice.get("advance_applied_paise", 0) or 0) + applied_paise,
+        }},
+        session=mongo_session,
+    )
+
+    now_iso = iso(created_at or now_utc())
+    await db.customer_ledger.insert_one({
+        "id": str(uuid.uuid4()),
+        "transaction_id": _khata_ref("ADV"),
+        "customer_id": customer_id,
+        "type": "advance_applied",
+        "amount_paise": applied_paise,
+        "invoice_id": invoice_id,
+        "credit_reference": invoice.get("credit_reference"),
+        "source_type": source_type,
+        "created_at": now_iso,
+        "created_by": user.get("id"),
+        "created_by_name": user.get("name", ""),
+    }, session=mongo_session)
+
+    await db.customer_ledger.update_one(
+        {"invoice_id": invoice_id, "type": "credit_add"},
+        {"$inc": {"advance_applied_paise": applied_paise}},
+        session=mongo_session,
+    )
+    return applied_paise
+
+
 async def _khata_apply_payment(customer_id, amount_paise, method, notes, user, mongo_session,
                                current_invoice_id=None, idempotency_key=None, created_at=None, session_id=None, sequence=1):
     """Allocate payment to today's invoice first, then oldest debt; excess is advance."""
@@ -4823,14 +6136,20 @@ async def _khata_apply_payment(customer_id, amount_paise, method, notes, user, m
 
 
 @api.get("/credit/overview")
-async def khata_overview(user=Depends(require_permission("view_credit"))):
+async def khata_overview(user=Depends(require_module_permission("view_credit", "credit_management"))):
     customers = db.customers.find({"status": {"$ne": "deleted"}}, {"_id": 0})
     total_outstanding = total_advance = outstanding_customers = 0
     async for customer in customers:
-        total_outstanding += int(customer.get("outstanding_paise", 0) or 0)
-        total_advance += int(customer.get("advance_paise", 0) or 0)
-        if int(customer.get("outstanding_paise", 0) or 0) > 0:
+        # Net each customer's account independently. Never offset one
+        # customer's advance against another customer's dues.
+        gross_due = int(customer.get("outstanding_paise", 0) or 0)
+        available_advance = int(customer.get("advance_paise", 0) or 0)
+        net_balance = gross_due - available_advance
+        if net_balance > 0:
+            total_outstanding += net_balance
             outstanding_customers += 1
+        elif net_balance < 0:
+            total_advance += abs(net_balance)
 
     today_start, tomorrow_start = local_day_range()
     today_start_iso, tomorrow_start_iso = iso(today_start), iso(tomorrow_start)
@@ -4870,13 +6189,11 @@ async def khata_overview(user=Depends(require_permission("view_credit"))):
             entry["applied_amount"] = _paise_to_money(applied_paise)
             entry["advance_added"] = _paise_to_money(advance_added_paise)
     return {
-        # The overview's Total Outstanding is the net receivable after
-        # offsetting unused customer advances. Keep gross debt separately
-        # available for reconciliation and customer-level account views.
-        "total_outstanding": _paise_to_money(total_outstanding - total_advance),
+        # One net balance per customer; these totals never cross-offset customers.
+        "total_outstanding": _paise_to_money(total_outstanding),
         "gross_outstanding": _paise_to_money(total_outstanding),
         "total_advance": _paise_to_money(total_advance),
-        "net_outstanding": _paise_to_money(total_outstanding - total_advance),
+        "net_outstanding": _paise_to_money(total_outstanding),
         "outstanding_customers": outstanding_customers,
         "customer_count": await db.customers.count_documents({"status": {"$ne": "deleted"}}),
         "credit_added_today": _paise_to_money((today_credit[0] if today_credit else {}).get("total", 0)),
@@ -4888,7 +6205,7 @@ async def khata_overview(user=Depends(require_permission("view_credit"))):
 
 
 @api.get("/credit/customers")
-async def khata_list_customers(search: str = Query(default="", max_length=100), limit: int = Query(default=100, ge=1, le=250), user=Depends(require_permission("view_credit"))):
+async def khata_list_customers(search: str = Query(default="", max_length=100), limit: int = Query(default=100, ge=1, le=250), user=Depends(require_module_permission("view_credit", "credit_management"))):
     query = {"status": {"$ne": "deleted"}}
     if search.strip():
         import re
@@ -4896,15 +6213,22 @@ async def khata_list_customers(search: str = Query(default="", max_length=100), 
         query["$or"] = [{"name": {"$regex": escaped, "$options": "i"}}, {"mobile": {"$regex": escaped, "$options": "i"}}, {"customer_code": {"$regex": escaped, "$options": "i"}}]
     rows = await db.customers.find(query, {"_id": 0}).sort("name", 1).limit(limit).to_list(limit)
     for row in rows:
-        row["outstanding"] = _paise_to_money(row.get("outstanding_paise", 0))
-        row["advance"] = _paise_to_money(row.get("advance_paise", 0))
+        due_paise = int(row.get("outstanding_paise", 0) or 0)
+        advance_paise = int(row.get("advance_paise", 0) or 0)
+        net_paise = due_paise - advance_paise
+        row["balance"] = _paise_to_money(abs(net_paise))
+        row["balance_type"] = "outstanding" if net_paise > 0 else "advance" if net_paise < 0 else "clear"
+        # Keep these internal-compatible fields for existing flows; UI should
+        # display only balance/balance_type.
+        row["outstanding"] = _paise_to_money(due_paise)
+        row["advance"] = _paise_to_money(advance_paise)
         row["lifetime_credit"] = _paise_to_money(row.get("lifetime_credit_paise", 0))
         row["lifetime_payments"] = _paise_to_money(row.get("lifetime_payments_paise", 0))
     return rows
 
 
 @api.post("/credit/customers")
-async def khata_create_customer(body: CustomerCreate, user=Depends(require_permission("credit_create_customer"))):
+async def khata_create_customer(body: CustomerCreate, user=Depends(require_module_permission("credit_create_customer", "credit_management"))):
     name = body.name.strip()
     mobile = (body.mobile or "").strip()
     if not name:
@@ -4972,7 +6296,9 @@ async def khata_create_customer(body: CustomerCreate, user=Depends(require_permi
                         "invoice_no": invoice_no,
                         "credit_reference": credit_reference,
                         "customer_id": customer["id"],
-                        "session_id": None,
+                        # Opening balances are not linked to a table session.
+                        # Omit session_id so the unique sparse session index
+                        # does not treat multiple opening invoices as duplicate nulls.
                         "source_type": "opening_balance",
                         "customer_name_at_time": name,
                         "amount_paise": initial_paise,
@@ -5005,7 +6331,7 @@ async def khata_create_customer(body: CustomerCreate, user=Depends(require_permi
 
 
 @api.get("/credit/customers/{customer_id}")
-async def khata_customer_detail(customer_id: str, user=Depends(require_permission("view_credit"))):
+async def khata_customer_detail(customer_id: str, user=Depends(require_module_permission("view_credit", "credit_management"))):
     customer = await _khata_customer_or_404(customer_id)
     summary = await _khata_refresh_account(customer_id)
     customer.update(summary)
@@ -5019,6 +6345,9 @@ async def khata_customer_detail(customer_id: str, user=Depends(require_permissio
         if entry.get("type") == "payment_received":
             entry["applied_amount"] = _paise_to_money(entry.get("applied_paise", sum(int(a.get("amount_paise", 0) or 0) for a in entry.get("allocations", []))))
             entry["advance_added"] = _paise_to_money(entry.get("advance_created_paise", 0))
+    net_balance_paise = int(summary["outstanding_paise"] or 0) - int(summary["advance_paise"] or 0)
+    customer["balance"] = _paise_to_money(abs(net_balance_paise))
+    customer["balance_type"] = "outstanding" if net_balance_paise > 0 else "advance" if net_balance_paise < 0 else "clear"
     customer["outstanding"] = _paise_to_money(summary["outstanding_paise"])
     customer["advance"] = _paise_to_money(summary["advance_paise"])
     customer["lifetime_credit"] = _paise_to_money(summary["lifetime_credit_paise"])
@@ -5027,7 +6356,7 @@ async def khata_customer_detail(customer_id: str, user=Depends(require_permissio
 
 
 @api.patch("/credit/customers/{customer_id}")
-async def khata_update_customer(customer_id: str, body: CustomerUpdate, user=Depends(require_permission("credit_edit_customer"))):
+async def khata_update_customer(customer_id: str, body: CustomerUpdate, user=Depends(require_module_permission("credit_edit_customer", "credit_management"))):
     await _khata_customer_or_404(customer_id)
     update = {}
     if body.name is not None:
@@ -5048,7 +6377,7 @@ async def khata_update_customer(customer_id: str, body: CustomerUpdate, user=Dep
 
 
 @api.delete("/credit/customers/{customer_id}")
-async def khata_delete_customer(customer_id: str, user=Depends(require_permission("credit_delete_customer"))):
+async def khata_delete_customer(customer_id: str, user=Depends(require_module_permission("credit_delete_customer", "credit_management"))):
     """Soft-delete an account only when no debt or advance remains.
 
     Ledger and receipt history are retained for audit purposes.
@@ -5079,7 +6408,7 @@ async def khata_delete_customer(customer_id: str, user=Depends(require_permissio
 async def khata_transactions(customer_id: Optional[str] = None, customer_search: Optional[str] = None,
                              transaction_type: Optional[str] = None, start: Optional[str] = None,
                              end: Optional[str] = None, staff: Optional[str] = None,
-                             limit: int = Query(default=250, ge=1, le=500), user=Depends(require_permission("view_credit"))):
+                             limit: int = Query(default=250, ge=1, le=500), user=Depends(require_module_permission("view_credit", "credit_management"))):
     query = {}
     if customer_id:
         query["customer_id"] = customer_id
@@ -5120,7 +6449,7 @@ async def khata_transactions(customer_id: Optional[str] = None, customer_search:
 
 
 @api.get("/credit/receipts")
-async def khata_receipts(limit: int = Query(default=250, ge=1, le=500), user=Depends(require_permission("view_credit"))):
+async def khata_receipts(limit: int = Query(default=250, ge=1, le=500), user=Depends(require_module_permission("view_credit", "credit_management"))):
     rows = await db.customer_ledger.find({"type": "payment_received"}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
     ids = list({row.get("customer_id") for row in rows if row.get("customer_id")})
     customers = await db.customers.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "mobile": 1}).to_list(len(ids)) if ids else []
@@ -5134,7 +6463,7 @@ async def khata_receipts(limit: int = Query(default=250, ge=1, le=500), user=Dep
 
 
 @api.get("/credit/receipts/{transaction_id}")
-async def khata_receipt_detail(transaction_id: str, user=Depends(require_permission("view_credit"))):
+async def khata_receipt_detail(transaction_id: str, user=Depends(require_module_permission("view_credit", "credit_management"))):
     entry = await db.customer_ledger.find_one({"$or": [{"id": transaction_id}, {"transaction_id": transaction_id}], "type": "payment_received"}, {"_id": 0})
     if not entry:
         raise HTTPException(status_code=404, detail="Payment receipt not found")
@@ -5151,33 +6480,134 @@ async def khata_receipt_detail(transaction_id: str, user=Depends(require_permiss
     return entry
 
 
+
 @api.post("/credit/customers/{customer_id}/payments")
-async def khata_receive_payment(customer_id: str, body: CustomerPaymentCreate, user=Depends(require_permission("credit_record_payment"))):
+async def khata_receive_payment(
+    customer_id: str,
+    body: CustomerPaymentCreate,
+    user=Depends(
+        require_module_permission(
+            "credit_record_payment",
+            "credit_management"
+        )
+    )
+):
     amount_paise = _money_to_paise(body.amount)
+
     if amount_paise <= 0:
-        raise HTTPException(status_code=400, detail="Payment must be greater than zero")
-    existing = await db.customer_ledger.find_one({"idempotency_key": body.idempotency_key, "type": "payment_received"}, {"_id": 0})
+        raise HTTPException(
+            status_code=400,
+            detail="Payment must be greater than zero"
+        )
+
+    # Check whether this idempotency key has already been used.
+    existing = await db.customer_ledger.find_one(
+        {"idempotency_key": body.idempotency_key},
+        {"_id": 0}
+    )
+
     if existing:
-        return {"payment": existing, "duplicate": True}
-    async with await client.start_session() as mongo_session:
-        async with mongo_session.start_transaction():
-            customer = await _khata_customer_or_404(customer_id, mongo_session)
-            existing = await db.customer_ledger.find_one({"idempotency_key": body.idempotency_key}, {"_id": 0}, session=mongo_session)
-            if existing:
-                payment = existing
-            else:
-                payment = await _khata_apply_payment(customer_id, amount_paise, body.method, body.notes, user, mongo_session,
-                                                      idempotency_key=body.idempotency_key)
-                account_snapshot = await _khata_refresh_account(customer_id, mongo_session)
-                await db.customer_ledger.update_one(
-                    {"id": payment["id"]},
-                    {"$set": {"outstanding_after_paise": account_snapshot["outstanding_paise"], "advance_after_paise": account_snapshot["advance_paise"]}},
-                    session=mongo_session,
-                )
-                payment["outstanding_after_paise"] = account_snapshot["outstanding_paise"]
-                payment["advance_after_paise"] = account_snapshot["advance_paise"]
-    payment["amount"] = _paise_to_money(payment.get("amount_paise", 0))
-    return {"payment": payment, "duplicate": False}
+        if (
+            existing.get("type") != "payment_received"
+            or existing.get("customer_id") != customer_id
+            or existing.get("amount_paise") != amount_paise
+            or existing.get("method") != body.method
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency key already used for a different payment"
+            )
+
+        existing["amount"] = _paise_to_money(
+            existing.get("amount_paise", 0)
+        )
+
+        return {
+            "payment": existing,
+            "duplicate": True
+        }
+
+    # Process payment in a retryable MongoDB transaction. Concurrent distinct
+    # payments may contend on the same invoice/customer ledger; retry the whole
+    # transaction so the second request recalculates allocations from fresh data.
+    payment = None
+    for attempt in range(3):
+        try:
+            async with await client.start_session() as mongo_session:
+                async with mongo_session.start_transaction():
+                    await _khata_customer_or_404(customer_id, mongo_session)
+
+                    existing = await db.customer_ledger.find_one(
+                        {"idempotency_key": body.idempotency_key},
+                        {"_id": 0},
+                        session=mongo_session,
+                    )
+
+                    if existing:
+                        if (
+                            existing.get("type") != "payment_received"
+                            or existing.get("customer_id") != customer_id
+                            or existing.get("amount_paise") != amount_paise
+                            or existing.get("method") != body.method
+                        ):
+                            raise HTTPException(
+                                status_code=409,
+                                detail="Idempotency key already used for a different payment",
+                            )
+                        payment = existing
+                    else:
+                        payment = await _khata_apply_payment(
+                            customer_id,
+                            amount_paise,
+                            body.method,
+                            body.notes,
+                            user,
+                            mongo_session,
+                            idempotency_key=body.idempotency_key,
+                        )
+
+                        account_snapshot = await _khata_refresh_account(
+                            customer_id,
+                            mongo_session,
+                        )
+                        await db.customer_ledger.update_one(
+                            {"id": payment["id"]},
+                            {"$set": {
+                                "outstanding_after_paise": account_snapshot["outstanding_paise"],
+                                "advance_after_paise": account_snapshot["advance_paise"],
+                            }},
+                            session=mongo_session,
+                        )
+                        payment["outstanding_after_paise"] = account_snapshot["outstanding_paise"]
+                        payment["advance_after_paise"] = account_snapshot["advance_paise"]
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            retryable = (
+                (hasattr(exc, "has_error_label") and (
+                    exc.has_error_label("TransientTransactionError")
+                    or exc.has_error_label("UnknownTransactionCommitResult")
+                ))
+                or getattr(exc, "code", None) in (112, 251)
+            )
+            if retryable and attempt < 2:
+                continue
+            if retryable:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Payment conflicted with another transaction. Please retry.",
+                ) from exc
+            raise
+
+    payment["amount"] = _paise_to_money(
+        payment.get("amount_paise", 0)
+    )
+
+    return {
+        "payment": payment,
+        "duplicate": False
+    }
 
 
 @api.post("/sessions/{session_id}/end-to-credit")
@@ -5267,11 +6697,16 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
                 "sequence": 1, "created_at": iso(now), "created_by": user.get("id"), "created_by_name": user.get("name", ""),
             }, session=mongo_session)
 
-            # Do not silently consume a customer's previously held advance here.
-            # For this checkout, the bill remainder must be exactly:
-            # total bill - payment received at checkout.
-            # Existing advance remains separately available in the customer's account.
-            advance_to_apply = 0
+            # Automatically apply the customer's available advance to this
+            # new invoice before allocating any additional payment received now.
+            advance_to_apply = await _khata_apply_existing_advance_to_invoice(
+                body.customer_id,
+                invoice_id,
+                user,
+                mongo_session,
+                source_type="session",
+                created_at=now,
+            )
 
             if payment_paise > 0:
                 payment_result = await _khata_apply_payment(
@@ -5280,9 +6715,8 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
                     session_id=session_id, sequence=3,
                 )
 
-            # The invoice's remaining amount is total bill minus the payment
-            # received at this checkout. Existing customer advance is not
-            # silently applied to this bill.
+            # The invoice's remaining amount reflects both existing advance
+            # applied above and any additional payment received at checkout.
             credit_invoice_after_payment = await db.customer_credit_invoices.find_one(
                 {"id": invoice_id}, {"_id": 0, "remaining_paise": 1}, session=mongo_session
             )
@@ -5334,8 +6768,9 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
             if session_update_result.modified_count != 1:
                 raise HTTPException(status_code=409, detail="Session was finalized by another request")
             await db.tables.update_one({"id": current["table_id"]}, {"$set": {"status": "available"}}, session=mongo_session)
-            if current.get("ps5_booking_id"):
-                await db.ps5_bookings.update_one({"id": current["ps5_booking_id"], "status": "started"}, {"$set": {"status": "completed", "completed_at": end_value}}, session=mongo_session)
+            completed_booking_id = current.get("booking_id") or current.get("ps5_booking_id")
+            if completed_booking_id:
+                await db.ps5_bookings.update_one({"id": completed_booking_id, "status": "started"}, {"$set": {"status": "completed", "completed_at": end_value}}, session=mongo_session)
             account = await _khata_refresh_account(body.customer_id, mongo_session)
             if payment_result:
                 await db.customer_ledger.update_one(
@@ -5461,7 +6896,7 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
     today_start, today_end = local_day_range()
     today_start_iso, today_end_iso = iso(today_start), iso(today_end)
 
-    tables, active_table_sessions, active_ps5_sessions, completed_today, food_orders_today, membership_payments_today, credit_ledger_today = await asyncio.gather(
+    tables, active_table_sessions, active_ps5_sessions, completed_today, food_orders_today, membership_payments_today, credit_ledger_today, expenses_today = await asyncio.gather(
         timed_dashboard_query(
             "tables",
             db.tables.find({}, {"_id": 0, "status": 1, "game_type": 1, "table_size": 1}).to_list(1000),
@@ -5496,6 +6931,13 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
                 # Credit Added is the original value of invoices created today,
                 # not the remaining balance after repayments/advance allocations.
                 {"_id": 0, "amount_paise": 1},
+            ).to_list(5000),
+        ),
+        timed_dashboard_query(
+            "expenses_today",
+            db.expenses.find(
+                {"date": {"$gte": today_start_iso, "$lt": today_end_iso}},
+                {"_id": 0, "amount": 1},
             ).to_list(5000),
         ),
     )
@@ -5546,6 +6988,9 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
     credit_recovered_today = round(sum(
         float(p.get("amount", 0) or 0) for p in credit_recovery_payments
     ), 2)
+    today_expenses = round(sum(
+        float(expense.get("amount", 0) or 0) for expense in expenses_today
+    ), 2)
     cash_collected_today = round(
         sum(float(p.get("amount", 0) or 0) for p in session_payments)
         + sum(float(p.get("amount", 0) or 0) for p in membership_payments_today)
@@ -5557,6 +7002,7 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
     today_sessions = len(completed_today) + active_table_sessions + active_ps5_sessions
     return {
         "today_revenue": today_revenue,
+        "today_expenses": today_expenses,
         "cash_collected": cash_collected_today,
         "credit_added": credit_added_today,
         "credit_recovered": credit_recovered_today,
@@ -6644,8 +8090,24 @@ def _period_range(period: str, start: Optional[str] = None, end: Optional[str] =
         return dt.astimezone(timezone.utc)
 
     if start or end:
-        d_start = parse_start(start) if start else datetime.min.replace(tzinfo=timezone.utc)
-        d_end = parse_end(end) if end else now_utc()
+        try:
+            d_start = (
+                parse_start(start)
+                if start
+                else datetime.min.replace(tzinfo=timezone.utc)
+            )
+
+            d_end = (
+                parse_end(end)
+                if end
+                else datetime.max.replace(tzinfo=timezone.utc)
+            )
+
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid date range. Use YYYY-MM-DD or a valid ISO 8601 datetime."
+            ) from exc
 
         if d_start >= d_end:
             raise HTTPException(
@@ -7078,7 +8540,7 @@ async def report_payments(
     }
 
 # ---- Club info ----
-@api.get("/club")
+@api.get("/club/me")
 async def club_info():
     if SAAS_MODE:
         from saas_core.database import get_platform_db

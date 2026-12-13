@@ -150,7 +150,7 @@ export default function PS5Bookings() {
 
   return <div className="ps5-shell" data-testid="ps5-bookings-page">
     <aside className="ps5-subnav">
-      <div className="ps5-subnav-heading">PS5 MANAGEMENT</div>
+      <div className="ps5-subnav-heading">Bookings</div>
       <a href="#ps5-overview" className="ps5-nav-item"><LayoutDashboard/> <span>PS5 Overview</span></a>
       <a href="#booking-calendar" className="ps5-nav-item active"><CalendarDays/><span>Bookings &amp; Calendar</span></a>
       <NavLink to="/sessions" className="ps5-nav-item"><Timer/><span>Live Sessions</span></NavLink>

@@ -9,8 +9,13 @@ import PageSkeleton from "@/components/states/PageSkeleton";
 const EMPTY_FORM = {
   name: "",
   price: "",
-  total_hours: "",
-  daily_minutes: 120,
+  game_ids: [],
+  total_credit_mode: "shared",
+  shared_total_hours: "",
+  game_total_hours: {},
+  daily_limit_mode: "shared",
+  shared_daily_minutes: 120,
+  game_daily_minutes: {},
   validity_days: 30,
   description: "",
   is_active: true,
@@ -20,6 +25,7 @@ export default function MembershipPackages() {
   const { can } = useAuth();
   const canManagePackages = can("memberships_manage_packages");
   const [items, setItems] = useState([]);
+  const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -32,8 +38,12 @@ export default function MembershipPackages() {
     setLoading(true);
     setLoadError(null);
     try {
-      const r = await api.get("/membership-admin/packages");
-      setItems(Array.isArray(r.data) ? r.data : []);
+      const [packagesResponse, gamesResponse] = await Promise.all([
+        api.get("/membership-admin/packages"),
+        api.get("/membership-admin/eligible-games"),
+      ]);
+      setItems(Array.isArray(packagesResponse.data) ? packagesResponse.data : []);
+      setGames(Array.isArray(gamesResponse.data) ? gamesResponse.data : []);
     } catch (e) {
       const message = formatApiErrorDetail(e.response?.data?.detail) || "Could not load packages.";
       setLoadError(message);
@@ -58,8 +68,13 @@ export default function MembershipPackages() {
     setForm({
       name: pkg.name || "",
       price: String(pkg.price ?? ""),
-      total_hours: String(pkg.total_hours ?? ""),
-      daily_minutes: Number(pkg.daily_minutes ?? 120),
+      game_ids: Array.isArray(pkg.game_ids) ? pkg.game_ids : [],
+      total_credit_mode: pkg.total_credit_mode || "shared",
+      shared_total_hours: String(pkg.shared_total_hours ?? ""),
+      game_total_hours: pkg.game_total_hours || {},
+      daily_limit_mode: pkg.daily_limit_mode || "shared",
+      shared_daily_minutes: Number(pkg.shared_daily_minutes ?? 120),
+      game_daily_minutes: pkg.game_daily_minutes || {},
       validity_days: Number(pkg.validity_days ?? 30),
       description: pkg.description || "",
       is_active: pkg.is_active !== false,
@@ -75,8 +90,17 @@ export default function MembershipPackages() {
     const payload = {
       name: form.name.trim(),
       price: Number(form.price),
-      total_hours: Number(form.total_hours),
-      daily_minutes: Number(form.daily_minutes),
+      game_ids: form.game_ids,
+      total_credit_mode: form.total_credit_mode,
+      shared_total_hours: form.total_credit_mode === "shared" ? Number(form.shared_total_hours) : null,
+      game_total_hours: form.total_credit_mode === "per_game"
+        ? Object.fromEntries(form.game_ids.map((id) => [id, Number(form.game_total_hours[id])]))
+        : {},
+      daily_limit_mode: form.daily_limit_mode,
+      shared_daily_minutes: form.daily_limit_mode === "shared" ? Number(form.shared_daily_minutes) : null,
+      game_daily_minutes: form.daily_limit_mode === "per_game"
+        ? Object.fromEntries(form.game_ids.map((id) => [id, Number(form.game_daily_minutes[id])]))
+        : {},
       validity_days: Number(form.validity_days),
       description: form.description.trim(),
       is_active: Boolean(form.is_active),
@@ -84,8 +108,17 @@ export default function MembershipPackages() {
 
     if (!payload.name) return toast.error("Package name is required");
     if (!Number.isFinite(payload.price) || payload.price < 0) return toast.error("Enter a valid package price");
-    if (!Number.isInteger(payload.total_hours) || payload.total_hours <= 0) return toast.error("Total hours must be a positive whole number");
-    if (!Number.isInteger(payload.daily_minutes) || payload.daily_minutes <= 0) return toast.error("Daily play limit must be greater than zero");
+    if (!payload.game_ids.length) return toast.error("Select at least one membership-enabled game");
+    if (payload.total_credit_mode === "shared") {
+      if (!Number.isInteger(payload.shared_total_hours) || payload.shared_total_hours <= 0) return toast.error("Shared total hours must be a positive whole number");
+    } else if (payload.game_ids.some((id) => !Number.isInteger(payload.game_total_hours[id]) || payload.game_total_hours[id] <= 0)) {
+      return toast.error("Enter positive total hours for every selected game");
+    }
+    if (payload.daily_limit_mode === "shared") {
+      if (!Number.isInteger(payload.shared_daily_minutes) || payload.shared_daily_minutes <= 0) return toast.error("Shared daily limit must be greater than zero");
+    } else if (payload.game_ids.some((id) => !Number.isInteger(payload.game_daily_minutes[id]) || payload.game_daily_minutes[id] <= 0)) {
+      return toast.error("Enter a positive daily limit for every selected game");
+    }
     if (!Number.isInteger(payload.validity_days) || payload.validity_days <= 0) return toast.error("Validity must be a positive whole number of days");
 
     setSaving(true);
@@ -143,7 +176,7 @@ export default function MembershipPackages() {
         <div>
           <p className="text-xs uppercase tracking-[.25em] text-green-500 font-bold mb-2">Membership configuration</p>
           <h2 className="text-3xl font-bold">Membership Packages</h2>
-          <p className="text-gray-400 mt-2">Configure fixed PS5 membership plans, package price and daily play limits.</p>
+          <p className="text-gray-400 mt-2">Configure eligible games, membership credits, daily limits and package validity.</p>
         </div>
         {canManagePackages && <button onClick={openCreate} className="inline-flex items-center justify-center gap-2 rounded-xl bg-green-500 px-4 py-3 text-sm font-semibold text-black hover:bg-green-400">
           <Plus size={17} /> Add Package
@@ -172,11 +205,13 @@ export default function MembershipPackages() {
                 </span>
               </div>
               <div className="mt-2 text-3xl font-bold">{inr(p.price)}</div>
-              <div className="mt-1 text-lg font-semibold">{p.total_hours} hours</div>
+              <div className="mt-1 text-lg font-semibold">
+                {p.total_credit_mode === "per_game" ? "Separate game credits" : `${p.shared_total_hours} shared hours`}
+              </div>
               <div className="mt-3 space-y-1 text-sm text-gray-400">
+                <div>{(p.game_names ? Object.values(p.game_names) : (p.game_ids || []).map((id) => games.find((g) => g.id === id)?.name).filter(Boolean)).join(" · ") || "No games selected"}</div>
+                <div>{p.daily_limit_mode === "per_game" ? "Separate daily limits" : `${p.shared_daily_minutes} min/day shared`}</div>
                 <div>{Number(p.validity_days ?? 30)}-day validity</div>
-                <div>Maximum {Math.floor(Number(p.daily_minutes ?? 120) / 60)}{Number(p.daily_minutes ?? 120) % 60 ? `h ${Number(p.daily_minutes ?? 120) % 60}m` : " hours"}/day</div>
-                <div>PS5 only</div>
                 {p.description ? <div className="pt-2 text-gray-500">{p.description}</div> : null}
               </div>
               <div className="mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4">
@@ -224,34 +259,84 @@ export default function MembershipPackages() {
               <label className="block text-sm text-gray-300">Package name
                 <input autoFocus value={form.name} onChange={(e) => updateField("name", e.target.value)} placeholder="e.g. Bronze" maxLength={40} required className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
               </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm text-gray-300">Price (₹)
-                  <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => updateField("price", e.target.value)} placeholder="1099" required className="mt-2 w-full min-w-0 rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
-                </label>
-                <label className="block text-sm text-gray-300">Total hours
-                  <input type="number" min="1" step="1" value={form.total_hours} onChange={(e) => updateField("total_hours", e.target.value)} placeholder="10" required className="mt-2 w-full min-w-0 rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm text-gray-300">Daily play limit (minutes)
-                  <input type="number" min="1" step="1" value={form.daily_minutes} onChange={(e) => updateField("daily_minutes", e.target.value)} required className="mt-2 w-full min-w-0 rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
-                  <span className="mt-1 block text-xs text-gray-500">Default: 120 minutes/day.</span>
-                </label>
-                <label className="block text-sm text-gray-300">Validity (days)
-                  <input type="number" min="1" step="1" value={form.validity_days} onChange={(e) => updateField("validity_days", e.target.value)} required className="mt-2 w-full min-w-0 rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
-                  <span className="mt-1 block text-xs text-gray-500">Default: 30 days.</span>
-                </label>
-              </div>
+              <label className="block text-sm text-gray-300">Price (₹)
+                <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => updateField("price", e.target.value)} placeholder="1099" required className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
+              </label>
+
+              <section className="rounded-xl border border-white/10 p-3">
+                <div className="text-sm font-semibold text-white">Included games</div>
+                <p className="mt-1 text-xs text-gray-500">Only games with Membership enabled in Game Management appear here.</p>
+                {games.length ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {games.map((game) => (
+                      <label key={game.id} className="flex items-center gap-2 rounded-lg bg-[#0c0c0c] px-3 py-2 text-sm text-gray-300">
+                        <input type="checkbox" checked={form.game_ids.includes(game.id)} onChange={(e) => {
+                          const checked = e.target.checked;
+                          updateField("game_ids", checked ? [...form.game_ids, game.id] : form.game_ids.filter((id) => id !== game.id));
+                        }} className="h-4 w-4 accent-green-500" />
+                        {game.name}
+                      </label>
+                    ))}
+                  </div>
+                ) : <p className="mt-3 text-xs text-amber-400">No active games currently have Membership enabled.</p>}
+              </section>
+
+              <section className="rounded-xl border border-white/10 p-3 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Total credit allocation</div>
+                  <p className="mt-1 text-xs text-gray-500">Choose whether total membership hours are shared or allocated separately.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => updateField("total_credit_mode", "shared")} className={`rounded-lg border px-3 py-2 text-sm ${form.total_credit_mode === "shared" ? "border-green-500 bg-green-500/10 text-green-400" : "border-white/10 text-gray-400"}`}>Shared total</button>
+                  <button type="button" onClick={() => updateField("total_credit_mode", "per_game")} className={`rounded-lg border px-3 py-2 text-sm ${form.total_credit_mode === "per_game" ? "border-green-500 bg-green-500/10 text-green-400" : "border-white/10 text-gray-400"}`}>Per game</button>
+                </div>
+                {form.total_credit_mode === "shared" ? (
+                  <label className="block text-sm text-gray-300">Total hours across all selected games
+                    <input type="number" min="1" step="1" value={form.shared_total_hours} onChange={(e) => updateField("shared_total_hours", e.target.value)} placeholder="20" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
+                  </label>
+                ) : form.game_ids.map((id) => {
+                  const game = games.find((g) => g.id === id);
+                  return <label key={id} className="block text-sm text-gray-300">{game?.name || "Selected game"} total hours
+                    <input type="number" min="1" step="1" value={form.game_total_hours[id] ?? ""} onChange={(e) => updateField("game_total_hours", { ...form.game_total_hours, [id]: e.target.value })} placeholder="10" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-2.5 text-white outline-none focus:border-green-500" />
+                  </label>;
+                })}
+              </section>
+
+              <section className="rounded-xl border border-white/10 p-3 space-y-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Daily limit allocation</div>
+                  <p className="mt-1 text-xs text-gray-500">This setting is independent of total credit allocation.</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => updateField("daily_limit_mode", "shared")} className={`rounded-lg border px-3 py-2 text-sm ${form.daily_limit_mode === "shared" ? "border-green-500 bg-green-500/10 text-green-400" : "border-white/10 text-gray-400"}`}>Shared daily limit</button>
+                  <button type="button" onClick={() => updateField("daily_limit_mode", "per_game")} className={`rounded-lg border px-3 py-2 text-sm ${form.daily_limit_mode === "per_game" ? "border-green-500 bg-green-500/10 text-green-400" : "border-white/10 text-gray-400"}`}>Per-game limit</button>
+                </div>
+                {form.daily_limit_mode === "shared" ? (
+                  <label className="block text-sm text-gray-300">Daily limit across all selected games (minutes)
+                    <input type="number" min="1" step="1" value={form.shared_daily_minutes} onChange={(e) => updateField("shared_daily_minutes", e.target.value)} className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
+                  </label>
+                ) : form.game_ids.map((id) => {
+                  const game = games.find((g) => g.id === id);
+                  return <label key={id} className="block text-sm text-gray-300">{game?.name || "Selected game"} daily limit (minutes)
+                    <input type="number" min="1" step="1" value={form.game_daily_minutes[id] ?? ""} onChange={(e) => updateField("game_daily_minutes", { ...form.game_daily_minutes, [id]: e.target.value })} placeholder="120" className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-2.5 text-white outline-none focus:border-green-500" />
+                  </label>;
+                })}
+              </section>
+
+              <label className="block text-sm text-gray-300">Validity (days)
+                <input type="number" min="1" step="1" value={form.validity_days} onChange={(e) => updateField("validity_days", e.target.value)} required className="mt-2 w-full rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
+                <span className="mt-1 block text-xs text-gray-500">Default: 30 days.</span>
+              </label>
               <label className="block text-sm text-gray-300">Description (optional)
                 <textarea value={form.description} onChange={(e) => updateField("description", e.target.value)} rows={2} maxLength={180} placeholder="Short package details" className="mt-2 w-full resize-none rounded-lg border border-white/10 bg-[#0c0c0c] px-3 py-3 text-white outline-none focus:border-green-500" />
               </label>
               <div className="rounded-xl border border-green-500/20 bg-green-500/[0.06] px-4 py-3">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-green-400">Package value preview</div>
                 <div className="mt-1 flex items-baseline justify-between gap-3">
-                  <span className="text-sm text-gray-400">Effective price per hour</span>
-                  <span className="text-lg font-bold text-white">{Number(form.total_hours) > 0 && Number.isFinite(Number(form.price)) ? inr(Number(form.price) / Number(form.total_hours)) : "—"}<span className="ml-1 text-xs font-normal text-gray-500">/ hour</span></span>
+                  <span className="text-sm text-gray-400">Included games</span>
+                  <span className="text-sm font-bold text-white">{form.game_ids.length} selected</span>
                 </div>
-                <p className="mt-1 text-xs text-gray-500">{Number(form.total_hours) > 0 ? `${form.total_hours} total hours` : "Enter total hours"} · {Number(form.validity_days) > 0 ? `${form.validity_days} days validity` : "Set validity"} · {Number(form.daily_minutes) > 0 ? `${form.daily_minutes} min/day` : "Set daily limit"}</p>
+                <p className="mt-1 text-xs text-gray-500">{Number(form.validity_days) > 0 ? `${form.validity_days} days validity` : "Set validity"} · {form.total_credit_mode === "shared" ? `${form.shared_total_hours || "—"} shared hours` : "Separate game credits"} · {form.daily_limit_mode === "shared" ? `${form.shared_daily_minutes || "—"} shared min/day` : "Separate daily limits"}</p>
               </div>
               <label className="flex items-start gap-3 text-sm text-gray-300">
                 <input type="checkbox" checked={form.is_active} onChange={(e) => updateField("is_active", e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-green-500" />

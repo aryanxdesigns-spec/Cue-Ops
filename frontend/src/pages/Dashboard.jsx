@@ -12,10 +12,10 @@ import {
   Coffee,
   Trophy,
   Play,
-  Gamepad2,
   Wallet,
   PlusCircle,
   RotateCcw,
+  Receipt,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -68,7 +68,7 @@ function StatCard({ icon: Icon, label, value, hint, accent = "green", className 
   return (
     <div
       data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}
-      className={`relative min-w-0 overflow-hidden rounded-xl border border-[#292929] bg-[#151515] p-3 sm:p-3.5 transition-all duration-200 hover:border-[#3a3a3a] hover:bg-[#181818] fade-up flex flex-col justify-between h-full min-h-[104px] ${className}`}
+      className={`relative min-w-0 overflow-hidden rounded-xl border border-[#292929] bg-[#151515] p-3.5 sm:p-4 transition-all duration-200 hover:border-[#3a3a3a] hover:bg-[#181818] fade-up flex flex-col justify-between h-full min-h-[116px] ${className}`}
     >
       <div className={`absolute -top-10 -right-10 h-28 w-28 rounded-full blur-2xl pointer-events-none ${tone.glow}`} />
 
@@ -161,7 +161,7 @@ function RevenueHeroCard({ total }) {
 }
 
 export default function Dashboard() {
-  const { can } = useAuth();
+  const { can, moduleEnabled } = useAuth();
 
   const [stats, setStats] = useState(null);
   const [charts, setCharts] = useState(null);
@@ -171,6 +171,10 @@ export default function Dashboard() {
   const [loadError, setLoadError] = useState(false);
 
   const showRevenue = can("view_revenue");
+  const creditManagementEnabled = moduleEnabled("credit_management");
+  // Count the compact KPI cards beside Today's Revenue (excluding the hero card).
+  const sideKpiCount = 1 + (showRevenue ? 3 + (creditManagementEnabled ? 3 : 0) : 0);
+  const useThreeByThreeKpiLayout = sideKpiCount > 4;
   const canCreateFoodOrder = can("food_orders_create");
   const canStartSession = can("sessions_start");
   const canViewTables = can("view_tables");
@@ -233,7 +237,7 @@ export default function Dashboard() {
       data-testid="dashboard-page"
     >
       {/* Header and Quick Actions */}
-      <div className="flex flex-col gap-5 min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4 min-w-0">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight">
             Today's Performance
@@ -244,11 +248,11 @@ export default function Dashboard() {
           </p>
         </div>
 
-        {/* Responsive Quick Actions */}
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-3 w-full">
+        {/* Quick actions share the header row on wide screens */}
+        <div className="flex flex-wrap justify-end gap-2 sm:gap-3 w-full xl:w-auto xl:shrink-0">
           {canCreateFoodOrder && <button
             onClick={() => setShowAddFood(true)}
-            className="w-full min-w-0 h-auto min-h-12 px-2 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="add-food-btn"
           >
             <UtensilsCrossed className="w-4 h-4 shrink-0" />
@@ -257,25 +261,16 @@ export default function Dashboard() {
 
           {canViewTables && canStartSession && <Link
             to="/tables?type=tables"
-            className="w-full min-w-0 min-h-12 px-2 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="quick-start-table-btn"
           >
             <Play className="w-4 h-4 shrink-0" />
-            <span>Start Table</span>
-          </Link>}
-
-          {canViewTables && canStartSession && <Link
-            to="/tables?type=ps5"
-            className="w-full min-w-0 min-h-12 px-2 sm:px-5 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
-            data-testid="quick-start-ps5-btn"
-          >
-            <Gamepad2 className="w-4 h-4 shrink-0" />
-            <span>Start PS5</span>
+            <span>Start Sessions</span>
           </Link>}
 
           {canViewSessions && <Link
             to="/sessions"
-            className="w-full min-w-0 min-h-12 px-2 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="view-sessions-btn"
           >
             <Activity className="w-4 h-4 shrink-0" />
@@ -285,9 +280,11 @@ export default function Dashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 xl:auto-rows-[120px] gap-3 xl:gap-3">
+      <div
+        className={`grid grid-cols-2 sm:grid-cols-3 ${useThreeByThreeKpiLayout ? "xl:grid-cols-5" : "xl:grid-cols-4"} xl:auto-rows-[132px] gap-3 xl:gap-3`}
+      >
         {showRevenue && (
-          <div className="col-span-2 sm:col-span-3 xl:col-span-2 xl:row-span-3 min-w-0">
+          <div className={`col-span-2 sm:col-span-3 xl:col-span-2 ${useThreeByThreeKpiLayout ? "xl:row-span-3" : "xl:row-span-2"} min-w-0`}>
             <RevenueHeroCard total={stats?.today_revenue || 0} />
           </div>
         )}
@@ -298,16 +295,6 @@ export default function Dashboard() {
           value={stats?.available_tables ?? "—"}
           accent="green"
           hint={`of ${stats?.total_tables ?? 0} tables`}
-          className="xl:col-start-3 xl:row-start-1"
-        />
-
-        <StatCard
-          icon={Layers}
-          label="Available PS5"
-          value={stats?.available_ps5 ?? "—"}
-          accent="blue"
-          hint={`of ${stats?.total_ps5 ?? 0} PS5 stations`}
-          className="xl:col-start-4 xl:row-start-1"
         />
 
         {showRevenue && (
@@ -320,7 +307,6 @@ export default function Dashboard() {
             )}
             accent="green"
             hint="Today's Game Revenue"
-            className="xl:col-start-5 xl:row-start-1"
           />
         )}
 
@@ -331,40 +317,46 @@ export default function Dashboard() {
             value={inr(stats?.snacks_revenue)}
             accent="amber"
             hint="Today's Snack Revenue"
-            className="xl:col-start-3 xl:row-start-2"
           />
         )}
 
         {showRevenue && (
+          <StatCard
+            icon={Receipt}
+            label="Expenses"
+            value={inr(stats?.today_expenses || 0)}
+            accent="red"
+            hint="Today's recorded expenses"
+          />
+        )}
+
+        {showRevenue && creditManagementEnabled && (
           <StatCard
             icon={Wallet}
             label="Cash Collected"
             value={inr(stats?.cash_collected || 0)}
             accent="green"
             hint="Actual money received today"
-            className="xl:col-start-4 xl:row-start-2"
           />
         )}
 
-        {showRevenue && (
+        {showRevenue && creditManagementEnabled && (
           <StatCard
             icon={PlusCircle}
             label="Credit Added"
             value={inr(stats?.credit_added || 0)}
             accent="amber"
             hint="Original value of credit bills created today"
-            className="xl:col-start-5 xl:row-start-2"
           />
         )}
 
-        {showRevenue && (
+        {showRevenue && creditManagementEnabled && (
           <StatCard
             icon={RotateCcw}
             label="Credit Recovered"
             value={inr(stats?.credit_recovered || 0)}
             accent="blue"
             hint="Old customer credit collected today"
-            className="xl:col-start-3 xl:row-start-3"
           />
         )}
       </div>

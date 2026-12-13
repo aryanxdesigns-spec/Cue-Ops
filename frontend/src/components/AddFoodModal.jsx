@@ -15,6 +15,10 @@
     const [checkoutOpen, setCheckoutOpen] = useState(false);
     const [discount, setDiscount] = useState(0);
     const [paymentMethod, setPaymentMethod] = useState("UPI");
+    const [creditCustomers, setCreditCustomers] = useState([]);
+    const [creditCustomerId, setCreditCustomerId] = useState("");
+    const [creditCustomersLoading, setCreditCustomersLoading] = useState(false);
+    const [creditManagementEnabled, setCreditManagementEnabled] = useState(false);
 
     useEffect(() => {
       if (!open) return;
@@ -34,7 +38,6 @@
       loadSnacks();
     }, [open]);
 
-    if (!open) return null;
 
     const filteredSnacks = snacks.filter((snack) => {
       if (snack.stock_quantity <= 0) return false;
@@ -108,8 +111,60 @@
       });
     };
 
+    useEffect(() => {
+      if (!open) return;
+      let active = true;
+      const loadModuleAccess = async () => {
+        try {
+          const { data } = await api.get("/club/me");
+          const enabled = data?.module_access?.credit_management === true;
+          if (active) setCreditManagementEnabled(enabled);
+          if (!enabled && active) {
+            setPaymentMethod((current) => current === "Credit" ? "UPI" : current);
+            setCreditCustomerId("");
+          }
+        } catch (e) {
+          // Fail closed when the Super Admin feature switch cannot be verified.
+          if (active) {
+            setCreditManagementEnabled(false);
+            setPaymentMethod((current) => current === "Credit" ? "UPI" : current);
+            setCreditCustomerId("");
+          }
+        }
+      };
+      loadModuleAccess();
+      return () => { active = false; };
+    }, [open]);
+
+    useEffect(() => {
+      if (!open || !creditManagementEnabled || paymentMethod !== "Credit") return;
+      let active = true;
+      const loadCreditCustomers = async () => {
+        try {
+          setCreditCustomersLoading(true);
+          const { data } = await api.get("/credit/customers?limit=250");
+          if (active) setCreditCustomers(Array.isArray(data) ? data : []);
+        } catch (e) {
+          if (active) {
+            setCreditCustomers([]);
+            toast.error(formatApiErrorDetail(e.response?.data?.detail) || "Unable to load credit customers.");
+          }
+        } finally {
+          if (active) setCreditCustomersLoading(false);
+        }
+      };
+      loadCreditCustomers();
+      return () => { active = false; };
+    }, [open, paymentMethod, creditManagementEnabled]);
+
+    if (!open) return null;
+
     // Food Only is a completed sale, not a pending table order.
     const completeFoodOnly = async () => {
+      if (paymentMethod === "Credit" && (!creditManagementEnabled || !creditCustomerId)) {
+        toast.error("Select a credit customer first.");
+        return;
+      }
       if (cartItems.length === 0) {
         toast.error("Add at least one item");
         return;
@@ -127,6 +182,7 @@
           status: "completed",
           discount: Number(discount) || 0,
           payment_method: paymentMethod,
+          customer_id: paymentMethod === "Credit" ? creditCustomerId : null,
         });
 
         toast.success(`Sale completed · ${inr(data.final_total)}`);
@@ -136,6 +192,7 @@
         setCheckoutOpen(false);
         setDiscount(0);
         setPaymentMethod("UPI");
+        setCreditCustomerId("");
         onClose();
       } catch (e) {
         toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -560,8 +617,8 @@
                       Payment Method
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
-                      {["Cash", "UPI", "Card"].map((method) => (
+                    <div className="grid grid-cols-4 gap-2">
+                      {["Cash", "UPI", "Card", ...(creditManagementEnabled ? ["Credit"] : [])].map((method) => (
                         <button
                           key={method}
                           type="button"
@@ -578,6 +635,27 @@
                         </button>
                       ))}
                     </div>
+                    {creditManagementEnabled && paymentMethod === "Credit" && (
+                      <div className="mt-3">
+                        <label className="block text-xs text-gray-400 mb-2">Add food bill to customer credit</label>
+                        <select
+                          value={creditCustomerId}
+                          onChange={(e) => setCreditCustomerId(e.target.value)}
+                          disabled={creditCustomersLoading}
+                          className="w-full h-11 px-3 rounded-xl bg-[#0f0f0f] border border-[#333] text-sm text-white focus:outline-none focus:border-green-700"
+                        >
+                          <option value="">{creditCustomersLoading ? "Loading customers..." : "Select customer"}</option>
+                          {creditCustomers.map((customer) => (
+                            <option key={customer.id} value={customer.id}>
+                              {customer.name} · {customer.mobile} · Due {inr(customer.outstanding || 0)}
+                            </option>
+                          ))}
+                        </select>
+                        {creditCustomers.length === 0 && !creditCustomersLoading && (
+                          <p className="text-xs text-amber-400 mt-2">No credit customers found. Create a customer in Credit Management first.</p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 

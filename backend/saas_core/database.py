@@ -97,13 +97,17 @@ async def get_database_for_club(club_id: str) -> AsyncIOMotorDatabase:
 
     subscription = await platform_db.subscriptions.find_one(
         {"club_id": club_id},
-        {"_id": 0, "status": 1, "ends_at": 1},
+        {"_id": 0, "status": 1, "plan": 1, "ends_at": 1},
     )
-    if not subscription or subscription.get("status") not in {"trial", "active", "grace"}:
+    if not subscription:
+        raise PermissionError("Club subscription does not permit application access")
+
+    is_lifetime = subscription.get("status") == "lifetime" or subscription.get("plan") == "lifetime"
+    if not is_lifetime and subscription.get("status") not in {"trial", "active", "grace"}:
         raise PermissionError("Club subscription does not permit application access")
 
     ends_at = subscription.get("ends_at")
-    if not ends_at or ends_at <= datetime.now(timezone.utc):
+    if not is_lifetime and (not ends_at or ends_at <= datetime.now(timezone.utc)):
         await platform_db.subscriptions.update_one(
             {"club_id": club_id},
             {"$set": {"status": "expired"}},
@@ -127,8 +131,11 @@ async def get_active_tenant_databases():
     ).to_list(5000)
     subscriptions = await platform.subscriptions.find(
         {
-            "status": {"$in": ["trial", "active", "grace"]},
-            "ends_at": {"$gt": now},
+            "$or": [
+                {"status": {"$in": ["trial", "active", "grace"]}, "ends_at": {"$gt": now}},
+                {"status": "lifetime"},
+                {"plan": "lifetime"},
+            ]
         },
         {"_id": 0, "club_id": 1},
     ).to_list(5000)

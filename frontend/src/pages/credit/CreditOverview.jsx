@@ -24,11 +24,11 @@ export default function CreditOverview() {
   useEffect(() => { load(); }, []);
   if (loading && !data) return <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">{[1,2,3,4].map(x => <div key={x} className="h-32 rounded-2xl bg-[#141414] border border-[#262626] animate-pulse" />)}</div>;
   if (!data) return <div className="rounded-xl border border-red-900/40 bg-[#141414] p-8 text-center" role="alert"><div className="font-semibold text-red-300">Unable to load credit overview</div><p className="mt-2 text-sm text-gray-400">{loadError || "No overview data available."}</p><button onClick={load} className="mt-4 rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-600">Retry</button></div>;
-  const grossOutstanding = Number(data.gross_outstanding ?? (Number(data.total_outstanding || 0) + Number(data.total_advance || 0)));
+  const grossOutstanding = Number(data.gross_outstanding ?? data.total_outstanding ?? 0);
   return <div className="space-y-5" data-testid="credit-overview">
     <div className="flex justify-end"><button onClick={load} className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-[#303030] text-sm text-gray-300 hover:text-white"><RefreshCw className="w-4 h-4"/>Refresh</button></div>
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-      <Metric label="Total Outstanding" value={money(data.total_outstanding)} note={`Gross dues ${money(grossOutstanding)} less advance ${money(data.total_advance)} · ${data.outstanding_customers || 0} customers with pending dues`} icon={ArrowUpRight} tone="amber" />
+      <Metric label="Total Outstanding" value={money(data.total_outstanding)} note={`${data.outstanding_customers || 0} customers with a net outstanding balance`} icon={ArrowUpRight} tone="amber" />
       <Metric label="Total Advance" value={money(data.total_advance)} note="Unused portion of payments already received" icon={Wallet} tone="blue" />
       <Metric label="Credit Added Today" value={money(data.credit_added_today)} note={`This month: ${money(data.credit_added_month)}`} icon={ArrowDownLeft} tone="purple" />
       <Metric label="Payments Today" value={money(data.payments_received_today)} note={`This month: ${money(data.payments_received_month)} · includes amounts kept as advance`} icon={Users} tone="green" />

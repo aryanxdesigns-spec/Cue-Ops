@@ -11,6 +11,8 @@ import api, {
   getStoredToken,
   clearStoredToken,
   storeToken,
+  getDeviceId,
+  getDeviceName,
 } from "./api";
 
 const AuthContext = createContext(null);
@@ -184,7 +186,21 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined);
   const [authStatus, setAuthStatus] = useState("checking");
 
-  const logout = useCallback(() => {
+  const moduleEnabled = useCallback((moduleKey) => {
+    if (!user) return false;
+    const access = user.module_access || {};
+    if (moduleKey === "bookings") return access.bookings !== false;
+    if (moduleKey === "memberships") return access.memberships !== false;
+    if (moduleKey === "credit_management") return access.credit_management !== false;
+    return true;
+  }, [user]);
+
+  const logout = useCallback(async () => {
+    try {
+      if (getStoredToken()) await api.post("/device-session/logout");
+    } catch (error) {
+      // Always clear local credentials even if the network is unavailable.
+    }
     clearStoredToken();
     setUser(null);
     setAuthStatus("unauthenticated");
@@ -205,7 +221,10 @@ export function AuthProvider({ children }) {
 
     try {
       const { data } = await api.get("/club/me");
-      setUser(data);
+      // /club/me may return either the user object directly or { user: ... }.
+      // Keep the auth context shape consistent with the login response.
+      const authenticatedUser = data?.user || data;
+      setUser(authenticatedUser);
       setAuthStatus("authenticated");
       return true;
     } catch (error) {
@@ -256,10 +275,12 @@ export function AuthProvider({ children }) {
         email,
         password,
         club_code: clubCode.trim() || null,
+        device_id: getDeviceId(),
+        device_name: getDeviceName(),
       });
 
       storeToken(data.access_token, remember);
-      setUser(data.user);
+      setUser(data?.user || data);
       setAuthStatus("authenticated");
 
       return { ok: true };
@@ -272,6 +293,34 @@ export function AuthProvider({ children }) {
       };
     }
   };
+
+  useEffect(() => {
+    if (authStatus !== "authenticated" || !getStoredToken()) return undefined;
+    let lastInteraction = Date.now();
+    const markInteraction = () => { lastInteraction = Date.now(); };
+    const events = ["pointerdown", "keydown", "touchstart", "scroll"];
+    events.forEach((eventName) => window.addEventListener(eventName, markInteraction, { passive: true }));
+    const sendHeartbeat = async () => {
+      if (!getStoredToken()) return;
+      const visible = document.visibilityState === "visible";
+      const recentlyActive = Date.now() - lastInteraction < 120000;
+      try {
+        await api.post("/device-session/heartbeat", { active: visible && recentlyActive });
+      } catch (error) {
+        if ([401, 403].includes(error.response?.status)) {
+          clearStoredToken();
+          setUser(null);
+          setAuthStatus("unauthenticated");
+        }
+      }
+    };
+    sendHeartbeat();
+    const heartbeatTimer = window.setInterval(sendHeartbeat, 60000);
+    return () => {
+      window.clearInterval(heartbeatTimer);
+      events.forEach((eventName) => window.removeEventListener(eventName, markInteraction));
+    };
+  }, [authStatus]);
 
   const can = useCallback(
     (requestedPerm) => {
@@ -339,6 +388,7 @@ export function AuthProvider({ children }) {
         logout,
         setUser,
         can,
+        moduleEnabled,
         refresh,
       }}
     >

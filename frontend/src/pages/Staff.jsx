@@ -11,14 +11,14 @@ const PERMISSION_CATEGORIES = [
     { key: "tables_edit", label: "Edit tables", desc: "Change table details" },
     { key: "tables_delete", label: "Delete tables", desc: "Remove a table" },
   ] },
-  { key: "view_ps5", label: "PS5", desc: "Access PS5 bookings and stations", children: [
-    { key: "ps5_create_booking", label: "Create bookings", desc: "Create a PS5 reservation" },
-    { key: "ps5_cancel_booking", label: "Cancel bookings", desc: "Cancel an existing reservation" },
-    { key: "ps5_stations_create", label: "Add stations", desc: "Create a PS5 station" },
-    { key: "ps5_stations_edit", label: "Edit stations", desc: "Change PS5 station details" },
-    { key: "ps5_stations_delete", label: "Delete stations", desc: "Remove a PS5 station" },
+  { key: "view_ps5", moduleKey: "bookings", label: "Bookings", desc: "Access bookings and booking stations", children: [
+    { key: "ps5_create_booking", label: "Create bookings", desc: "Create a new booking" },
+    { key: "ps5_cancel_booking", label: "Cancel bookings", desc: "Cancel an existing booking" },
+    { key: "ps5_stations_create", label: "Add stations", desc: "Add a booking station" },
+    { key: "ps5_stations_edit", label: "Edit stations", desc: "Change booking station details" },
+    { key: "ps5_stations_delete", label: "Delete stations", desc: "Remove a booking station" },
   ] },
-  { key: "view_memberships", label: "Memberships", desc: "Access members, packages and game records", children: [
+  { key: "view_memberships", moduleKey: "memberships", label: "Memberships", desc: "Access members, packages and game records", children: [
     { key: "memberships_create_member", label: "Create memberships / members", desc: "Add a member or assign a membership" },
     { key: "memberships_edit_member", label: "Edit members and credits", desc: "Update member details and credit balances" },
     { key: "memberships_delete_member", label: "Delete members", desc: "Remove a member record" },
@@ -60,7 +60,7 @@ const PERMISSION_CATEGORIES = [
   { key: "view_settings", label: "Settings", desc: "Access club settings and game pricing", children: [
     { key: "settings_update", label: "Change settings", desc: "Update club-wide settings and pricing" },
   ] },
-  { key: "view_credit", label: "Credit Management", desc: "Access customer balances and credit history", children: [
+  { key: "view_credit", moduleKey: "credit_management", label: "Credit Management", desc: "Access customer balances and credit history", children: [
     { key: "credit_create_customer", label: "Create credit customers", desc: "Add a customer to credit management" },
     { key: "credit_edit_customer", label: "Edit credit customers", desc: "Change customer details" },
     { key: "credit_delete_customer", label: "Delete credit customers", desc: "Remove a credit customer" },
@@ -80,6 +80,7 @@ const PERMISSION_LABELS = Object.fromEntries(
 export default function Staff() {
   const { user, refresh } = useAuth();
   const [users, setUsers] = useState([]);
+  const [moduleAccess, setModuleAccess] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [modal, setModal] = useState(false);
@@ -92,8 +93,23 @@ export default function Staff() {
     try {
       setLoading(true);
       setError("");
-      const { data } = await api.get("/users");
-      setUsers(data);
+      // Load the staff list independently. A failure to retrieve feature metadata
+      // must not prevent the Staff page itself from opening.
+      const { data: usersData } = await api.get("/users");
+      setUsers(usersData);
+
+      try {
+        const { data: permissionData } = await api.get("/permissions/available");
+        const access = permissionData?.module_access;
+        if (!access || !["bookings", "memberships", "credit_management"].every((key) => typeof access[key] === "boolean")) {
+          throw new Error("The server returned incomplete module availability.");
+        }
+        setModuleAccess(access);
+      } catch (permissionError) {
+        console.error("Unable to load club module availability:", permissionError);
+        // Never assume modules are enabled when the Super Admin settings cannot be verified.
+        setModuleAccess(null);
+      }
     } catch (e) {
       setError(formatApiErrorDetail(e.response?.data?.detail) || "Unable to load team members. Please try again.");
     } finally {
@@ -101,6 +117,28 @@ export default function Staff() {
     }
   };
   useEffect(() => { load(); }, []);
+
+  const openPermissions = async (staffUser) => {
+    try {
+      // Refresh both sources whenever the modal opens so changes made in the
+      // Super Admin panel are reflected immediately, without relying on stale page state.
+      const [usersResponse, permissionsResponse] = await Promise.all([
+        api.get("/users"),
+        api.get("/permissions/available"),
+      ]);
+      const access = permissionsResponse.data?.module_access;
+      if (!access || !["bookings", "memberships", "credit_management"].every((key) => typeof access[key] === "boolean")) {
+        throw new Error("The server returned incomplete module availability.");
+      }
+      setUsers(usersResponse.data);
+      setModuleAccess(access);
+      const latestUser = usersResponse.data.find((item) => item.id === staffUser.id) || staffUser;
+      setPermModal(latestUser);
+    } catch (permissionError) {
+      console.error("Unable to refresh staff permission availability:", permissionError);
+      toast.error("Unable to verify Super Admin module settings. Please retry before editing permissions.");
+    }
+  };
 
   const create = async () => {
     try { await api.post("/users", f); toast.success("User created"); setModal(false); setF({ name: "", email: "", password: "", role: "staff" }); load(); }
@@ -236,7 +274,7 @@ export default function Staff() {
                 ) : (
                   <button
                     data-testid={`edit-perms-${u.email}`}
-                    onClick={() => setPermModal(u)}
+                    onClick={() => openPermissions(u)}
                     className="h-9 px-3 rounded-lg bg-[#202020] hover:bg-[#292929] border border-[#303030] text-gray-200 text-xs font-medium inline-flex items-center gap-1.5"
                   >
                     <KeyRound className="w-3.5 h-3.5" /> Edit permissions
@@ -299,18 +337,28 @@ export default function Staff() {
         </div>
       )}
 
-      {permModal && <PermissionsModal user={permModal} onClose={() => setPermModal(null)} onSave={(p) => savePermissions(permModal.id, p)} />}
+      {permModal && <PermissionsModal user={permModal} moduleAccess={moduleAccess} onClose={() => setPermModal(null)} onSave={(p) => savePermissions(permModal.id, p)} />}
       {pwModal && <ResetPasswordModal target={pwModal} onClose={() => setPwModal(null)} onSave={(pw) => resetPassword(pwModal.id, pw)} />}
       {nameModal && <EditNameModal target={nameModal} onClose={() => setNameModal(null)} onSave={(name) => updateDisplayName(nameModal.id, name)} />}
     </div>
   );
 }
 
-function PermissionsModal({ user, onClose, onSave }) {
+function PermissionsModal({ user, moduleAccess, onClose, onSave }) {
+  const visibleCategories = PERMISSION_CATEGORIES.filter((category) => {
+    // Super Admin module switches are authoritative: only enabled modules appear
+    // in the staff permission editor. Other staff permissions remain unchanged.
+    if (!category.moduleKey) return true;
+    return moduleAccess?.[category.moduleKey] === true;
+  });
+  const visiblePermissionKeys = visibleCategories.flatMap((category) => [
+    category.key,
+    ...category.children.map((child) => child.key),
+  ]);
   const [perms, setPerms] = useState(() => {
     const init = {};
     Object.keys(PERMISSION_LABELS).forEach((key) => {
-      init[key] = !!(user.permissions || {})[key];
+      init[key] = visiblePermissionKeys.includes(key) && !!(user.permissions || {})[key];
     });
     return init;
   });
@@ -334,7 +382,7 @@ function PermissionsModal({ user, onClose, onSave }) {
     }));
   };
 
-  const enabledCount = Object.values(perms).filter(Boolean).length;
+  const enabledCount = visiblePermissionKeys.filter((key) => perms[key]).length;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
@@ -355,7 +403,7 @@ function PermissionsModal({ user, onClose, onSave }) {
         </div>
 
         <div className="p-3 sm:p-5 space-y-2.5 overflow-y-auto min-h-0 overscroll-contain">
-          {PERMISSION_CATEGORIES.map((category) => {
+          {visibleCategories.map((category) => {
             const isOpen = expanded === category.key;
             const activeChildren = category.children.filter((child) => perms[child.key]).length;
             return (
@@ -421,7 +469,7 @@ function PermissionsModal({ user, onClose, onSave }) {
 
         <div className="p-3 sm:p-5 border-t border-[#262626] flex gap-2 sm:gap-3 shrink-0 bg-[#141414] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button onClick={onClose} className="flex-1 h-11 rounded-xl bg-[#1c1c1c] hover:bg-[#262626] border border-[#262626] text-gray-300 font-medium text-sm">Cancel</button>
-          <button onClick={() => onSave(perms)} data-testid="save-perms" className="flex-1 h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold text-sm">Save Permissions</button>
+          <button onClick={() => onSave(Object.fromEntries(Object.entries(perms).map(([key, value]) => [key, visiblePermissionKeys.includes(key) ? value : false])))} data-testid="save-perms" className="flex-1 h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold text-sm">Save Permissions</button>
         </div>
       </div>
     </div>

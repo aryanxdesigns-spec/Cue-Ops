@@ -120,3 +120,198 @@ tbody tr:hover{background:#f8fbf8}
   .sidebar{box-shadow:12px 0 35px #15251b1a}
   .mobile-scrim{background:#17231b55}
 }
+
+
+/* =====================================
+   SUPER ADMIN — CLUB CONTROL CENTER
+===================================== */
+.club-modal-backdrop{padding:24px;overflow-y:auto}
+.club-management-modal{width:min(900px,100%);max-height:min(850px,calc(100vh - 48px));padding:0;display:flex;flex-direction:column;overflow:hidden;border-radius:18px}
+.club-modal-top{display:flex;align-items:flex-start;justify-content:space-between;padding:25px 28px 20px;border-bottom:1px solid var(--line-soft)}
+.club-modal-identity{display:flex;align-items:center;gap:15px;min-width:0}
+.club-modal-avatar{width:52px;height:52px;display:grid;place-items:center;flex-shrink:0;border-radius:14px;background:#eaf5ed;border:1px solid #d8eadc;color:#247b4a;font:800 16px Manrope}
+.club-modal-title-copy{min-width:0}
+.club-modal-title-copy h2{font:800 23px Manrope;margin:5px 0 7px;color:var(--text)}
+.club-modal-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10px;color:var(--muted)}
+.club-modal-meta .status-pill{font-size:9px;padding:4px 7px}
+.meta-dot{color:#b1bbb3}
+.club-modal-close{flex-shrink:0}
+.club-modal-tabs{display:flex;gap:5px;padding:0 28px;border-bottom:1px solid var(--line-soft);background:var(--panel2);overflow-x:auto}
+.club-modal-tab{height:49px;padding:0 15px;white-space:nowrap;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-size:11px;font-weight:700}
+.club-modal-tab:hover{color:var(--text)}
+.club-modal-tab.active{color:var(--green);border-bottom-color:var(--green)}
+.club-modal-body{padding:24px 28px 28px;overflow-y:auto;min-height:0}
+.club-health-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:24px}
+.club-health-card{padding:14px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);min-width:0}
+.club-health-card>span,.club-health-card>strong,.club-health-card>small{display:block}
+.club-health-card>span{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.club-health-card>strong{font:800 17px Manrope;color:var(--text);margin:9px 0 5px;text-transform:capitalize;overflow-wrap:anywhere}
+.club-health-card>strong.positive{color:#238653}
+.club-health-card>strong.negative{color:#b94d4d}
+.club-health-card>small{font-size:9px;line-height:1.5;color:var(--dim)}
+.club-info-section{border:1px solid var(--line);border-radius:12px;padding:17px 18px}
+.club-section-heading h3,.club-tab-intro h3{font:800 14px Manrope;color:var(--text);margin:0 0 5px}
+.club-section-heading p,.club-tab-intro p{font-size:10px;color:var(--muted);margin:0;line-height:1.5}
+.club-info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 25px;margin-top:10px}
+.club-info-grid .detail-item{padding:11px 0}
+.club-info-grid .detail-item:last-child,.club-info-grid .detail-item:nth-last-child(2){border-bottom:0}
+.club-tab-intro{display:flex;align-items:flex-start;justify-content:space-between;gap:15px;margin-bottom:17px}
+.ui-draft-badge{flex-shrink:0;padding:6px 9px;border-radius:20px;background:#fff5df;color:#956817;font-size:9px;font-weight:800;letter-spacing:.02em}
+.module-access-list{display:grid;gap:9px}
+.module-access-card{display:flex;align-items:center;gap:14px;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);transition:border-color .15s,background .15s}
+.module-access-card.is-enabled{border-color:#cfe5d5;background:#f7fbf8}
+.module-access-icon{width:39px;height:39px;border-radius:10px;background:#eaf5ed;color:#278653;display:grid;place-items:center;flex-shrink:0}
+.module-access-card.is-disabled .module-access-icon{background:#f1f2f1;color:#879187}
+.module-access-copy{flex:1;min-width:0}
+.module-access-copy strong,.module-access-copy span,.module-access-copy small{display:block}
+.module-access-copy strong{font-size:12px;color:var(--text)}
+.module-access-copy span{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.45}
+.module-access-copy small{font-size:9px;color:var(--green);margin-top:6px;font-weight:700}
+.module-access-card.is-disabled .module-access-copy small{color:var(--dim)}
+.module-switch{width:43px;height:25px;padding:3px;border:0;border-radius:30px;background:#c7cec8;flex-shrink:0;transition:background .18s;display:flex;align-items:center}
+.module-switch span{width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002;transition:transform .18s}
+.module-switch.on{background:#238653}
+.module-switch.on span{transform:translateX(18px)}
+.module-switch:focus-visible{outline:3px solid #23865335;outline-offset:3px}
+.club-note{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;margin-top:15px;border:1px solid #f0dfb8;border-radius:9px;background:#fff9ec;color:#89651f;font-size:10px;line-height:1.5}
+.club-note svg{flex-shrink:0;margin-top:1px}
+.subscription-summary{display:grid;grid-template-columns:210px 1fr;gap:18px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.subscription-current{padding:15px;border-radius:10px;background:#eaf5ed;display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.subscription-current span{font-size:9px;letter-spacing:.12em;font-weight:800;color:#548263}
+.subscription-current strong{font:800 23px Manrope;color:#1d7548;margin:9px 0 4px;text-transform:capitalize}
+.subscription-current small{font-size:10px;color:#607968}
+.subscription-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+.subscription-facts .detail-item{padding:9px 0}
+.future-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:13px}
+.future-plan-grid>div{padding:13px;border:1px dashed var(--line);border-radius:10px}
+.future-plan-grid strong,.future-plan-grid span{display:block}
+.future-plan-grid strong{font-size:10px;color:var(--text)}
+.future-plan-grid span{font-size:9px;line-height:1.5;color:var(--muted);margin-top:5px}
+.admin-control-list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.admin-control-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:16px 17px;border-bottom:1px solid var(--line-soft)}
+.admin-control-row:last-child{border-bottom:0}
+.admin-control-row>div:first-child{min-width:0}
+.admin-control-row strong,.admin-control-row span{display:block}
+.admin-control-row strong{font-size:11px;color:var(--text)}
+.admin-control-row span{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.4}
+.admin-control-actions{display:flex;gap:7px;flex-shrink:0}
+.admin-control-row>.btn{flex-shrink:0}
+.admin-control-row.danger-zone{background:#fffafa}
+@media(max-width:720px){
+ .club-modal-backdrop{padding:10px}
+ .club-management-modal{max-height:calc(100vh - 20px)}
+ .club-modal-top{padding:18px 17px 15px}
+ .club-modal-tabs{padding:0 12px}
+ .club-modal-tab{padding:0 11px;font-size:10px}
+ .club-modal-body{padding:17px}
+ .club-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .subscription-summary{grid-template-columns:1fr}
+ .subscription-current{min-height:105px}
+ .future-plan-grid{grid-template-columns:1fr}
+}
+@media(max-width:480px){
+ .club-modal-title-copy h2{font-size:19px}
+ .club-modal-avatar{width:43px;height:43px}
+ .club-health-card{padding:11px}
+ .club-info-grid,.subscription-facts{grid-template-columns:1fr}
+ .club-info-grid .detail-item:nth-last-child(2){border-bottom:1px solid var(--line-soft)}
+ .admin-control-row{align-items:flex-start;flex-direction:column}
+ .admin-control-actions{width:100%}
+ .admin-control-actions .btn{flex:1}
+ .admin-control-row>.btn{width:100%}
+ .club-tab-intro{flex-direction:column}
+}
+
+
+/* Lifetime access onboarding and conversion controls */
+.access-type-picker{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.access-type-picker button{display:flex;align-items:center;gap:10px;min-height:66px;padding:11px 12px;text-align:left;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--muted)}
+.access-type-picker button.selected{border-color:#238653;background:#edf7f0;color:#238653;box-shadow:inset 0 0 0 1px #23865322}
+.access-type-picker button>span{display:block}
+.access-type-picker strong,.access-type-picker small{display:block}
+.access-type-picker strong{font-size:11px;color:var(--text)}
+.access-type-picker small{font-size:9px;color:var(--muted);margin-top:4px;line-height:1.4}
+.lifetime-selection-note{display:flex;align-items:flex-start;gap:8px;padding:10px 11px;border:1px solid #d8e8dc;border-radius:8px;background:#f2f8f3;color:#52715c;font-size:10px;line-height:1.45}
+.lifetime-selection-note svg{flex-shrink:0}
+.lifetime-conversion-row{background:#fbfdfb}
+.btn-lifetime{background:#eaf5ed;border-color:#cfe5d5;color:#237b4a;opacity:.65}
+.btn-lifetime:disabled{cursor:not-allowed}
+@media(max-width:560px){.access-type-picker{grid-template-columns:1fr}}
+
+/* Maintenance controls */
+.maintenance-panel{padding:22px}
+.maintenance-status{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border-radius:20px;background:#f1f3f1;color:#68736b;font-size:10px;font-weight:800}
+.maintenance-status i{width:7px;height:7px;border-radius:50%;background:#8a958c}
+.maintenance-status.is-on{background:#fff0ed;color:#b33c2f}
+.maintenance-status.is-on i{background:#d84a3b}
+.maintenance-warning{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;margin:18px 0;border:1px solid #eadbb7;border-radius:10px;background:#fff9ec;color:#795f2d;font-size:11px;line-height:1.55}
+.maintenance-warning svg{flex-shrink:0;margin-top:1px}
+.maintenance-form{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.maintenance-form label,.maintenance-inline-field{display:flex;flex-direction:column;gap:7px;color:var(--text);font-size:11px;font-weight:700}
+.maintenance-form textarea,.maintenance-form input,.maintenance-inline-field input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text);padding:10px 11px;font:inherit;font-weight:500;outline:none}
+.maintenance-form textarea:focus,.maintenance-form input:focus,.maintenance-inline-field input:focus{border-color:#238653;box-shadow:0 0 0 3px #23865315}
+.maintenance-form small{font-size:9px;color:var(--muted);font-weight:500;line-height:1.4}
+.maintenance-actions{display:flex;justify-content:flex-end;margin-top:18px}
+.maintenance-club-row>div:first-child{flex:1}
+.maintenance-inline-field{margin-top:12px;max-width:520px}
+@media(max-width:700px){.maintenance-form{grid-template-columns:1fr}.maintenance-club-row{align-items:stretch}.maintenance-club-row>button{width:100%}}
+.maintenance-audit{margin-top:25px;padding-top:19px;border-top:1px solid var(--line)}
+.maintenance-audit h3{margin:7px 0 12px;font-size:14px;color:var(--text)}
+.maintenance-audit-list{display:grid;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.maintenance-audit-item{display:grid;gap:4px;padding:11px 13px;border-bottom:1px solid var(--line-soft)}
+.maintenance-audit-item:last-child{border-bottom:0}
+.maintenance-audit-item strong{font-size:10px;color:var(--text)}
+.maintenance-audit-item span,.maintenance-audit-item small,.maintenance-audit-empty{font-size:9px;color:var(--muted);line-height:1.45}
+
+
+/* Super Admin maintenance date & time picker */
+.sa-datetime{position:relative;width:100%;font-weight:500;z-index:5}
+.sa-datetime-trigger{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:#fff;color:#87938a;text-align:left;transition:border-color .16s,box-shadow .16s}
+.sa-datetime-trigger:hover,.sa-datetime-trigger.is-open{border-color:#65ad81;box-shadow:0 0 0 3px #23865312}
+.sa-datetime-trigger>span:nth-child(2){flex:1;font-size:12px}
+.sa-datetime-trigger>span.has-value{color:#17211a;font-weight:600}
+.sa-datetime-trigger-icon{width:29px;height:29px;display:grid;place-items:center;border-radius:7px;background:#edf7f0;color:#238653}
+.sa-datetime-chevron{color:#829087}
+.sa-datetime-popover{position:absolute;top:calc(100% + 8px);right:0;width:min(590px,calc(100vw - 48px));display:grid;grid-template-columns:minmax(0,1.15fr) minmax(190px,.85fr);background:#fff;border:1px solid #dfe8e1;border-radius:13px;box-shadow:0 18px 50px #1a30201f;z-index:60;overflow:hidden;color:#17211a}
+.sa-picker-calendar{padding:15px;border-right:1px solid #edf1ed}
+.sa-picker-month{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+.sa-picker-month strong{font:700 13px Manrope,sans-serif;color:#1b2a20}
+.sa-picker-month button{width:29px;height:29px;display:grid;place-items:center;border:1px solid #e5ece6;border-radius:7px;background:#fff;color:#5f7065}
+.sa-picker-month button:hover{background:#eff7f1;color:#218653}
+.sa-picker-weekdays,.sa-picker-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.sa-picker-weekdays{margin-bottom:5px}
+.sa-picker-weekdays span{height:25px;display:grid;place-items:center;color:#8a978e;font-size:9px;font-weight:700}
+.sa-picker-days button{height:31px;border:1px solid transparent;border-radius:7px;background:transparent;color:#35443a;font-size:11px}
+.sa-picker-days button:hover{background:#eff7f1;color:#218653}
+.sa-picker-days button.outside-month{color:#b6c0b8}
+.sa-picker-days button.today{border-color:#b9dcc4;color:#218653;font-weight:800}
+.sa-picker-days button.selected{background:#238653;border-color:#238653;color:#fff;font-weight:800}
+.sa-picker-calendar-footer{display:flex;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid #edf1ed}
+.sa-picker-calendar-footer button{border:0;background:transparent;color:#238653;font-size:10px;font-weight:700;padding:4px 6px}
+.sa-picker-time{padding:17px 15px;display:flex;flex-direction:column;gap:14px}
+.sa-picker-time-title{display:flex;align-items:center;gap:7px;color:#238653;font-size:11px;font-weight:800}
+.sa-time-controls{display:grid;grid-template-columns:1fr 12px 1fr 1fr;align-items:end;gap:5px}
+.sa-time-controls label{display:grid;gap:6px;min-width:0}
+.sa-time-controls label span{font-size:9px;color:#829087;font-weight:700}
+.sa-time-controls select{width:100%;height:37px;padding:0 7px;border:1px solid #dfe8e1;border-radius:7px;background:#fff;color:#24352a;font-size:12px;outline:none}
+.sa-time-controls select:focus{border-color:#238653;box-shadow:0 0 0 3px #23865312}
+.sa-time-colon{height:37px;display:grid;place-items:center;color:#8b998f;font-weight:700}
+.sa-picker-time p{margin:0;color:#89958d;font-size:9px;line-height:1.5}
+.sa-picker-done{height:36px;margin-top:auto;border:0;border-radius:7px;background:#238653;color:#fff;font-size:11px;font-weight:800}
+.sa-picker-done:hover{background:#1d7548}
+@media(max-width:700px){
+ .sa-datetime-popover{left:0;right:auto;width:min(100%,calc(100vw - 70px));grid-template-columns:1fr;max-height:min(70vh,620px);overflow-y:auto}
+ .sa-picker-calendar{border-right:0;border-bottom:1px solid #edf1ed}
+ .sa-picker-days button{height:34px}
+ .sa-picker-time{padding:13px 15px}
+ .sa-picker-done{min-height:38px}
+}
+@media(max-width:420px){
+ .sa-datetime-popover{width:calc(100vw - 52px)}
+ .sa-picker-calendar{padding:11px}
+ .sa-picker-days{gap:2px}
+ .sa-picker-days button{height:31px}
+}
+
+/* Device presence counts in Club Directory */
+.device-count{display:inline-flex;min-width:30px;justify-content:center;align-items:center;padding:4px 9px;border-radius:8px;background:#f1f4f2;color:#24352b;font-weight:700;font-variant-numeric:tabular-nums}.device-count.active-count{background:#e6f5eb;color:#16723a}

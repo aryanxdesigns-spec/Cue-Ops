@@ -68,32 +68,84 @@ function getActiveSessionReleaseTime(session) {
   return new Date(startedAt.getTime() + Number(session.timer_remaining_seconds || 0) * 1000);
 }
 
-function getBookingConflict(station, start, end, bookings, activeSessions) {
+function formatClockTime(value) {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+}
+
+function getStationAvailability(station, start, end, bookings, activeSessions) {
   if (String(station.status || "").toLowerCase() === "maintenance") {
-    return { type: "station", label: "Maintenance" };
+    return {
+      conflict: { type: "station", label: "Maintenance" },
+      statusLabel: "Under maintenance · bookings unavailable",
+      statusType: "blocked",
+    };
   }
+
   const active = activeSessions.find(s => s.table_id === station.id);
   if (active) {
-    const expectedEnd = getActiveSessionReleaseTime(active);
-    const availableAt = expectedEnd;
-    if (!availableAt || start < availableAt) {
-      return { type: "session", label: `In session · ${active.customer_name || "Playing"}` };
-    }
-  } else if (String(station.status || "").toLowerCase() === "running") {
-    return { type: "station", label: "Currently running" };
+    const availableAt = getActiveSessionReleaseTime(active);
+    const hasScheduledRelease = availableAt && !Number.isNaN(availableAt.getTime());
+    const releaseLabel = hasScheduledRelease ? formatClockTime(availableAt) : "";
+
+    // A fixed countdown has a predictable release time. A normal/count-up
+    // session has no scheduled end and must stay blocked until staff ends it.
+    const conflict = !hasScheduledRelease || start < availableAt
+      ? {
+          type: "session",
+          label: hasScheduledRelease
+            ? `Playing until ${releaseLabel}`
+            : "Currently playing · no scheduled end",
+          availableAt: hasScheduledRelease ? availableAt : null,
+        }
+      : null;
+
+    return {
+      conflict,
+      activeSession: active,
+      availableAt: hasScheduledRelease ? availableAt : null,
+      statusLabel: hasScheduledRelease
+        ? `Session running · expected free at ${releaseLabel}`
+        : "Currently playing · unavailable until session ends",
+      statusType: conflict ? "blocked" : "available",
+    };
   }
+
+  if (String(station.status || "").toLowerCase() === "running") {
+    return {
+      conflict: { type: "station", label: "Currently running · no scheduled end" },
+      statusLabel: "Currently playing · unavailable until session ends",
+      statusType: "blocked",
+    };
+  }
+
   const conflict = bookings.find(b => b.table_id === station.id && b.status === "confirmed" &&
     new Date(b.start_at) < end && new Date(b.end_at) > start);
-  if (conflict) return { type: "booking", label: `Booked · ${conflict.customer_name}`, booking: conflict };
-  return null;
+  if (conflict) {
+    return {
+      conflict: { type: "booking", label: `Booked · ${conflict.customer_name}`, booking: conflict },
+      statusLabel: `Booked from ${formatClockTime(conflict.start_at)} to ${formatClockTime(conflict.end_at)}`,
+      statusType: "blocked",
+    };
+  }
+
+  return {
+    conflict: null,
+    statusLabel: "Free for the selected booking time",
+    statusType: "available",
+  };
 }
 
 export default function PS5Bookings() {
   const navigate = useNavigate();
-  const { can } = useAuth();
-  const canCreateBooking = can("ps5_create_booking");
+  const { can, moduleEnabled } = useAuth();
+  const membershipsEnabled = moduleEnabled("memberships");
+  const canCreateBooking = can("bookings_create") || can("ps5_create_booking");
   const canStartSession = can("sessions_start");
   const [tables, setTables] = useState([]);
+  const [games, setGames] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [activeSessions, setActiveSessions] = useState([]);
   const [memberships, setMemberships] = useState([]);
@@ -108,23 +160,27 @@ export default function PS5Bookings() {
     return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }, []);
   const [form, setForm] = useState({
-    table_id: "", start_date: dateKey(new Date()), start_time: initialTime,
+    game_type: "", table_id: "", start_date: dateKey(new Date()), start_time: initialTime,
     duration_minutes: 60, customer_name: "", phone: "", player_count: 1,
     billing_type: "normal", membership_id: "", notes: ""
   });
 
   const startAt = useMemo(() => localDateTime(form.start_date, form.start_time), [form.start_date, form.start_time]);
   const endAt = useMemo(() => new Date(startAt.getTime() + Number(form.duration_minutes) * 60000), [startAt, form.duration_minutes]);
+  const selectedGame = games.find(game =>
+    (game.normalized_name || game.name || "").toLowerCase().replace(/\s+/g, "_") === form.game_type
+  );
+  const gameMembershipEnabled = membershipsEnabled && selectedGame?.membership_enabled === true;
   const selectedMember = memberships.find(m => m.id === form.membership_id);
-  const membershipDailyLimitSeconds = selectedMember
-    ? Math.min(Number(selectedMember.daily_minutes || 120), 120) * 60
-    : 120 * 60;
-  const membershipUsedSeconds = selectedMember
-    ? Number(selectedMember.daily_usage?.[form.start_date] || 0)
+  const membershipDailyRemainingSeconds = selectedMember
+    ? Math.max(0, Number(selectedMember.remaining_seconds_today || 0))
+    : 0;
+  const membershipTotalRemainingSeconds = selectedMember
+    ? Math.max(0, Number(selectedMember.remaining_total_seconds || 0))
     : 0;
   const membershipReservedSeconds = selectedMember
     ? bookings
-        .filter(b => b.membership_id === selectedMember.id && b.status === "confirmed")
+        .filter(b => b.membership_id === selectedMember.id && b.game_type === form.game_type && b.status === "confirmed")
         .reduce((total, b) => {
           const bookingStart = new Date(b.start_at);
           const bookingEnd = new Date(b.end_at);
@@ -135,7 +191,7 @@ export default function PS5Bookings() {
     : 0;
   const membershipRemainingMinutes = Math.max(
     0,
-    Math.floor((membershipDailyLimitSeconds - membershipUsedSeconds - membershipReservedSeconds) / 60)
+    Math.floor((Math.min(membershipDailyRemainingSeconds, membershipTotalRemainingSeconds) - membershipReservedSeconds) / 60)
   );
   const availableDurations = form.billing_type === "membership"
     ? [...new Set([
@@ -143,29 +199,37 @@ export default function PS5Bookings() {
         ...(membershipRemainingMinutes > 0 ? [membershipRemainingMinutes] : [])
       ])].sort((a, b) => a - b)
     : DURATION_OPTIONS;
-  const hourlyRate = Number(pricing.players?.[String(form.player_count)] ?? ({ 1: 129, 2: 199, 3: 299, 4: 369 }[form.player_count]));
-  const estimated = form.billing_type === "membership" ? 0 : hourlyRate * Number(form.duration_minutes) / 60;
+
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) { setLoading(true); setLoadError(null); }
     try {
-      const [t, b, p, m, s] = await Promise.all([
-        api.get("/tables"), api.get("/ps5-bookings"), api.get("/settings/game-pricing"),
-        api.get("/memberships"), api.get("/sessions/active")
+      const [t, b, p, s, g] = await Promise.all([
+        api.get("/tables"),
+        api.get("/bookings"),
+        api.get("/settings/game-pricing"),
+        api.get("/sessions/active"),
+        api.get("/booking-games")
       ]);
       const rows = Array.isArray(t.data) ? t.data : (t.data?.tables || []);
-      const ps5 = rows.filter(x => String(x.game_type || "").toLowerCase() === "ps5");
-      setTables(ps5);
+      const enabledGames = Array.isArray(g.data) ? g.data : [];
+      setGames(enabledGames);
+      setTables(rows);
       setBookings(Array.isArray(b.data) ? b.data : []);
-      setPricing(p.data?.ps5 || { players: { 1: 129, 2: 199, 3: 299, 4: 369 } });
-      setMemberships((m.data || []).filter(x => !x.is_expired && x.remaining_total_seconds > 0));
-      setActiveSessions(Array.isArray(s.data) ? s.data.filter(x => ps5.some(t => t.id === x.table_id)) : []);
+      setPricing(p.data || { ps5: { players: { 1: 129, 2: 199, 3: 299, 4: 369 } } });
+      setActiveSessions(Array.isArray(s.data) ? s.data.filter(x => rows.some(t => t.id === x.table_id)) : []);
+      setForm(current => {
+        if (current.game_type || !enabledGames.length) return current;
+        const firstGame = enabledGames[0];
+        const firstType = (firstGame.normalized_name || firstGame.name || "").toLowerCase().replace(/\s+/g, "_");
+        return { ...current, game_type: firstType, player_count: firstType === "ps5" ? 1 : 2 };
+      });
     } catch (e) {
-      const message = formatApiErrorDetail(e.response?.data?.detail) || "Could not load PS5 bookings and availability.";
+      const message = formatApiErrorDetail(e.response?.data?.detail) || "Could not load bookings and availability.";
       if (!quiet) setLoadError(message);
       else toast.error(message);
     } finally { setLoading(false); }
-  }, []);
+  }, [membershipsEnabled]);
 
   useEffect(() => {
     load();
@@ -173,11 +237,49 @@ export default function PS5Bookings() {
     return () => clearInterval(timer);
   }, [load]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!membershipsEnabled || !selectedGame?.membership_enabled || !selectedGame?.id) {
+      setMemberships([]);
+      setForm(current => current.billing_type === "membership"
+        ? { ...current, billing_type: "normal", membership_id: "" }
+        : current);
+      return () => { cancelled = true; };
+    }
+    setMemberships([]);
+    api.get(`/memberships?game_id=${encodeURIComponent(selectedGame.id)}`)
+      .then(({ data }) => {
+        if (cancelled) return;
+        setMemberships((data || []).filter(member =>
+          !member.is_expired &&
+          Number(member.remaining_total_seconds || 0) > 0 &&
+          Number(member.remaining_seconds_today || 0) > 0
+        ));
+      })
+      .catch(error => {
+        if (!cancelled) {
+          setMemberships([]);
+          toast.error(formatApiErrorDetail(error.response?.data?.detail || "Could not load eligible memberships."));
+        }
+      });
+    return () => { cancelled = true; };
+  }, [membershipsEnabled, selectedGame?.id, selectedGame?.membership_enabled]);
+
+  
+  const gameTables = tables.filter(t => (t.supported_games || [t.game_type]).includes(form.game_type));
+  const gamePricing = pricing[form.game_type] || {};
+  const hourlyRate = form.game_type === "ps5"
+    ? Number(gamePricing.players?.[String(form.player_count)] || 0)
+    : Number(gamePricing.players?.[String(form.player_count)] || gamePricing.package_60 || gamePricing.package_30 || 0);
+  const estimated = form.billing_type === "membership" ? 0 : (form.game_type === "ps5" ? hourlyRate * Number(form.duration_minutes) / 60 : (form.game_type === "pool" ? (form.duration_minutes === 30 ? Number(gamePricing.package_30 || 0) : Number(gamePricing.package_60 || 0)) : hourlyRate + Math.max(0, Number(form.duration_minutes) - 30) * Number(gamePricing.extra_minute || 5)));
   const stationAvailability = useMemo(() => {
     const start = localDateTime(form.start_date, form.start_time);
     const end = new Date(start.getTime() + Number(form.duration_minutes) * 60000);
-    return tables.map(station => ({ station, conflict: getBookingConflict(station, start, end, bookings, activeSessions) }));
-  }, [tables, bookings, activeSessions, form.start_date, form.start_time, form.duration_minutes]);
+    return gameTables.map(station => ({
+      station,
+      ...getStationAvailability(station, start, end, bookings, activeSessions),
+    }));
+  }, [gameTables, bookings, activeSessions, form.start_date, form.start_time, form.duration_minutes]);
 
   const isPastSelection = startAt.getTime() < Date.now();
 
@@ -208,6 +310,11 @@ export default function PS5Bookings() {
   const submit = async (e) => {
     e.preventDefault();
     if (!canCreateBooking) return;
+    if (form.billing_type === "membership" && !membershipsEnabled) {
+      return toast.error("Memberships are disabled for this club.");
+    }
+    if (!form.game_type) return toast.error("Select a game enabled for bookings");
+    if (form.billing_type === "membership" && !gameMembershipEnabled) return toast.error("Membership bookings are not enabled for this game.");
     if (!form.customer_name.trim()) return toast.error("Enter the customer name");
     if (form.phone && !/^\d{10}$/.test(form.phone)) return toast.error("Phone number must be exactly 10 digits");
     if (Number.isNaN(startAt.getTime())) return toast.error("Choose a valid date and time");
@@ -215,18 +322,18 @@ export default function PS5Bookings() {
     if (form.billing_type === "membership" && !form.membership_id) return toast.error("Select a membership");
     const selected = stationAvailability.find(x => x.station.id === form.table_id);
     if (form.table_id && (!selected || selected.conflict)) return toast.error("That station is not free for the selected time and duration. Choose another station or time.");
-    if (!form.table_id && !stationAvailability.some(x => !x.conflict)) return toast.error("No PS5 station is free for the selected time and duration.");
+    if (!form.table_id && !stationAvailability.some(x => !x.conflict)) return toast.error("No compatible station is free for the selected time and duration.");
 
     setSaving(true);
     try {
       const payload = {
-        table_id: form.table_id || null,
+        table_id: form.table_id || null, game_type: form.game_type,
         start_at: startAt.toISOString(), end_at: endAt.toISOString(),
         customer_name: form.customer_name.trim(), phone: form.phone,
         player_count: Number(form.player_count), notes: form.notes,
         membership_id: form.billing_type === "membership" ? form.membership_id : null
       };
-      const { data } = await api.post("/ps5-bookings", payload);
+      const { data } = await api.post("/bookings", payload);
       toast.success(`Booked ${data.table_number} for ${form.customer_name}`);
       const next = new Date(endAt);
       changeForm({ table_id: "", start_date: dateKey(next), start_time: `${pad(next.getHours())}:${pad(next.getMinutes())}`, customer_name: "", phone: "", membership_id: "", notes: "" });
@@ -244,7 +351,8 @@ export default function PS5Bookings() {
       await api.post("/sessions/start", {
         table_id: booking.table_id, booking_id: booking.id,
         customer_name: booking.customer_name, notes: booking.notes || "",
-        player_count: Number(booking.player_count || 1),
+        player_count: Number(booking.player_count || 1), game_type: booking.game_type || "ps5",
+        duration_minutes: Number(booking.duration_minutes || 60),
         billing_type: booking.membership_id ? "membership" : "normal",
         membership_id: booking.membership_id || null
       });
@@ -259,14 +367,14 @@ export default function PS5Bookings() {
 
 
   if (loading && !tables.length && !bookings.length) return <PageSkeleton />;
-  if (loadError && !tables.length && !bookings.length) return <PageState type="error" title="PS5 bookings unavailable" description={loadError} onRetry={() => load(false)} />;
+  if (loadError && !tables.length && !bookings.length) return <PageState type="error" title="Bookings unavailable" description={loadError} onRetry={() => load(false)} />;
 
   return <div className="ps5-shell" data-testid="ps5-bookings-page">
     <main className="ps5-main space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-white">PS5 Bookings</h1>
-          <p className="text-xs text-gray-400 mt-0.5">Create reservations and manage existing bookings.</p>
+          <h1 className="text-xl font-bold text-white">Bookings</h1>
+          <p className="text-xs text-gray-400 mt-0.5">Create reservations and manage bookings across enabled games.</p>
         </div>
         <button type="button" onClick={() => load()} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#303030] bg-[#151515] text-sm text-gray-200 hover:bg-[#202020]"><span>Refresh</span></button>
       </div>
@@ -275,8 +383,13 @@ export default function PS5Bookings() {
         {canCreateBooking && <form onSubmit={submit} style={{ width: "100%", maxWidth: "1040px", marginInline: "auto" }} className="min-w-0 rounded-2xl border border-[#292929] bg-[#121212] p-5 space-y-4" id="new-booking-form">
           <div className="flex items-center gap-2 font-semibold"><Plus className="w-4 h-4 text-green-400"/>New reservation</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-4">
+            <Field label="Game">
+              <select value={form.game_type} onChange={e=>changeForm({game_type:e.target.value,table_id:"",billing_type:"normal",membership_id:"",player_count:e.target.value === "ps5" ? 1 : 2,duration_minutes:e.target.value === "pool" ? 60 : 60})} className="booking-input">
+                {games.map(game => <option key={game.id || game.name} value={(game.normalized_name || game.name.toLowerCase()).replace(/\s+/g, "_")}>{game.name}</option>)}
+              </select>
+            </Field>
             <Field label="Billing type">
-              <select value={form.billing_type} onChange={e=>changeForm({billing_type:e.target.value,membership_id:""})} className="booking-input"><option value="normal">Regular paid booking</option><option value="membership">Membership booking</option></select>
+              <select value={form.billing_type} onChange={e=>changeForm({billing_type:e.target.value,membership_id:""})} className="booking-input"><option value="normal">Regular paid booking</option>{gameMembershipEnabled && <option value="membership">Membership booking</option>}</select>
             </Field>
             {form.billing_type === "membership" && <Field label="Select member">
               <MemberPicker
@@ -298,11 +411,11 @@ export default function PS5Bookings() {
               <TimePicker value={form.start_time} onChange={value=>changeForm({start_time:value})}/>
             </Field>
             <Field label="Duration">
-              <select value={form.duration_minutes} onChange={e=>changeForm({duration_minutes:Number(e.target.value)})} className="booking-input">{(availableDurations.length ? availableDurations : []).map(n=><option key={n} value={n}>{formatDuration(n)}</option>)}</select>
+              <select value={form.duration_minutes} onChange={e=>changeForm({duration_minutes:Number(e.target.value)})} className="booking-input">{(form.game_type === "pool" ? [30,60] : (availableDurations.length ? availableDurations : [])).map(n=><option key={n} value={n}>{formatDuration(n)}</option>)}</select>
               {form.billing_type === "membership" && selectedMember && <span className="block text-[11px] text-gray-500 mt-1">Daily allowance remaining for {form.start_date}: {membershipRemainingMinutes} minutes (maximum 120 minutes per day).</span>}
             </Field>
             <Field label="Number of players">
-              <select value={form.player_count} onChange={e=>changeForm({player_count:Number(e.target.value)})} className="booking-input">{[1,2,3,4].map(n=><option key={n} value={n}>{n} {n===1?"player":"players"}</option>)}</select>
+              <select value={form.player_count} onChange={e=>changeForm({player_count:Number(e.target.value)})} className="booking-input">{(form.game_type === "ps5" ? [1,2,3,4] : [2,3,4,5,6]).map(n=><option key={n} value={n}>{n} {n===1?"player":"players"}</option>)}</select>
             </Field>
             <Field label="Station selection">
               <select value={form.table_id} onChange={e=>{changeForm({table_id:e.target.value});}} className="booking-input">
@@ -310,13 +423,30 @@ export default function PS5Bookings() {
                 {stationAvailability.map(({station,conflict})=><option key={station.id} value={station.id} disabled={!!conflict}>{station.table_number} · {conflict ? conflict.label : "Free for selected time"}</option>)}
               </select>
             </Field>
+            <div className="sm:col-span-2 xl:col-span-3 rounded-lg border border-[#292929] bg-[#0d0d0d] p-3 space-y-2">
+              <div className="text-[10px] uppercase tracking-wider font-semibold text-gray-500">Live station availability</div>
+              {stationAvailability.map(({station, conflict, availableAt, statusLabel, statusType}) => (
+                <div key={station.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-gray-200">{station.table_number}</span>
+                  <span className={statusType === "blocked" ? "text-amber-300" : "text-green-400"}>
+                    {statusLabel}
+                  </span>
+                  {availableAt && startAt < availableAt && (
+                    <span className="text-gray-500">Bookings from {formatClockTime(availableAt)}</span>
+                  )}
+                </div>
+              ))}
+              {!stationAvailability.length && (
+                <p className="text-xs text-gray-500">No stations support this game.</p>
+              )}
+            </div>
           </div>
           <Field label="Notes (optional)"><textarea rows={2} value={form.notes} onChange={e=>changeForm({notes:e.target.value})} className="booking-input h-auto" placeholder="Any booking notes"/></Field>
           <div className="rounded-xl border border-green-800/40 bg-green-950/20 p-2.5 flex items-center justify-between gap-3">
-            <div><div className="text-xs text-gray-400">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-gray-500 mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-gray-500 mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-gray-500 mt-1">{money(hourlyRate)}/hour</div>}</div>
+            <div><div className="text-xs text-gray-400">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-gray-500 mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-gray-500 mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-gray-500 mt-1">Rate basis: {money(hourlyRate)} · {String(form.game_type).replaceAll("_", " ")}</div>}</div>
             <div className="text-xl font-bold text-green-400">{form.billing_type === "membership" ? "₹0 advance" : money(estimated)}</div>
           </div>
-          <button disabled={saving || !tables.length || isPastSelection || (form.billing_type === "membership" && (membershipRemainingMinutes <= 0 || form.duration_minutes > membershipRemainingMinutes)) || (form.table_id && !!stationAvailability.find(x=>x.station.id===form.table_id)?.conflict) || (!form.table_id && !stationAvailability.some(x => !x.conflict))} className="w-full rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-50 py-2 font-semibold">{saving ? "Confirming…" : "Confirm booking"}</button>
+          <button disabled={saving || !gameTables.length || isPastSelection || (form.billing_type === "membership" && (membershipRemainingMinutes <= 0 || form.duration_minutes > membershipRemainingMinutes)) || (form.table_id && !!stationAvailability.find(x=>x.station.id===form.table_id)?.conflict) || (!form.table_id && !stationAvailability.some(x => !x.conflict))} className="w-full rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-50 py-2 font-semibold">{saving ? "Confirming…" : "Confirm booking"}</button>
         </form>}
 
       </div>

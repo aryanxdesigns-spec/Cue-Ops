@@ -166,11 +166,10 @@ export default function Customers() {
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-[#262626] bg-[#141414]">
-        <div className="hidden grid-cols-[1.5fr_1fr_1fr_1fr_40px] gap-3 border-b border-[#262626] px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-gray-500 md:grid">
+        <div className="hidden grid-cols-[1.5fr_1fr_1fr_40px] gap-3 border-b border-[#262626] px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-gray-500 md:grid">
           <span>Customer</span>
           <span>Mobile</span>
-          <span>Outstanding</span>
-          <span>Advance</span>
+          <span>Balance</span>
           <span />
         </div>
 
@@ -183,7 +182,7 @@ export default function Customers() {
             {[1, 2, 3, 4].map((item) => (
               <div
                 key={item}
-                className="grid grid-cols-2 items-center gap-3 px-4 py-4 sm:px-5 md:grid-cols-[1.5fr_1fr_1fr_1fr_40px]"
+                className="grid grid-cols-2 items-center gap-3 px-4 py-4 sm:px-5 md:grid-cols-[1.5fr_1fr_1fr_40px]"
               >
                 <div className="col-span-2 flex items-center gap-3 md:col-span-1">
                   <div className="h-9 w-9 rounded-full bg-[#252525]" />
@@ -218,7 +217,7 @@ export default function Customers() {
               <Link
                 key={customer.id}
                 to={`/credit/customers/${customer.id}`}
-                className="grid grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-4 transition-colors hover:bg-[#1a1a1a] sm:px-5 md:grid-cols-[1.5fr_1fr_1fr_1fr_40px]"
+                className="grid grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-4 transition-colors hover:bg-[#1a1a1a] sm:px-5 md:grid-cols-[1.5fr_1fr_1fr_40px]"
               >
                 <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-green-500/10 text-green-400">
@@ -240,25 +239,11 @@ export default function Customers() {
 
                 <div>
                   <div className="text-[10px] uppercase text-gray-600 md:hidden">
-                    Outstanding
+                    {customer.balance_type === "advance" ? "Advance" : customer.balance_type === "outstanding" ? "Outstanding" : "Balance"}
                   </div>
-                  <div
-                    className={`font-mono text-sm font-semibold ${
-                      customer.outstanding > 0
-                        ? "text-amber-300"
-                        : "text-gray-300"
-                    }`}
-                  >
-                    {inr(customer.outstanding)}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[10px] uppercase text-gray-600 md:hidden">
-                    Advance
-                  </div>
-                  <div className="font-mono text-sm text-blue-300">
-                    {inr(customer.advance)}
+                  <div className={`font-mono text-sm font-semibold ${customer.balance_type === "advance" ? "text-blue-300" : customer.balance_type === "outstanding" ? "text-amber-300" : "text-gray-300"}`}>
+                    {inr(customer.balance ?? (customer.balance_type === "advance" ? customer.advance : customer.outstanding))}
+                    {customer.balance_type === "advance" ? " Advance" : customer.balance_type === "outstanding" ? " Due" : ""}
                   </div>
                 </div>
 

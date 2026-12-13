@@ -47,6 +47,23 @@ const PhoneNumberField = ({ value, onChange, required = true }) => (
   </div>
 );
 
+const formatPackageTotal = (pkg) => {
+  if (pkg.total_credit_mode === "per_game") {
+    const names = pkg.game_names || {};
+    return (pkg.game_ids || []).map((id) => `${names[id] || "Game"}: ${pkg.game_total_hours?.[id] ?? 0}h`).join(" / ");
+  }
+  return `${pkg.shared_total_hours ?? "—"}h total`;
+};
+
+const formatPackageDaily = (pkg) => {
+  if (pkg.daily_limit_mode === "per_game") {
+    const names = pkg.game_names || {};
+    return (pkg.game_ids || []).map((id) => `${names[id] || "Game"}: ${pkg.game_daily_minutes?.[id] ?? 0}m/day`).join(" / ");
+  }
+  const minutes = Number(pkg.shared_daily_minutes || 0);
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m/day shared`;
+};
+
 const getMembershipStatus = (m) => {
   if (m.status === "inactive") return "inactive";
   if (m.is_expired) return "expired";
@@ -309,7 +326,7 @@ export default function MembershipMembers() {
               <option value="">Select package</option>
               {packages.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} · ₹{p.price} · {p.total_hours} total hours · max 2h/day
+                  {p.name} · ₹{p.price} · {formatPackageTotal(p)} · {formatPackageDaily(p)}
                 </option>
               ))}
             </select>
@@ -424,7 +441,7 @@ export default function MembershipMembers() {
 
                 {packages.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · ₹{p.price} · {p.total_hours} total hours · max 2h/day
+                    {p.name} · ₹{p.price} · {formatPackageTotal(p)} · {formatPackageDaily(p)}
                   </option>
                 ))}
               </select>
@@ -548,7 +565,9 @@ export default function MembershipMembers() {
                       : "—"}
                   </td>
 
-                  <td className="p-3">{Math.floor(Number(m.daily_minutes ?? 120) / 60)}h/day</td>
+                  <td className="p-3 text-xs">{m.daily_limit_mode === "per_game"
+                    ? (m.game_ids || []).map((id) => `${m.game_names?.[id] || "Game"}: ${m.game_daily_minutes?.[id] ?? 0}m`).join(" / ")
+                    : `${Math.floor(Number(m.daily_minutes ?? m.shared_daily_minutes ?? 0) / 60)}h ${Number(m.daily_minutes ?? m.shared_daily_minutes ?? 0) % 60}m/day`}</td>
 
                   <td className="p-3">{Math.floor((m.remaining_total_seconds || 0) / 3600)}h {Math.floor(((m.remaining_total_seconds || 0) % 3600) / 60)}m</td>
 

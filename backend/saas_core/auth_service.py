@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import jwt
+import uuid
 from fastapi import HTTPException, status
 
 from .config import SaaSSettings
@@ -16,6 +17,9 @@ async def authenticate_club_user(
     password: str,
     club_code: str | None,
     settings: SaaSSettings,
+    device_id: str | None = None,
+    device_name: str | None = None,
+    user_agent: str | None = None,
 ) -> dict:
     """Authenticate a club user without trusting a browser-supplied DB name."""
     normalized_email = email.strip().lower()
@@ -67,18 +71,54 @@ async def authenticate_club_user(
     role = "club_admin" if user.get("role") == "admin" else "staff"
     club_record = await platform.clubs.find_one(
         {"_id": identity["club_id"]},
-        {"_id": 0, "slug": 1, "name": 1},
+        {
+            "_id": 0,
+            "slug": 1,
+            "name": 1,
+            "bookings_enabled": 1,
+            "memberships_enabled": 1,
+            "credit_management_enabled": 1,
+        },
     ) or {}
+
+    # Module access is controlled by the platform-level club configuration.
+    # Keep missing flags enabled for compatibility with older club records.
+    module_access = {
+        "bookings": club_record.get("bookings_enabled", True) is not False,
+        "memberships": club_record.get("memberships_enabled", True) is not False,
+        "credit_management": club_record.get("credit_management_enabled", True) is not False,
+    }
+
+    now = datetime.now(timezone.utc)
+    session_id = uuid.uuid4().hex
+    token_expires_at = now + timedelta(minutes=settings.access_token_minutes)
+    await platform.device_sessions.insert_one({
+        "session_id": session_id,
+        "device_id": device_id or uuid.uuid4().hex,
+        "club_id": identity["club_id"],
+        "user_id": user["id"],
+        "user_email": normalized_email,
+        "device_name": (device_name or "Unknown device")[:160],
+        "user_agent": (user_agent or "")[:500],
+        "status": "active",
+        "created_at": now,
+        "last_seen_at": now,
+        "last_activity_at": now,
+        "expires_at": token_expires_at,
+        "logged_out_at": None,
+    })
     token = create_access_token(
         user_id=user["id"],
         club_id=identity["club_id"],
         role=role,
         settings=settings,
+        session_id=session_id,
     )
 
     return {
         "access_token": token,
         "token_type": "bearer",
+        "session_id": session_id,
         "user": {
             "id": user["id"],
             "name": user.get("name", ""),
@@ -86,6 +126,7 @@ async def authenticate_club_user(
             # Retain legacy role naming in the club UI during migration.
             "role": user.get("role", "staff"),
             "permissions": user.get("permissions") or {},
+            "module_access": module_access,
             "club_id": identity["club_id"],
             "club_code": club_record.get("slug"),
             "club": {"name": club_record.get("name"), "slug": club_record.get("slug")},

@@ -7,7 +7,6 @@ import {
   LayoutDashboard,
   CalendarPlus,
   CalendarCheck,
-  Gamepad2,
   ArrowLeft,
   LogOut,
   Menu,
@@ -16,10 +15,9 @@ import {
 import { useAuth } from "@/lib/auth";
 
 const links = [
-  { to: "/ps5", end: true, label: "Overview", icon: LayoutDashboard },
-  { to: "/ps5/bookings", label: "Bookings", icon: CalendarPlus },
-  { to: "/ps5/reservations", label: "Reservations", icon: CalendarCheck },
-  { to: "/ps5/live", label: "Live Sessions", icon: Gamepad2 },
+  { to: "/bookings", end: true, label: "Overview", icon: LayoutDashboard },
+  { to: "/bookings/bookings", label: "Bookings", icon: CalendarPlus },
+  { to: "/bookings/reservations", label: "Reservations", icon: CalendarCheck },
 ];
 
 export default function PS5Layout() {
@@ -242,7 +240,7 @@ export default function PS5Layout() {
         <div className="p-5 border-b border-[#1c1c1c]">
           <div className="text-xl font-bold">CUE OPS</div>
           <div className="text-xs text-green-500 uppercase tracking-[.2em] mt-1">
-            PS5 Management
+            Bookings
           </div>
         </div>
 
@@ -289,7 +287,7 @@ export default function PS5Layout() {
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            aria-label="Open PS5 navigation"
+            aria-label="Open bookings navigation"
             aria-controls="ps5-navigation"
             aria-expanded={menuOpen}
             className="lg:hidden p-2.5 rounded-lg bg-[#141414] border border-[#262626] hover:bg-[#1c1c1c]"

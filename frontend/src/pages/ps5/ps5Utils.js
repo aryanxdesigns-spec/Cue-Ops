@@ -1,12 +1,26 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export const pad = (n) => String(n).padStart(2, "0");
-export const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+export const dateKey = (d) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
 export const dateTime = (date, time) => new Date(`${date}T${time}:00`);
-export const money = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-export const formatDateTime = (value) => value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
+
+export const money = (n) =>
+  `₹${Number(n || 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+
+export const formatDateTime = (value) =>
+  value
+    ? new Date(value).toLocaleString("en-IN", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
 
 export const clockLabel = (hour, minute = 0) => {
   const h = hour % 12 || 12;
@@ -17,57 +31,80 @@ export const timeOptions = Array.from({ length: 96 }, (_, i) => {
   const h = Math.floor(i / 4);
   const m = (i % 4) * 15;
   const value = `${pad(h)}:${pad(m)}`;
-  return { value, label: `${clockLabel(h, m)} (${value})` };
+
+  return {
+    value,
+    label: `${clockLabel(h, m)} (${value})`,
+  };
 });
 
 export function usePS5Data(interval = 10000) {
+  const { moduleEnabled } = useAuth();
+  const membershipsEnabled = moduleEnabled("memberships");
+
   const [data, setData] = useState({
     stations: [],
     bookings: [],
     sessions: [],
     memberships: [],
-    pricing: { players: { 1: 129, 2: 199, 3: 299, 4: 369 } },
+    pricing: {
+      players: {
+        1: 129,
+        2: 199,
+        3: 299,
+        4: 369,
+      },
+    },
   });
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const load = async (quiet = false) => {
+  const load = useCallback(async (quiet = false) => {
     if (!quiet) {
       setLoading(true);
       setError(null);
     }
 
     try {
+      // Do not request membership data when the Super Admin has disabled it.
+      // A 403 can still occur if access changes between the flag refresh and request.
+      const membershipsRequest = membershipsEnabled
+        ? api.get("/memberships").catch((error) => {
+            if (error.response?.status === 403) return { data: [] };
+            throw error;
+          })
+        : Promise.resolve({ data: [] });
+
       const [t, b, s, m, p] = await Promise.all([
         api.get("/tables"),
-        api.get("/ps5-bookings"),
+        api.get("/bookings"),
         api.get("/sessions/active"),
-        api.get("/memberships"),
+        membershipsRequest,
         api.get("/settings/game-pricing"),
       ]);
 
-      const rows = Array.isArray(t.data)
-        ? t.data
-        : t.data?.tables || [];
-
-      const stations = rows.filter(
-        (x) => String(x.game_type || "").toLowerCase() === "ps5"
-      );
+      const rows = Array.isArray(t.data) ? t.data : t.data?.tables || [];
+      const stations = rows;
 
       setData({
         stations,
         bookings: Array.isArray(b.data) ? b.data : [],
-        sessions: (Array.isArray(s.data) ? s.data : []).filter(
-          (x) => stations.some((table) => table.id === x.table_id)
+        sessions: (Array.isArray(s.data) ? s.data : []).filter((x) =>
+          stations.some((table) => table.id === x.table_id),
         ),
         memberships: (m.data || []).filter(
-          (x) =>
-            !x.is_expired &&
-            Number(x.remaining_total_seconds || 0) > 0
+          (x) => !x.is_expired && Number(x.remaining_total_seconds || 0) > 0,
         ),
-        pricing: p.data?.ps5 || {
-          players: { 1: 129, 2: 199, 3: 299, 4: 369 },
+        pricing: p.data || {
+          ps5: {
+            players: {
+              1: 129,
+              2: 199,
+              3: 299,
+              4: 369,
+            },
+          },
         },
       });
 
@@ -81,7 +118,7 @@ export function usePS5Data(interval = 10000) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [membershipsEnabled]);
 
   useEffect(() => {
     load();
@@ -89,7 +126,7 @@ export function usePS5Data(interval = 10000) {
     const timer = setInterval(() => load(true), interval);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [load, interval]);
 
   return {
     ...data,
@@ -108,7 +145,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
   }
 
   const active = sessions.find(
-    (s) => s.table_id === station.id && s.status === "active"
+    (s) => s.table_id === station.id && s.status === "active",
   );
 
   if (active) {
@@ -125,27 +162,22 @@ export function conflictFor(station, start, end, bookings, sessions) {
       } else if (!active.is_paused && active.membership_state) {
         const dailyRemaining = Math.max(
           0,
-          Number(active.membership_state.remaining_seconds_today || 0)
+          Number(active.membership_state.remaining_seconds_today || 0),
         );
 
         const totalRemaining = Math.max(
           0,
-          Number(active.membership_state.remaining_total_seconds || 0)
+          Number(active.membership_state.remaining_total_seconds || 0),
         );
 
-        const creditSeconds = Math.min(
-          dailyRemaining,
-          totalRemaining
-        );
+        const creditSeconds = Math.min(dailyRemaining, totalRemaining);
 
         const expiry = active.membership_state.expires_at
           ? new Date(active.membership_state.expires_at)
           : null;
 
         if (creditSeconds > 0) {
-          availableAt = new Date(
-            Date.now() + creditSeconds * 1000
-          );
+          availableAt = new Date(Date.now() + creditSeconds * 1000);
 
           if (
             expiry &&
@@ -160,11 +192,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
       }
 
       if (availableAt && !Number.isNaN(availableAt.getTime())) {
-        if (
-          sessionStart &&
-          start < availableAt &&
-          end > sessionStart
-        ) {
+        if (sessionStart && start < availableAt && end > sessionStart) {
           return {
             kind: "live",
             label: `Membership live until ${availableAt.toLocaleTimeString(
@@ -172,22 +200,18 @@ export function conflictFor(station, start, end, bookings, sessions) {
               {
                 hour: "2-digit",
                 minute: "2-digit",
-              }
+              },
             )}`,
           };
         }
-
-        // Membership credit has ended.
-        // Do not keep the station occupied indefinitely.
       } else if (!active.membership_exhausted) {
-        // If membership data is missing, do not guess the end time.
         return {
           kind: "live",
           label: `Live · ${active.customer_name || "Playing"}`,
         };
       }
     } else {
-      // Regular timed PS5 session
+      // Regular timed session
       if (active.game_timer_enabled) {
         const mode = active.timer_mode;
 
@@ -197,7 +221,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
           } else if (active.timer_started_at) {
             availableAt = new Date(
               new Date(active.timer_started_at).getTime() +
-                Number(active.timer_remaining_seconds || 0) * 1000
+                Number(active.timer_remaining_seconds || 0) * 1000,
             );
           }
         } else if (
@@ -207,7 +231,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
         ) {
           availableAt = new Date(
             new Date(active.timer_started_at).getTime() +
-              Number(active.timer_remaining_seconds || 0) * 1000
+              Number(active.timer_remaining_seconds || 0) * 1000,
           );
         }
       }
@@ -219,36 +243,30 @@ export function conflictFor(station, start, end, bookings, sessions) {
         };
       }
 
-      // A timed PS5 session releases the station at its exact timer end.
       if (start < availableAt) {
         return {
           kind: "live",
-          label: `Live until ${availableAt.toLocaleTimeString(
-            "en-IN",
-            {
-              hour: "2-digit",
-              minute: "2-digit",
-            }
-          )}`,
+          label: `Live until ${availableAt.toLocaleTimeString("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+          })}`,
         };
       }
     }
-  } else if (
-    String(station.status || "").toLowerCase() === "running"
-  ) {
+  } else if (String(station.status || "").toLowerCase() === "running") {
     return {
       kind: "live",
       label: "Currently running",
     };
   }
 
-  // Check confirmed bookings.
+  // Check confirmed bookings
   const booking = bookings.find(
     (b) =>
       b.table_id === station.id &&
       b.status === "confirmed" &&
       new Date(b.start_at) < end &&
-      new Date(b.end_at) > start
+      new Date(b.end_at) > start,
   );
 
   return booking

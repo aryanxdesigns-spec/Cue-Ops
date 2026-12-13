@@ -47,6 +47,15 @@ async def ensure_platform_indexes() -> None:
         name="uq_login_identity_user",
     )
     await platform.subscriptions.create_index("club_id", unique=True, name="uq_subscription_club")
+    await platform.device_sessions.create_index("session_id", unique=True, name="uq_device_session_id")
+    await platform.device_sessions.create_index(
+        [("club_id", 1), ("status", 1), ("expires_at", 1)],
+        name="idx_device_sessions_club_status_expiry",
+    )
+    await platform.device_sessions.create_index(
+        [("club_id", 1), ("last_activity_at", -1)],
+        name="idx_device_sessions_club_activity",
+    )
 
 
 async def create_club(request: CreateClubRequest) -> dict:
@@ -65,7 +74,9 @@ async def create_club(request: CreateClubRequest) -> dict:
     database_name = make_database_name()
     slug = make_slug(request.club_name)
     now = datetime.now(timezone.utc)
-    trial_ends_at = now + timedelta(days=request.trial_days)
+    is_lifetime = request.access_type == "lifetime"
+    trial_ends_at = None if is_lifetime else now + timedelta(days=request.trial_days)
+    access_status = "lifetime" if is_lifetime else "trial"
 
     # Reserve a unique slug; append a short ID suffix if a name is already used.
     existing_slug = await platform.clubs.find_one({"slug": slug}, {"_id": 1})
@@ -78,7 +89,10 @@ async def create_club(request: CreateClubRequest) -> dict:
         "slug": slug,
         "database_name": database_name,
         "status": "active",
-        "subscription_status": "trial",
+        "subscription_status": access_status,
+        "bookings_enabled": request.bookings_enabled,
+        "memberships_enabled": request.memberships_enabled,
+        "credit_management_enabled": request.credit_management_enabled,
         "timezone": request.timezone,
         "owner_name": request.owner_name,
         "owner_email": str(request.owner_email).lower(),
@@ -130,11 +144,11 @@ async def create_club(request: CreateClubRequest) -> dict:
         })
         await platform.subscriptions.insert_one({
             "club_id": club_id,
-            "plan": "trial",
-            "status": "trial",
+            "plan": access_status,
+            "status": access_status,
             "starts_at": now,
             "ends_at": trial_ends_at,
-            "trial_days": request.trial_days,
+            "trial_days": request.trial_days if not is_lifetime else None,
             "created_at": now,
             "updated_at": now,
         })
@@ -154,7 +168,8 @@ async def create_club(request: CreateClubRequest) -> dict:
         "owner_email": owner_email,
         "role": "club_admin",
         "status": "active",
-        "subscription_status": "trial",
-        "trial_starts_at": now,
+        "subscription_status": access_status,
+        "access_type": access_status,
+        "trial_starts_at": now if not is_lifetime else None,
         "trial_ends_at": trial_ends_at,
     }

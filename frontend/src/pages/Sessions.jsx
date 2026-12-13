@@ -16,8 +16,8 @@ import {
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
-function elapsed(startIso) {
-  const ms = Date.now() - new Date(startIso).getTime();
+function elapsed(startIso, multiplier = 1) {
+  const ms = (Date.now() - new Date(startIso).getTime()) * Number(multiplier || 1);
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -172,7 +172,7 @@ function countdownColor(session) {
     const last = [...segs].reverse().find((x) => x.kind === "fixed");
     total = Number(last?.duration_seconds || Number(last?.duration_minutes || 0) * 60);
     const liveElapsed = !session.is_paused && session.timer_started_at
-      ? Math.max(0, (Date.now() - new Date(session.timer_started_at).getTime()) / 1000) : 0;
+      ? Math.max(0, ((Date.now() - new Date(session.timer_started_at).getTime()) / 1000) * Number(session.test_time_multiplier || 1)) : 0;
     remaining = Math.max(0, Number(session.timer_remaining_seconds || 0) - liveElapsed);
   } else return null;
   if (!total) return null;
@@ -187,7 +187,8 @@ function countdownColor(session) {
 
 export default function Sessions() {
   const [sessions, setSessions] = useState([]);
-  const { can } = useAuth();
+  const { can, moduleEnabled } = useAuth();
+  const membershipsEnabled = moduleEnabled("memberships");
   const canPause = can("sessions_pause");
   const canResume = can("sessions_resume");
   const canExtend = can("sessions_extend");
@@ -224,6 +225,7 @@ export default function Sessions() {
       ),
     );
     const exhausted = (s.data || []).find((x) =>
+      membershipsEnabled &&
       x.billing_type === "membership" &&
       x.game_type === "ps5" &&
       x.membership_exhausted &&
@@ -316,7 +318,7 @@ export default function Sessions() {
     if (!canResume) return;
     try {
       await api.post(`/sessions/${session.id}/timer/continue`);
-      toast.success("Count-up timer started · ₹5 per minute");
+      toast.success("Continue Normally started. Time-based pricing is now active.");
       await load();
     } catch (e) {
       toast.error(formatApiErrorDetail(e.response?.data?.detail));
@@ -545,6 +547,7 @@ export default function Sessions() {
             s.current_frame,
             s.is_paused,
             s.pause_started_at,
+            s.test_time_multiplier || 1,
           );
           const tableAmount = s.billing_type === "membership" ? 0 : (s.game_timer_enabled ? Number(s.table_amount || 0) : e.tableAmount);
           const timerDisplay = s.game_timer_enabled ? formatGameTimer(s) : e.display;
@@ -581,25 +584,34 @@ export default function Sessions() {
                       · {s.table?.table_name}
                     </span>
                   </div>
+                  {Number(s.test_time_multiplier || 1) > 1 && (
+                    <div className="inline-flex mt-2 px-2 py-1 rounded-md bg-purple-500/10 border border-purple-500/30 text-purple-300 text-[11px] font-semibold">
+                      TEST MODE · {s.test_time_multiplier}x SPEED
+                    </div>
+                  )}
                   <div className="text-sm text-gray-400 mt-1">
-                    {s.customer_name || "Walk-in"} · {s.billing_type === "membership" ? `${s.membership_state?.plan || "Membership"} · ${s.membership_state?.member_name || "Member"}` : s.game_timer_enabled ? `${(s.game_type || "snooker").replaceAll("_", " ")} · ${s.player_count ? `${s.player_count} players` : "Package"}${s.rd_selected ? " · R.D." : ""}` : `@${inr(s.rate_used)}/hr`}
+                    {s.customer_name || "Walk-in"} · {membershipsEnabled && s.billing_type === "membership" ? `${s.membership_state?.plan || "Membership"} · ${s.membership_state?.member_name || "Member"}` : s.game_timer_enabled ? `${(s.game_type || "snooker").replaceAll("_", " ")} · ${s.player_count ? `${s.player_count} players` : "Package"}${s.rd_selected ? " · R.D." : ""}` : `@${inr(s.rate_used)}/hr`}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-xs uppercase tracking-wider text-gray-500">
-                    {s.billing_type === "membership" ? "Daily time left" : s.game_timer_enabled ? (s.timer_mode === "countdown" ? "Time remaining" : s.timer_mode === "awaiting_decision" ? "Timer finished" : "Extra time") : "Elapsed"}
+                    {membershipsEnabled && s.billing_type === "membership" ? "Daily time left" : s.game_timer_enabled ? (s.timer_mode === "countdown" ? "Time remaining" : s.timer_mode === "awaiting_decision" ? "Timer finished" : "Extra time") : "Elapsed"}
                   </div>
                   <div className={`text-3xl font-mono font-bold ${timerColor?.text || "text-amber-300"}`}>
-                    {s.billing_type === "membership" ? `${String(Math.floor(membershipRemaining / 60)).padStart(2, "0")}:${String(membershipRemaining % 60).padStart(2, "0")}` : timerDisplay}
+                    {membershipsEnabled && s.billing_type === "membership" ? `${String(Math.floor(membershipRemaining / 60)).padStart(2, "0")}:${String(Math.floor(membershipRemaining % 60)).padStart(2, "0")}` : timerDisplay}
                   </div>
                 </div>
               </div>
               {s.game_timer_enabled && (
                 <div className="px-6 pt-3 text-xs text-gray-400">
-                  {s.game_type === "pool" ? `Pool fixed packages · 30 min ₹${s.pricing_snapshot?.pool?.package_30 ?? 130} / 60 min ₹${s.pricing_snapshot?.pool?.package_60 ?? 250}` : `₹${s.pricing_snapshot?.[s.game_type]?.extra_minute ?? 5}/min after each initial 30-minute block · R.D. ${s.rd_selected ? `₹${s.rd_amount ?? s.pricing_snapshot?.rd_price ?? 20} included once` : "not selected"}`}
+                  {s.managed_game_name
+                    ? (s.timer_mode === "countdown"
+                      ? `Fixed timing · ${s.player_count} player(s) · package price locked from Game Management`
+                      : `Continue normally · ${s.player_count} player(s) · ₹${Number(s.managed_time_based_billing_unit === "per_hour" ? s.managed_time_based_rate_per_hour : s.managed_time_based_rate_per_minute || 0).toFixed(2)}/${s.managed_time_based_billing_unit === "per_hour" ? "hour" : "min"}`)
+                    : (s.game_type === "pool" ? `Pool fixed packages · 30 min ₹${s.pricing_snapshot?.pool?.package_30 ?? 130} / 60 min ₹${s.pricing_snapshot?.pool?.package_60 ?? 250}` : `₹${s.pricing_snapshot?.[s.game_type]?.extra_minute ?? 5}/min after each initial 30-minute block · R.D. ${s.rd_selected ? `₹${s.rd_amount ?? s.pricing_snapshot?.rd_price ?? 20} included once` : "not selected"}`)}
                 </div>
               )}
-              {s.billing_type === "membership" && (
+              {membershipsEnabled && s.billing_type === "membership" && (
                 <div className="px-6 pt-4 text-sm text-gray-300">
                   <span className="text-green-400 font-semibold">Membership play</span>
                   <span className="mx-2">·</span>
@@ -761,16 +773,23 @@ export default function Sessions() {
                       The selected time has ended. Billing for this block is frozen. Ask the customer whether they want to stop or continue.
                     </p>
                     <div className="grid grid-cols-2 gap-3">
-                      {canExtend && <button onClick={() => extendTimer(timerPromptTarget, 30)} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
-                        Add 30 min
-                      </button>}
-                      {canExtend && <button onClick={() => extendTimer(timerPromptTarget, 60)} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
-                        Add 60 min
-                      </button>}
+                      {canExtend && (timerPromptTarget.managed_game_name
+                        ? (timerPromptTarget.managed_fixed_options || []).map((option) => (
+                          <button key={option.duration_minutes} onClick={() => extendTimer(timerPromptTarget, Number(option.duration_minutes))} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
+                            Add {option.duration_minutes} min · ₹{option.price}
+                          </button>
+                        ))
+                        : [30, 60].map((minutes) => (
+                          <button key={minutes} onClick={() => extendTimer(timerPromptTarget, minutes)} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
+                            Add {minutes} min
+                          </button>
+                        )))}
                     </div>
-                    {canResume && timerPromptTarget.game_type !== "pool" && (
+                    {canResume && (timerPromptTarget.managed_game_name
+                      ? timerPromptTarget.managed_time_based_enabled
+                      : timerPromptTarget.game_type !== "pool" && timerPromptTarget.game_type !== "ps5") && (
                       <button onClick={() => continueTimer(timerPromptTarget)} className="w-full h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 font-semibold">
-                        Continue normally · ₹5/min
+                        Continue normally · time-based pricing
                       </button>
                     )}
                     {canEnd && <button onClick={() => endExpiredTimer(timerPromptTarget)} className="w-full h-11 rounded-xl bg-red-900/50 hover:bg-red-900/70 border border-red-800 text-red-100 font-semibold">
@@ -1265,6 +1284,7 @@ function formatClock(totalSeconds) {
 }
 
 function formatGameTimer(session) {
+  const speed = Number(session.test_time_multiplier || 1);
   if (session.timer_mode === "awaiting_decision") return "00:00:00";
   if (session.is_paused) {
     if (session.timer_mode === "countdown") return formatClock(session.timer_remaining_seconds);
@@ -1272,13 +1292,13 @@ function formatGameTimer(session) {
     return formatClock(elapsed);
   }
   if (session.timer_mode === "countdown") {
-    const elapsed = session.timer_started_at ? (Date.now() - new Date(session.timer_started_at).getTime()) / 1000 : 0;
+    const elapsed = session.timer_started_at ? ((Date.now() - new Date(session.timer_started_at).getTime()) / 1000) * Number(session.test_time_multiplier || 1) : 0;
     return formatClock(Math.max(0, Number(session.timer_remaining_seconds || 0) - elapsed));
   }
   if (session.timer_mode === "countup") {
     const segments = session.game_billing_segments || [];
     const elapsed = segments.filter((x) => x.kind === "countup").reduce((sum, x) => {
-      const live = x.started_at ? Math.max(0, (Date.now() - new Date(x.started_at).getTime()) / 1000) : 0;
+      const live = x.started_at ? Math.max(0, ((Date.now() - new Date(x.started_at).getTime()) / 1000) * speed) : 0;
       return sum + Number(x.elapsed_seconds || 0) + live;
     }, 0);
     return formatClock(elapsed);
@@ -1292,6 +1312,7 @@ function computeBill(
   currentFrame = null,
   isPaused = false,
   pauseStartedAt = null,
+  multiplier = 1,
 ) {
   const now = Date.now();
 
@@ -1306,7 +1327,7 @@ function computeBill(
 
     const frameSeconds = Math.max(
       0,
-      (end - start) / 1000 - Number(frame.paused_seconds || 0),
+      ((end - start) / 1000 - Number(frame.paused_seconds || 0)) * Number(multiplier || 1),
     );
 
     return total + frameSeconds;
@@ -1316,7 +1337,7 @@ function computeBill(
   if (currentFrame?.start_time) {
     const frameStart = new Date(currentFrame.start_time).getTime();
 
-    let currentFrameSeconds = Math.max(0, (now - frameStart) / 1000);
+    let currentFrameSeconds = Math.max(0, ((now - frameStart) / 1000) * Number(multiplier || 1));
 
     // Subtract pauses during this frame
     currentFrameSeconds -= Number(currentFrame.paused_seconds || 0);
@@ -1325,7 +1346,7 @@ function computeBill(
     if (isPaused && pauseStartedAt) {
       currentFrameSeconds -= Math.max(
         0,
-        (now - new Date(pauseStartedAt).getTime()) / 1000,
+        ((now - new Date(pauseStartedAt).getTime()) / 1000) * Number(multiplier || 1),
       );
     }
 
@@ -1357,6 +1378,8 @@ function computeBill(
 }
 
 function EndForm({ session, snapshot, onSubmit }) {
+  const { moduleEnabled } = useAuth();
+  const creditEnabled = moduleEnabled("credit_management");
   const [discount, setDiscount] = useState(0);
   const [billingType, setBillingType] = useState("normal");
   const [customerSearch, setCustomerSearch] = useState("");
@@ -1375,8 +1398,12 @@ function EndForm({ session, snapshot, onSubmit }) {
   const [amounts, setAmounts] = useState({ cash: "", upi: "", card: "", bank: "" });
 
   useEffect(() => {
+    if (!creditEnabled && billingType === "credit") setBillingType("normal");
+  }, [creditEnabled, billingType]);
+
+  useEffect(() => {
     const query = customerSearch.trim();
-    if (billingType !== "credit" || query.length < 2 || selectedCustomer) {
+    if (!creditEnabled || billingType !== "credit" || query.length < 2 || selectedCustomer) {
       setCustomerResults([]);
       return undefined;
     }
@@ -1393,7 +1420,7 @@ function EndForm({ session, snapshot, onSubmit }) {
       }
     }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [billingType, customerSearch, selectedCustomer]);
+  }, [creditEnabled, billingType, customerSearch, selectedCustomer]);
 
   const freezeSecs = snapshot?.duration_seconds ?? 0;
   const h = Math.floor(freezeSecs / 3600);
@@ -1423,7 +1450,7 @@ function EndForm({ session, snapshot, onSubmit }) {
   const changeDue = Math.max(0, received - totalDueBeforePayment);
 
   const submit = async () => {
-    if (billingType === "credit") {
+    if (billingType === "credit" && creditEnabled) {
       if (!selectedCustomer) return toast.error("Search and select a credit customer first.");
       if (paymentNow && (!Number.isFinite(Number(paymentReceived)) || Number(paymentReceived) <= 0)) {
         return toast.error("Enter the amount received, or select No payment.");
@@ -1491,17 +1518,19 @@ function EndForm({ session, snapshot, onSubmit }) {
 
         <div className="space-y-2">
           <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold">Billing Type</div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className={`grid ${creditEnabled ? "grid-cols-2" : "grid-cols-1"} gap-2`}>
             <button type="button" data-testid="billing-normal" aria-pressed={billingType === "normal"} onClick={() => setBillingType("normal")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "normal" ? "border-green-600 bg-green-700/15 text-green-300" : "border-[#303030] bg-[#0f0f0f] text-gray-300"}`}>
               <div className="font-semibold text-sm">Normal Billing</div><div className="text-[11px] mt-1 opacity-70">Receive full payment now</div>
             </button>
+{creditEnabled && (
             <button type="button" data-testid="billing-credit" aria-pressed={billingType === "credit"} onClick={() => setBillingType("credit")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "credit" ? "border-amber-500 bg-amber-500/10 text-amber-300" : "border-[#303030] bg-[#0f0f0f] text-gray-300"}`}>
               <div className="font-semibold text-sm">Add to Credit</div><div className="text-[11px] mt-1 opacity-70">Add unpaid amount to customer account</div>
             </button>
+            )}
           </div>
         </div>
 
-        {billingType === "credit" ? (
+        {billingType === "credit" && creditEnabled ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-3" data-testid="add-to-credit-panel">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Find credit customer</div>
             {selectedCustomer ? (
@@ -1572,7 +1601,7 @@ function EndForm({ session, snapshot, onSubmit }) {
           <Receipt className="w-7 h-7 text-green-400" />
         </div>
         <button onClick={submit} disabled={creditSubmitting || (billingType === "credit" && !selectedCustomer)} data-testid="confirm-end-session" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-50 text-white font-semibold">
-          {creditSubmitting ? "Saving…" : billingType === "credit" ? "Confirm Credit & End Session" : "End Session & Generate Bill"}
+          {creditSubmitting ? "Saving…" : billingType === "credit" && creditEnabled ? "Confirm Credit & End Session" : "End Session & Generate Bill"}
         </button>
       </div>
     </div>

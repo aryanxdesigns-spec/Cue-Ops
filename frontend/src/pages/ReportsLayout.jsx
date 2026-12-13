@@ -21,7 +21,7 @@ export default function ReportsLayout() {
   const visibleLinks = links.filter((item) => can(item.perm));
 
   useEffect(() => {
-    api.get("/club").then((r) => setClub(r.data.name)).catch(() => {});
+    api.get("/club/me").then((r) => setClub(r.data.name)).catch(() => {});
   }, []);
   const closeMenu = () => setMenuOpen(false);
   const handleLogout = () => { logout(); navigate("/login"); };

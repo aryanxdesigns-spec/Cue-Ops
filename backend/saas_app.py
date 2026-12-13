@@ -1,14 +1,17 @@
 from __future__ import annotations
 from pathlib import Path
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, HTTPException, status
+from fastapi import Body, Depends, FastAPI, HTTPException, status, Request
 
 load_dotenv(Path(__file__).resolve().parent / ".env.saas")
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import os
+import re
+import json
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from saas_core.auth_service import authenticate_club_user, authenticate_super_admin
@@ -27,6 +30,7 @@ from saas_core.schemas import (
     SuperAdminLoginRequest,
     ClubStatusUpdate,
     UpdateClubRequest,
+    ClubModuleAccessUpdate,
 )
 from saas_core.security import bind_tenant_database, require_platform_admin, hash_password
 
@@ -70,6 +74,111 @@ app.add_middleware(
 )
 
 
+def _maintenance_is_active(record: dict | None, now: datetime) -> bool:
+    if not record or record.get("enabled") is not True:
+        return False
+    ends_at = record.get("ends_at")
+    if ends_at:
+        try:
+            end = ends_at if isinstance(ends_at, datetime) else datetime.fromisoformat(str(ends_at).replace("Z", "+00:00"))
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            if end <= now:
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
+
+
+async def _maintenance_audit(platform, scope: str, scope_id: str, enabled: bool, message: str, ends_at, admin):
+    await platform.maintenance_audit_logs.insert_one({
+        "scope": scope,
+        "scope_id": scope_id,
+        "enabled": enabled,
+        "message": message,
+        "ends_at": ends_at,
+        "admin_id": str((admin or {}).get("id") or (admin or {}).get("sub") or "platform-admin"),
+        "created_at": datetime.now(timezone.utc),
+    })
+
+
+@app.middleware("http")
+async def enforce_maintenance_mode(request: Request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS" or path in {"/health", "/api/maintenance/status", "/api/auth/super-admin/login", "/api/auth/club-login"} or path.startswith("/api/super-admin/"):
+        return await call_next(request)
+
+    try:
+        platform = get_platform_db()
+        now = datetime.now(timezone.utc)
+        global_state = await platform.platform_settings.find_one({"_id": "global_maintenance"}, {"_id": 0})
+        active_state = global_state if _maintenance_is_active(global_state, now) else None
+        if active_state:
+            return JSONResponse(status_code=503, content={
+                "detail": active_state.get("message") or "CueOps is temporarily under maintenance.",
+                "maintenance": True,
+                "scope": "global",
+                "ends_at": active_state.get("ends_at").isoformat() if isinstance(active_state.get("ends_at"), datetime) else active_state.get("ends_at"),
+            })
+
+        club_id = None
+        authorization = request.headers.get("authorization", "")
+        if authorization.lower().startswith("bearer "):
+            try:
+                payload = legacy_club_api.jwt.decode(
+                    authorization.split(" ", 1)[1],
+                    legacy_club_api.JWT_SECRET,
+                    algorithms=[legacy_club_api.JWT_ALG],
+                )
+                if payload.get("scope") == "club" and isinstance(payload.get("club_id"), str):
+                    club_id = payload["club_id"]
+            except Exception:
+                pass
+
+        if path == "/api/auth/club-login" and request.method == "POST":
+            try:
+                raw_body = await request.body()
+                login_body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+                async def replay_body():
+                    return {"type": "http.request", "body": raw_body, "more_body": False}
+                request._receive = replay_body
+                club_code = str((login_body or {}).get("club_code") or "").strip()
+                if club_code:
+                    club_match = await platform.clubs.find_one({"slug": club_code}, {"_id": 1})
+                    club_id = (club_match or {}).get("_id")
+            except Exception:
+                pass
+
+        if club_id:
+            club = await platform.clubs.find_one(
+                {"_id": club_id},
+                {"_id": 0, "maintenance_enabled": 1, "maintenance_message": 1, "maintenance_ends_at": 1},
+            )
+            club_state = {
+                "enabled": (club or {}).get("maintenance_enabled") is True,
+                "message": (club or {}).get("maintenance_message"),
+                "ends_at": (club or {}).get("maintenance_ends_at"),
+            }
+            if _maintenance_is_active(club_state, now):
+                end_value = club_state.get("ends_at")
+                return JSONResponse(status_code=503, content={
+                    "detail": club_state.get("message") or "This club is temporarily under maintenance.",
+                    "maintenance": True,
+                    "scope": "club",
+                    "ends_at": end_value.isoformat() if isinstance(end_value, datetime) else end_value,
+                })
+    except Exception:
+        # Maintenance lookup failures must not take the entire platform offline.
+        # The normal endpoint still performs its own database/auth checks.
+        pass
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
+
+
 @app.middleware("http")
 async def add_security_headers(request, call_next):
     response = await call_next(request)
@@ -89,13 +198,16 @@ async def health():
 
 
 @app.post("/api/auth/club-login")
-async def club_login(body: ClubLoginRequest):
+async def club_login(body: ClubLoginRequest, request: Request):
     settings = app.state.saas_settings
     return await authenticate_club_user(
         email=str(body.email),
         password=body.password,
         club_code=body.club_code,
         settings=settings,
+        device_id=body.device_id,
+        device_name=body.device_name,
+        user_agent=request.headers.get("user-agent"),
     )
 
 
@@ -135,6 +247,13 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
             "owner_email": 1,
             "created_at": 1,
             "database_name": 1,
+            "developer_mode_enabled": 1,
+            "bookings_enabled": 1,
+            "memberships_enabled": 1,
+            "credit_management_enabled": 1,
+            "maintenance_enabled": 1,
+            "maintenance_message": 1,
+            "maintenance_ends_at": 1,
         },
     ).sort("created_at", -1).to_list(1000)
 
@@ -142,13 +261,40 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
         {}, {"_id": 0, "club_id": 1, "plan": 1, "status": 1, "starts_at": 1, "ends_at": 1}
     ).to_list(2000)
     subscription_by_club = {item["club_id"]: item for item in subscriptions}
+    now = datetime.now(timezone.utc)
+    active_sessions = await platform.device_sessions.find(
+        {"status": "active", "expires_at": {"$gt": now}},
+        {"_id": 0, "club_id": 1, "last_activity_at": 1},
+    ).to_list(20000)
+    session_counts = {}
+    active_cutoff = now - timedelta(minutes=2)
+    for session in active_sessions:
+        counts = session_counts.setdefault(session.get("club_id"), {"logged_in_devices": 0, "currently_using_devices": 0})
+        counts["logged_in_devices"] += 1
+        last_activity = session.get("last_activity_at")
+        if last_activity and last_activity.tzinfo is None:
+            last_activity = last_activity.replace(tzinfo=timezone.utc)
+        if last_activity and last_activity >= active_cutoff:
+            counts["currently_using_devices"] += 1
 
     result = []
     for club in clubs:
         club_id = club.pop("_id")
         subscription = subscription_by_club.get(club_id, {})
+        device_counts = session_counts.get(club_id, {"logged_in_devices": 0, "currently_using_devices": 0})
         result.append({
             "club_id": club_id,
+            **device_counts,
+            "developer_mode_enabled": bool(club.get("developer_mode_enabled", False)),
+            "bookings_enabled": club.get("bookings_enabled", True) is not False,
+            "memberships_enabled": club.get("memberships_enabled", True) is not False,
+            "credit_management_enabled": club.get("credit_management_enabled", True) is not False,
+            "maintenance_enabled": _maintenance_is_active({
+                "enabled": club.get("maintenance_enabled") is True,
+                "ends_at": club.get("maintenance_ends_at"),
+            }, datetime.now(timezone.utc)),
+            "maintenance_message": club.get("maintenance_message", ""),
+            "maintenance_ends_at": club.get("maintenance_ends_at"),
             "club_name": club.get("name"),
             "club_code": club.get("slug"),
             "status": club.get("status"),
@@ -159,6 +305,7 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
             "plan": subscription.get("plan"),
             "trial_starts_at": subscription.get("starts_at"),
             "trial_ends_at": subscription.get("ends_at"),
+            "access_type": subscription.get("plan") or subscription.get("status"),
         })
     return result
 
@@ -236,6 +383,84 @@ async def super_admin_update_club(
         "password_updated": bool(body.owner_password),
     }
 
+
+
+
+@app.patch("/api/super-admin/clubs/{club_id}/modules")
+async def super_admin_update_club_modules(
+    club_id: str,
+    body: ClubModuleAccessUpdate,
+    admin=Depends(require_platform_admin),
+):
+    updates = body.provided_updates()
+    allowed = {
+        "bookings_enabled",
+        "memberships_enabled",
+        "credit_management_enabled",
+    }
+    if not updates or any(key not in allowed for key in updates):
+        raise HTTPException(status_code=400, detail="Provide at least one valid module access setting.")
+
+    platform = get_platform_db()
+    club = await platform.clubs.find_one({"_id": club_id}, {"_id": 1})
+    if not club:
+        raise HTTPException(status_code=404, detail="Club not found")
+
+    updates["updated_at"] = datetime.now(timezone.utc)
+    await platform.clubs.update_one({"_id": club_id}, {"$set": updates})
+
+    current = await platform.clubs.find_one(
+        {"_id": club_id},
+        {
+            "_id": 0,
+            "bookings_enabled": 1,
+            "memberships_enabled": 1,
+            "credit_management_enabled": 1,
+        },
+    ) or {}
+    return {
+        "ok": True,
+        "club_id": club_id,
+        "modules": {
+            "bookings": current.get("bookings_enabled", True) is not False,
+            "memberships": current.get("memberships_enabled", True) is not False,
+            "credit_management": current.get("credit_management_enabled", True) is not False,
+        },
+    }
+
+
+@app.patch("/api/super-admin/clubs/{club_id}/developer-mode")
+async def super_admin_update_developer_mode(
+    club_id: str,
+    body: dict = Body(...),
+    admin=Depends(require_platform_admin),
+):
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be true or false")
+
+    platform = get_platform_db()
+    club = await platform.clubs.find_one(
+        {"_id": club_id},
+        {"_id": 0, "database_name": 1},
+    )
+    if not club:
+        raise HTTPException(status_code=404, detail="Club not found")
+
+    now = datetime.now(timezone.utc)
+    await platform.clubs.update_one(
+        {"_id": club_id},
+        {"$set": {"developer_mode_enabled": enabled, "updated_at": now}},
+    )
+
+    # Existing sessions retain their snapshotted multiplier so disabling access
+    # cannot retroactively change elapsed billing. New sessions are forced to 1x.
+
+    return {
+        "ok": True,
+        "club_id": club_id,
+        "developer_mode_enabled": enabled,
+    }
 
 @app.patch("/api/super-admin/clubs/{club_id}/status")
 async def super_admin_update_club_status(
@@ -362,12 +587,244 @@ async def super_admin_reduce_trial(
     }
 
 
+@app.post("/api/super-admin/clubs/{club_id}/convert-to-lifetime")
+async def super_admin_convert_club_to_lifetime(
+    club_id: str,
+    admin=Depends(require_platform_admin),
+):
+    platform = get_platform_db()
+    club = await platform.clubs.find_one({"_id": club_id}, {"_id": 1, "status": 1})
+    if not club:
+        raise HTTPException(status_code=404, detail="Club not found")
+    subscription = await platform.subscriptions.find_one({"club_id": club_id})
+    if not subscription:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+
+    now = datetime.now(timezone.utc)
+    await platform.subscriptions.update_one(
+        {"club_id": club_id},
+        {"$set": {
+            "plan": "lifetime",
+            "status": "lifetime",
+            "ends_at": None,
+            "converted_to_lifetime_at": now,
+            "updated_at": now,
+        }},
+    )
+    await platform.clubs.update_one(
+        {"_id": club_id},
+        {"$set": {"status": "active", "subscription_status": "lifetime", "updated_at": now}},
+    )
+    return {"ok": True, "club_id": club_id, "subscription_status": "lifetime", "access_type": "lifetime"}
+
+
+@app.delete("/api/super-admin/clubs/{club_id}")
+async def super_admin_delete_club(
+    club_id: str,
+    admin=Depends(require_platform_admin),
+):
+    platform = get_platform_db()
+    club = await platform.clubs.find_one({"_id": club_id})
+    if not club:
+        raise HTTPException(status_code=404, detail="Club not found")
+
+    database_name = club.get("database_name")
+    # Only drop databases created under the platform's generated tenant naming rule.
+    if not isinstance(database_name, str) or not re.fullmatch(r"club_[a-f0-9]{32}", database_name):
+        raise HTTPException(status_code=500, detail="Club registry contains an invalid database name; database was not deleted")
+
+    now = datetime.now(timezone.utc)
+    # Disable tenant access first. If dropping the database fails, the registry
+    # remains in a non-active state and this endpoint can safely be retried.
+    await platform.clubs.update_one(
+        {"_id": club_id},
+        {"$set": {"status": "deleting", "updated_at": now}},
+    )
+    try:
+        await get_client().drop_database(database_name)
+    except Exception as exc:
+        import traceback
+
+        print("\n========== CLUB DATABASE DELETE ERROR ==========")
+        print(f"Club ID: {club_id}")
+        print(f"Database: {database_name}")
+        print(f"Error Type: {type(exc).__name__}")
+        print(f"Error: {str(exc)}")
+        traceback.print_exc()
+        print("=================================================\n")
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Database deletion failed: {type(exc).__name__}: {str(exc)}"
+        ) from exc
+
+    await platform.login_identities.delete_many({"club_id": club_id})
+    await platform.subscriptions.delete_many({"club_id": club_id})
+    await platform.clubs.delete_one({"_id": club_id})
+    return {"ok": True, "club_id": club_id, "deleted": True}
+
+
+@app.get("/api/maintenance/status")
+async def public_maintenance_status(request: Request):
+    platform = get_platform_db()
+    now = datetime.now(timezone.utc)
+    global_state = await platform.platform_settings.find_one({"_id": "global_maintenance"}, {"_id": 0})
+    if _maintenance_is_active(global_state, now):
+        return {
+            "maintenance": True,
+            "scope": "global",
+            "message": global_state.get("message") or "CueOps is temporarily under maintenance.",
+            "ends_at": global_state.get("ends_at"),
+        }
+
+    club_id = None
+    authorization = request.headers.get("authorization", "")
+    if authorization.lower().startswith("bearer "):
+        try:
+            payload = legacy_club_api.jwt.decode(authorization.split(" ", 1)[1], legacy_club_api.JWT_SECRET, algorithms=[legacy_club_api.JWT_ALG])
+            if payload.get("scope") == "club":
+                club_id = payload.get("club_id")
+        except Exception:
+            pass
+    if not club_id:
+        club_code = str(request.query_params.get("club_code") or "").strip()
+        if club_code:
+            club = await platform.clubs.find_one({"slug": club_code}, {"_id": 1})
+            club_id = (club or {}).get("_id")
+    if club_id:
+        club = await platform.clubs.find_one({"_id": club_id}, {"_id": 0, "maintenance_enabled": 1, "maintenance_message": 1, "maintenance_ends_at": 1})
+        state = {"enabled": (club or {}).get("maintenance_enabled") is True, "ends_at": (club or {}).get("maintenance_ends_at")}
+        if _maintenance_is_active(state, now):
+            return {"maintenance": True, "scope": "club", "message": (club or {}).get("maintenance_message") or "This club is temporarily under maintenance.", "ends_at": state.get("ends_at")}
+    return {"maintenance": False, "scope": None, "message": None, "ends_at": None}
+
+
+@app.get("/api/super-admin/maintenance")
+async def super_admin_get_maintenance(admin=Depends(require_platform_admin)):
+    platform = get_platform_db()
+    state = await platform.platform_settings.find_one({"_id": "global_maintenance"}, {"_id": 0})
+    now = datetime.now(timezone.utc)
+    if not state:
+        state = {"enabled": False, "message": "CueOps is temporarily under maintenance.", "ends_at": None}
+    state["enabled"] = _maintenance_is_active(state, now)
+    return state
+
+
+@app.get("/api/super-admin/maintenance/audit")
+async def super_admin_maintenance_audit(admin=Depends(require_platform_admin)):
+    platform = get_platform_db()
+    entries = await platform.maintenance_audit_logs.find({}, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return entries
+
+
+@app.patch("/api/super-admin/maintenance/global")
+async def super_admin_set_global_maintenance(body: dict = Body(...), admin=Depends(require_platform_admin)):
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be true or false")
+    message = str(body.get("message") or "CueOps is temporarily under maintenance.").strip()[:500]
+    ends_at = body.get("ends_at")
+    parsed_end = None
+    if enabled:
+        if ends_at:
+            try:
+                parsed_end = datetime.fromisoformat(str(ends_at).replace("Z", "+00:00"))
+                if parsed_end.tzinfo is None:
+                    parsed_end = parsed_end.replace(tzinfo=timezone.utc)
+                parsed_end = parsed_end.astimezone(timezone.utc)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="ends_at must be a valid ISO-8601 timestamp")
+            if parsed_end <= datetime.now(timezone.utc):
+                raise HTTPException(status_code=400, detail="ends_at must be in the future")
+    now = datetime.now(timezone.utc)
+    platform = get_platform_db()
+    await platform.platform_settings.update_one(
+        {"_id": "global_maintenance"},
+        {"$set": {"enabled": enabled, "message": message, "ends_at": parsed_end, "updated_at": now, "started_at": now if enabled else None}},
+        upsert=True,
+    )
+    await _maintenance_audit(platform, "global", "global", enabled, message, parsed_end, admin)
+    return {"ok": True, "enabled": enabled, "message": message, "ends_at": parsed_end}
+
+
+@app.patch("/api/super-admin/clubs/{club_id}/maintenance")
+async def super_admin_set_club_maintenance(club_id: str, body: dict = Body(...), admin=Depends(require_platform_admin)):
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="enabled must be true or false")
+    message = str(body.get("message") or "This club is temporarily under maintenance.").strip()[:500]
+    ends_at = body.get("ends_at")
+    parsed_end = None
+    if enabled and ends_at:
+        try:
+            parsed_end = datetime.fromisoformat(str(ends_at).replace("Z", "+00:00"))
+            if parsed_end.tzinfo is None:
+                parsed_end = parsed_end.replace(tzinfo=timezone.utc)
+            parsed_end = parsed_end.astimezone(timezone.utc)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="ends_at must be a valid ISO-8601 timestamp")
+        if parsed_end <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=400, detail="ends_at must be in the future")
+    now = datetime.now(timezone.utc)
+    platform = get_platform_db()
+    result = await platform.clubs.update_one({"_id": club_id}, {"$set": {
+        "maintenance_enabled": enabled,
+        "maintenance_message": message,
+        "maintenance_ends_at": parsed_end,
+        "maintenance_updated_at": now,
+    }})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Club not found")
+    await _maintenance_audit(platform, "club", club_id, enabled, message, parsed_end, admin)
+    return {"ok": True, "club_id": club_id, "enabled": enabled, "message": message, "ends_at": parsed_end}
+
+
+@app.post("/api/device-session/heartbeat")
+async def device_session_heartbeat(body: dict = Body(default={}), context=Depends(bind_tenant_database)):
+    if not context.session_id:
+        return {"ok": True, "tracked": False}
+    platform = get_platform_db()
+    now = datetime.now(timezone.utc)
+    is_active = body.get("active") is True
+    update = {"last_seen_at": now}
+    if is_active:
+        update["last_activity_at"] = now
+    result = await platform.device_sessions.update_one(
+        {"session_id": context.session_id, "club_id": context.club_id, "user_id": context.user_id, "status": "active"},
+        {"$set": update},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=401, detail="Device session is no longer active")
+    return {"ok": True, "tracked": True, "server_time": now}
+
+
+@app.post("/api/device-session/logout")
+async def device_session_logout(context=Depends(bind_tenant_database)):
+    if context.session_id:
+        now = datetime.now(timezone.utc)
+        await get_platform_db().device_sessions.update_one(
+            {"session_id": context.session_id, "club_id": context.club_id, "user_id": context.user_id, "status": "active"},
+            {"$set": {"status": "revoked", "logged_out_at": now, "last_seen_at": now}},
+        )
+    return {"ok": True}
+
+
 @app.get("/api/club/me")
 async def club_me(context=Depends(bind_tenant_database)):
     platform = get_platform_db()
     club = await platform.clubs.find_one(
         {"_id": context.club_id},
-        {"_id": 0, "name": 1, "slug": 1, "timezone": 1, "status": 1, "subscription_status": 1},
+        {
+            "_id": 0,
+            "name": 1,
+            "slug": 1,
+            "timezone": 1,
+            "status": 1,
+            "subscription_status": 1,
+            "bookings_enabled": 1,
+            "memberships_enabled": 1,
+            "credit_management_enabled": 1,
+        },
     )
     tenant_db = legacy_club_api.db
     user = await tenant_db.users.find_one(
@@ -385,6 +842,11 @@ async def club_me(context=Depends(bind_tenant_database)):
         "database_name": context.database_name,
         "club": club,
         "club_name": (club or {}).get("name"),
+        "module_access": {
+            "bookings": (club or {}).get("bookings_enabled", True) is not False,
+            "memberships": (club or {}).get("memberships_enabled", True) is not False,
+            "credit_management": (club or {}).get("credit_management_enabled", True) is not False,
+        },
     }
 
 # Reuse the existing club-management business routes while forcing every
