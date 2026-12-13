@@ -1,8 +1,14 @@
 
+const hostname = window.location.hostname.toLowerCase();
+
 const isLocal =
-  window.location.hostname === "localhost" ||
-  window.location.hostname === "127.0.0.1";
+  hostname === "localhost" ||
+  hostname === "127.0.0.1";
+
+const isQA = hostname.includes("qa");
 
 window.CUEOPS_API_BASE = isLocal
   ? "http://127.0.0.1:8010"
-  : "https://cueops.up.railway.app";
+  : isQA
+    ? "https://cueops-testing-production.up.railway.app"
+    : "https://cueops.up.railway.app";

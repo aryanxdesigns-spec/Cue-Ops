@@ -1,9 +1,29 @@
+
 import axios from "axios";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const hostname =
+  typeof window !== "undefined"
+    ? window.location.hostname.toLowerCase()
+    : "";
+
+const isLocal =
+  hostname === "localhost" ||
+  hostname === "127.0.0.1";
+
+const isQA =
+  hostname.includes("qa") ||
+  hostname.includes("testing");
+
+const BACKEND_URL = isLocal
+  ? "http://127.0.0.1:8010"
+  : isQA
+    ? "https://cueops-testing-production.up.railway.app"
+    : process.env.REACT_APP_BACKEND_URL || "https://cueops.up.railway.app";
+
 export const API = `${BACKEND_URL}/api`;
 
 const DEVICE_ID_KEY = "cueops_device_id";
+
 export const getDeviceId = () => {
   let id = localStorage.getItem(DEVICE_ID_KEY);
   if (!id) {
@@ -14,6 +34,7 @@ export const getDeviceId = () => {
   }
   return id;
 };
+
 export const getDeviceName = () => {
   const ua = navigator.userAgent || "";
   const browser = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
