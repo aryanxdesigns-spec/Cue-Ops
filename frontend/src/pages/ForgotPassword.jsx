@@ -7,6 +7,7 @@ import api, { formatApiErrorDetail } from "@/lib/api";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
+  const [clubCode, setClubCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -25,6 +26,7 @@ export default function ForgotPassword() {
     try {
       await api.post("/auth/forgot-password", {
         email: cleanEmail,
+        club_code: clubCode.trim().toLowerCase() || undefined,
       });
 
       // Always show the same confirmation to avoid revealing
@@ -47,12 +49,12 @@ export default function ForgotPassword() {
         {/* Brand */}
         <div className="flex items-center gap-3 mb-10">
           <div className="w-11 h-11 rounded-full bg-green-700 flex items-center justify-center">
-            <span className="text-lg font-bold">S</span>
+            <span className="text-lg font-bold">C</span>
           </div>
 
           <div>
             <div className="text-xs uppercase tracking-[0.25em] text-green-400 font-bold">
-              Sadda Adda Snooker
+              CueOps
             </div>
             <div className="text-sm text-gray-400">
               Account security
@@ -77,7 +79,8 @@ export default function ForgotPassword() {
             <p className="text-sm text-gray-400 leading-relaxed mb-8">
               Enter the email address associated with your account.
               If an account exists, we'll send you a link to reset
-              your password.
+              your password. If your email is registered with multiple clubs,
+              enter the club code below.
             </p>
 
             <form onSubmit={submit} className="space-y-5">
@@ -94,6 +97,21 @@ export default function ForgotPassword() {
                   required
                   maxLength={254}
                   placeholder="Enter your registered email"
+                  className="w-full h-12 mt-2 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs uppercase tracking-wider text-gray-400 font-semibold">
+                  Club code <span className="normal-case text-gray-500">(if needed)</span>
+                </label>
+                <input
+                  type="text"
+                  value={clubCode}
+                  onChange={(e) => setClubCode(e.target.value)}
+                  autoComplete="off"
+                  maxLength={80}
+                  placeholder="Enter your club code if your email is used at multiple clubs"
                   className="w-full h-12 mt-2 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
                 />
               </div>

@@ -17,7 +17,7 @@ export default function ReportsLayout() {
   const { user, logout, can } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [club, setClub] = useState("Sadda Adda Snooker");
+  const [club, setClub] = useState("CueOps");
   const visibleLinks = links.filter((item) => can(item.perm));
 
   useEffect(() => {

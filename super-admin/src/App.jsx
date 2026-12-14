@@ -8,6 +8,52 @@ import {
 
 const TOKEN_KEY = 'cueops_platform_token';
 const API_BASE = (window.CUEOPS_API_BASE || process.env.REACT_APP_BACKEND_URL || '').replace(/\/+$/, '');
+
+// Generate a 12-character temporary owner password that satisfies backend policy.
+function generateOwnerPassword() {
+  const groups = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%&*?_-',
+  ];
+  const all = groups.join('');
+  const randomIndex = (max) => {
+    const values = new Uint32Array(1);
+    window.crypto.getRandomValues(values);
+    return values[0] % max;
+  };
+  const chars = groups.map(group => group[randomIndex(group.length)]);
+  while (chars.length < 12) chars.push(all[randomIndex(all.length)]);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = randomIndex(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function getApiErrorMessage(detail, status) {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map(item => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item.msg === 'string') {
+          const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+          return field ? `${field}: ${item.msg}` : item.msg;
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (messages.length) return messages.join(' ');
+  }
+  if (detail && typeof detail === 'object') {
+    if (typeof detail.msg === 'string') return detail.msg;
+    if (typeof detail.message === 'string') return detail.message;
+  }
+  return `Request failed (${status}). Please try again.`;
+}
+
 const navItems = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'clubs', label: 'Clubs', icon: Building2 },
@@ -30,7 +76,7 @@ function App() {
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [createForm, setCreateForm] = useState({
-    club_name: '', owner_name: '', owner_email: '', owner_password: '',
+    club_name: '', owner_name: '', owner_email: '', owner_password: generateOwnerPassword(),
     access_type: 'trial', trial_days: 14, timezone: 'Asia/Kolkata',
     bookings_enabled: true, credit_management_enabled: true, memberships_enabled: true,
   });
@@ -50,7 +96,7 @@ function App() {
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(getApiErrorMessage(body.detail, response.status));
     return body;
   }, [token]);
 
@@ -135,7 +181,7 @@ function App() {
       const result = await request('/api/super-admin/clubs', { method: 'POST', body: JSON.stringify({ ...createForm, trial_days: Number(createForm.trial_days) }) });
       setNotice(`Created ${result.club_name || createForm.club_name} with ${result.access_type === 'lifetime' ? 'lifetime access' : `${createForm.trial_days}-day trial`}. Club code: ${result.club_code || 'available in club details'}.`);
       setCreateForm({
-        club_name: '', owner_name: '', owner_email: '', owner_password: '',
+        club_name: '', owner_name: '', owner_email: '', owner_password: generateOwnerPassword(),
         access_type: 'trial', trial_days: 14, timezone: 'Asia/Kolkata',
         bookings_enabled: true, credit_management_enabled: true, memberships_enabled: true,
       });
@@ -468,7 +514,7 @@ function CreateClubPage({ form, setForm, onSubmit, busy }) {
           <div className="field full"><label>Club name</label><input required minLength="2" value={form.club_name} onChange={e => setField('club_name', e.target.value)} placeholder="e.g. The Cue Lounge"/></div>
           <div className="field"><label>Owner name</label><input required minLength="2" value={form.owner_name} onChange={e => setField('owner_name', e.target.value)} placeholder="Full name"/></div>
           <div className="field"><label>Owner email</label><input type="email" required value={form.owner_email} onChange={e => setField('owner_email', e.target.value)} placeholder="owner@example.com"/></div>
-          <div className="field full"><label>Temporary password</label><div className="password-input-wrapper"><input type={showOwnerPassword ? 'text' : 'password'} name="new-password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required minLength="8" value={form.owner_password} onChange={e => setField('owner_password', e.target.value)} placeholder="Enter temporary password"/><button type="button" className="password-visibility-btn" onClick={() => setShowOwnerPassword(v => !v)} aria-label={showOwnerPassword ? 'Hide password' : 'Show password'}>{showOwnerPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>
+          <div className="field full"><label>Temporary password (auto-generated, 12 characters)</label><div className="password-input-wrapper"><input type={showOwnerPassword ? 'text' : 'password'} name="new-password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required minLength="8" value={form.owner_password} onChange={e => setField('owner_password', e.target.value)} placeholder="Generated temporary password"/><button type="button" className="password-visibility-btn" onClick={() => setShowOwnerPassword(v => !v)} aria-label={showOwnerPassword ? 'Hide password' : 'Show password'}>{showOwnerPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></div>
           <div className="field full"><label>Initial access type</label><div className="access-type-picker"><button type="button" className={form.access_type === 'trial' ? 'selected' : ''} onClick={() => setField('access_type','trial')}><Clock3 size={16}/><span><strong>Free trial</strong><small>Temporary access with an expiry date</small></span></button><button type="button" className={form.access_type === 'lifetime' ? 'selected' : ''} onClick={() => setField('access_type','lifetime')}><ShieldCheck size={16}/><span><strong>Lifetime access</strong><small>Permanent access with no renewal</small></span></button></div></div>
           {form.access_type === 'trial' && <div className="field"><label>Trial duration</label><div className="input-suffix"><input type="number" min="1" max="90" required value={form.trial_days} onChange={e => setField('trial_days',e.target.value)}/><span>days</span></div></div>}
           {form.access_type === 'lifetime' && <div className="lifetime-selection-note full"><ShieldCheck size={15}/> This club will have permanent access with no expiry date.</div>}

@@ -1,4 +1,3 @@
-"""Sadda Adda Snooker Backend Tests - covers auth, tables, snacks, sessions, dashboard, reports, users."""
 import os
 import re
 import time

@@ -17,7 +17,7 @@ export default function Bill() {
   const autoDownloadTriggered = useRef(false);
   const downloadInvoicePdfRef = useRef(null);
   const [s, setS] = useState(null);
-  const [club, setClub] = useState("Sadda Adda Snooker");
+  const [club, setClub] = useState("CueOps");
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const [customerPhone, setCustomerPhone] = useState("");
 

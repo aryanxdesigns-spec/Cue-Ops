@@ -43,7 +43,14 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [club, setClub] = useState("Sadda Adda Snooker");
+  const clubCacheKey = `cueops_club_name:${user?.club_id || user?.club?.id || user?.tenant_id || user?.id || user?.email || "current"}`;
+  const [club, setClub] = useState(() => {
+    try {
+      return localStorage.getItem(clubCacheKey) || "";
+    } catch {
+      return "";
+    }
+  });
 
   const audioContextRef = useRef(null);
 
@@ -214,10 +221,38 @@ export default function AppLayout() {
   }, [user?.id, can]);
 
   useEffect(() => {
+    // Restore this tenant's last confirmed name immediately, avoiding a
+    // temporary display of a hardcoded name while the API request is pending.
+    try {
+      setClub(localStorage.getItem(clubCacheKey) || "");
+    } catch {
+      setClub("");
+    }
+
+    let active = true;
+
     api.get("/club/me")
-      .then((r) => setClub(r.data.club?.name || r.data.club_name || "Sadda Adda Snooker"))
-      .catch(() => {});
-  }, []);
+      .then((r) => {
+        const name = r.data.club?.name || r.data.club_name;
+        if (!active || typeof name !== "string" || !name.trim()) return;
+
+        const confirmedName = name.trim();
+        setClub(confirmedName);
+
+        try {
+          localStorage.setItem(clubCacheKey, confirmedName);
+        } catch {
+          // The live API value still updates the header if storage is unavailable.
+        }
+      })
+      .catch(() => {
+        // Keep the last confirmed cached name if the request temporarily fails.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [clubCacheKey]);
 
   const items = navItems.filter((i) => {
     if (i.to === "/ps5" && !moduleEnabled("bookings")) return false;

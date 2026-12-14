@@ -8,6 +8,7 @@ export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const token = searchParams.get("token") || "";
+  const clubCode = searchParams.get("club_code") || "";
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -43,7 +44,7 @@ export default function ResetPassword() {
 
     setBusy(true);
     try {
-      await api.post("/auth/reset-password", { token, password });
+      await api.post("/auth/reset-password", { token, password, club_code: clubCode });
       setCompleted(true);
       toast.success("Password updated successfully.");
     } catch (e) {
@@ -68,7 +69,7 @@ export default function ResetPassword() {
             <Circle className="w-5 h-5 fill-white/20" />
           </div>
           <div>
-            <div className="text-xs uppercase tracking-[0.25em] text-green-400 font-bold">Sadda Adda Snooker</div>
+            <div className="text-xs uppercase tracking-[0.25em] text-green-400 font-bold">CueOps</div>
             <div className="text-sm text-gray-400">Account security</div>
           </div>
         </div>

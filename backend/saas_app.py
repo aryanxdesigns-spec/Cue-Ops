@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 import os
 import re
 import json
+import hashlib
+import secrets
 
 from fastapi import Depends, FastAPI, HTTPException, status, Request
 from fastapi.responses import JSONResponse
@@ -848,6 +850,130 @@ async def club_me(context=Depends(bind_tenant_database)):
             "credit_management": (club or {}).get("credit_management_enabled", True) is not False,
         },
     }
+
+
+# SaaS password recovery is tenant-scoped. A club code disambiguates users
+# when the same email address is registered with more than one club.
+@app.post("/api/auth/forgot-password")
+async def saas_forgot_password(body: legacy_club_api.ForgotPasswordReq, request: Request):
+    email = str(body.email).strip().lower()
+    club_code = str(body.club_code or "").strip().lower()
+    ip = request.client.host if request.client else "unknown"
+    legacy_club_api.check_password_reset_rate_limit(ip, email)
+
+    generic_response = {
+        "message": "If an account exists with this email, a password reset link will be sent."
+    }
+    platform = get_platform_db()
+
+    if club_code:
+        club = await platform.clubs.find_one(
+            {"slug": club_code},
+            {"_id": 1, "name": 1, "database_name": 1},
+        )
+        if not club:
+            return generic_response
+        identities = await platform.login_identities.find(
+            {"club_id": club["_id"], "email_normalized": email},
+            {"_id": 0, "user_id": 1},
+        ).limit(2).to_list(2)
+    else:
+        identities = await platform.login_identities.find(
+            {"email_normalized": email},
+            {"_id": 0, "club_id": 1, "user_id": 1},
+        ).limit(2).to_list(2)
+        if len(identities) != 1:
+            return generic_response
+        club = await platform.clubs.find_one(
+            {"_id": identities[0]["club_id"]},
+            {"_id": 1, "name": 1, "slug": 1, "database_name": 1},
+        )
+
+    if not club or len(identities) != 1 or not club.get("database_name"):
+        return generic_response
+
+    user_id = identities[0]["user_id"]
+    tenant_db = get_client()[club["database_name"]]
+    user = await tenant_db.users.find_one(
+        {"id": user_id},
+        {"_id": 0, "id": 1, "email": 1},
+    )
+    if not user:
+        return generic_response
+
+    frontend_url = (os.getenv("FRONTEND_URL") or "").strip().rstrip("/")
+    if not frontend_url or not frontend_url.startswith("https://"):
+        legacy_club_api.logger.error("SaaS password reset unavailable: FRONTEND_URL must be a valid HTTPS URL")
+        return generic_response
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    created_at = legacy_club_api.now_utc()
+    expires_at = created_at + timedelta(minutes=30)
+    await tenant_db.password_reset_tokens.replace_one(
+        {"_id": user_id},
+        {
+            "_id": user_id,
+            "user_id": user_id,
+            "token_hash": token_hash,
+            "created_at": created_at,
+            "expires_at": expires_at,
+            "used": False,
+        },
+        upsert=True,
+    )
+
+    reset_link = f"{frontend_url}/reset-password?token={raw_token}&club_code={club.get('slug', club_code)}"
+    try:
+        await legacy_club_api.send_password_reset_email(
+            email, reset_link, brand_name=club.get("name") or "CueOps"
+        )
+    except Exception:
+        legacy_club_api.logger.exception("SaaS Mailjet password reset email failed")
+    return generic_response
+
+
+@app.post("/api/auth/reset-password")
+async def saas_reset_password(body: legacy_club_api.ResetPasswordReq):
+    legacy_club_api.validate_password_strength(body.password)
+    club_code = str(body.club_code or "").strip().lower()
+    if not body.token or len(body.token) > 500 or not club_code:
+        raise HTTPException(status_code=400, detail="Reset link is invalid or expired.")
+
+    platform = get_platform_db()
+    club = await platform.clubs.find_one(
+        {"slug": club_code},
+        {"_id": 0, "database_name": 1},
+    )
+    if not club or not club.get("database_name"):
+        raise HTTPException(status_code=400, detail="Reset link is invalid, expired, or already used.")
+
+    tenant_db = get_client()[club["database_name"]]
+    token_hash = hashlib.sha256(body.token.encode("utf-8")).hexdigest()
+    current_time = legacy_club_api.now_utc()
+    reset_record = await tenant_db.password_reset_tokens.find_one_and_update(
+        {
+            "token_hash": token_hash,
+            "used": False,
+            "expires_at": {"$gt": current_time},
+        },
+        {"$set": {"used": True, "used_at": current_time}},
+        return_document=legacy_club_api.ReturnDocument.BEFORE,
+    )
+    if not reset_record:
+        raise HTTPException(status_code=400, detail="Reset link is invalid, expired, or already used.")
+
+    result = await tenant_db.users.update_one(
+        {"id": reset_record["user_id"]},
+        {"$set": {"password_hash": legacy_club_api.hash_password(body.password)}},
+    )
+    if result.matched_count == 0:
+        await tenant_db.password_reset_tokens.delete_one({"_id": reset_record["_id"]})
+        raise HTTPException(status_code=400, detail="Unable to reset password.")
+
+    await tenant_db.password_reset_tokens.delete_one({"_id": reset_record["_id"]})
+    legacy_club_api.USER_CACHE.pop(reset_record["user_id"], None)
+    return {"message": "Password updated successfully."}
 
 # Reuse the existing club-management business routes while forcing every
 # mounted route through verified tenant authentication. Public legacy login,

@@ -14,6 +14,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 import os
+import html
 import uuid
 import logging
 import math
@@ -55,7 +56,7 @@ else:
     db = client[os.environ["DB_NAME"]]
     JWT_SECRET = os.environ["JWT_SECRET"]
     JWT_ALG = "HS256"
-CLUB_NAME = os.environ.get('CLUB_NAME', 'Sadda Adda Snooker')
+CLUB_NAME = os.environ.get('CLUB_NAME', 'CueOps')
 try:
     CLUB_TIMEZONE = ZoneInfo(os.environ.get('CLUB_TIMEZONE', 'Asia/Kolkata'))
 except Exception:
@@ -68,7 +69,7 @@ def get_club_timezone():
     return CLUB_TIMEZONE
 
 
-app = FastAPI(title="Sadda Adda Snooker API")
+app = FastAPI(title="CueOps API")
 api = APIRouter(prefix="/api")
 security = HTTPBearer(auto_error=False)
 
@@ -421,11 +422,13 @@ class LoginReq(BaseModel):
 
 class ForgotPasswordReq(BaseModel):
     email: EmailStr
+    club_code: Optional[str] = None
 
 
 class ResetPasswordReq(BaseModel):
     token: str
     password: str
+    club_code: Optional[str] = None
 
 class TableTypeIn(BaseModel):
     name: str
@@ -1619,18 +1622,20 @@ def check_password_reset_rate_limit(ip: str, email: str):
         PASSWORD_RESET_ATTEMPTS[key].append(now)
 
 
-async def send_password_reset_email(to_email: str, reset_link: str):
+async def send_password_reset_email(to_email: str, reset_link: str, brand_name: Optional[str] = None):
     api_key = os.getenv("MAILJET_API_KEY")
     secret_key = os.getenv("MAILJET_SECRET_KEY")
     sender_email = os.getenv("MAILJET_SENDER_EMAIL")
     if not api_key or not secret_key or not sender_email:
         raise RuntimeError("Mailjet configuration is incomplete")
 
+    email_brand = (brand_name or CLUB_NAME or "CueOps").strip() or "CueOps"
+    safe_email_brand = html.escape(email_brand)
     payload = {
         "Messages": [{
-            "From": {"Email": sender_email, "Name": CLUB_NAME},
+            "From": {"Email": sender_email, "Name": email_brand},
             "To": [{"Email": to_email}],
-            "Subject": "Reset your Sadda Adda Snooker password",
+            "Subject": f"Reset your {email_brand} password",
             "TextPart": (
                 "We received a request to reset your password. "
                 f"Use this link within 30 minutes: {reset_link} "
@@ -1639,7 +1644,7 @@ async def send_password_reset_email(to_email: str, reset_link: str):
             "HTMLPart": (
                 '<div style="font-family:Arial,sans-serif;max-width:560px;'
                 'margin:0 auto;color:#222;line-height:1.6">'
-                f'<h2 style="color:#15803d">{CLUB_NAME}</h2>'
+                f'<h2 style="color:#15803d">{safe_email_brand}</h2>'
                 '<h3>Password reset request</h3>'
                 '<p>We received a request to reset your account password.</p>'
                 f'<p><a href="{reset_link}" style="display:inline-block;'
@@ -8553,17 +8558,18 @@ async def club_info():
         if club_id:
             club_record = await get_platform_db().clubs.find_one(
                 {"_id": club_id},
-                {"_id": 0, "club_name": 1},
+                {"_id": 0, "name": 1},
             )
-            club_name = (club_record or {}).get("club_name")
+            club_name = (club_record or {}).get("name")
             if club_name:
                 return {"name": club_name}
+        return {"name": "CueOps"}
 
     return {"name": CLUB_NAME}
 
 @api.get("/")
 async def root():
-    return {"message": "Sadda Adda Snooker API", "club": CLUB_NAME}
+    return {"message": "CueOps API", "club": CLUB_NAME}
 
 app.include_router(api)
 

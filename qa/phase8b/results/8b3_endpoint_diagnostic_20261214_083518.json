@@ -1,0 +1,485 @@
+{
+  "test": "CueOps Phase 8B-3 Endpoint Diagnostic",
+  "target": "https://cueops-testing-production.up.railway.app",
+  "generated_at_utc": "2026-12-14T03:06:50.970Z",
+  "configured_vus": 20,
+  "configured_duration": "90s",
+  "overall": {
+    "http_requests": 1128,
+    "request_rate": 12.198581130470998,
+    "http_failure_rate": 0,
+    "checks_pass_rate": 1,
+    "latency_ms": {
+      "med": 528.4127,
+      "p(90)": 943.4173000000001,
+      "p(95)": 1036.3136149999998,
+      "p(99)": 1278.0461350000003,
+      "max": 2099.8682,
+      "avg": 606.1415686170212
+    }
+  },
+  "endpoints": [
+    {
+      "endpoint": "/api/auth/me",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/club/me",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/dashboard/stats",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/dashboard/charts",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/dashboard/recent",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/tables",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/sessions/active",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/memberships",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/ps5-bookings",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/credit/overview",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    },
+    {
+      "endpoint": "/api/reports",
+      "requests": 0,
+      "failure_rate": null,
+      "avg_ms": null,
+      "p90_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "max_ms": null
+    }
+  ],
+  "full_metrics": {
+    "setup_data": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI1Mjc0YTkyMC0wMWJlLTRjY2YtYjQwMS1mMGNkZjUwMzQ0YTUiLCJjbHViX2lkIjoiY2x1Yl9mNWQwOGI2OTA1M2M0NGFmOTIwYjg2NzEyM2YzNmQ0MyIsInJvbGUiOiJjbHViX2FkbWluIiwic2NvcGUiOiJjbHViIiwidHlwZSI6ImFjY2VzcyIsImlhdCI6MTc5NzIxNzUxOCwiZXhwIjoxNzk3MjE5MzE4fQ.VKcX5UGfwcudOz2zmPKLac0G2S9Q0fyuJMbcO81wA8k"
+    },
+    "root_group": {
+      "checks": [
+        {
+          "name": "/api/auth/me returns HTTP 200",
+          "path": "::/api/auth/me returns HTTP 200",
+          "id": "e45e30108ec616aca0b075467c57e3db",
+          "passes": 102,
+          "fails": 0
+        },
+        {
+          "name": "/api/sessions/active returns HTTP 200",
+          "path": "::/api/sessions/active returns HTTP 200",
+          "id": "29e58d907f2852fb14dad8e5cfce01cc",
+          "passes": 104,
+          "fails": 0
+        },
+        {
+          "name": "/api/tables returns HTTP 200",
+          "path": "::/api/tables returns HTTP 200",
+          "id": "17846c4a1c06e5ba98164de7ddf3c5eb",
+          "passes": 104,
+          "fails": 0
+        },
+        {
+          "name": "/api/memberships returns HTTP 200",
+          "path": "::/api/memberships returns HTTP 200",
+          "id": "0d1f867926b063dc0cebac7b40a5d2cb",
+          "passes": 103,
+          "fails": 0
+        },
+        {
+          "name": "/api/dashboard/recent returns HTTP 200",
+          "path": "::/api/dashboard/recent returns HTTP 200",
+          "id": "fccc3db1c7ce4332da9132ce567db4bc",
+          "passes": 103,
+          "fails": 0
+        },
+        {
+          "name": "/api/ps5-bookings returns HTTP 200",
+          "path": "::/api/ps5-bookings returns HTTP 200",
+          "id": "5051569f3c7b6e81395fd4f7a988f6f7",
+          "passes": 101,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "/api/club/me returns HTTP 200",
+          "path": "::/api/club/me returns HTTP 200",
+          "id": "b32bed9352f0fd73e2d2614dda2842d1",
+          "passes": 103
+        },
+        {
+          "id": "d7269ee3d2d12b69857f9029796d1505",
+          "passes": 102,
+          "fails": 0,
+          "name": "/api/dashboard/stats returns HTTP 200",
+          "path": "::/api/dashboard/stats returns HTTP 200"
+        },
+        {
+          "path": "::/api/dashboard/charts returns HTTP 200",
+          "id": "b5445d710f4399e114cd6334579dfa06",
+          "passes": 103,
+          "fails": 0,
+          "name": "/api/dashboard/charts returns HTTP 200"
+        },
+        {
+          "fails": 0,
+          "name": "/api/reports returns HTTP 200",
+          "path": "::/api/reports returns HTTP 200",
+          "id": "f3045c252a6671b7d36825603cf163aa",
+          "passes": 101
+        },
+        {
+          "name": "/api/credit/overview returns HTTP 200",
+          "path": "::/api/credit/overview returns HTTP 200",
+          "id": "88a62e51290d52c128e58623d77e6a93",
+          "passes": 101,
+          "fails": 0
+        }
+      ],
+      "name": "",
+      "path": "",
+      "id": "d41d8cd98f00b204e9800998ecf8427e",
+      "groups": [
+        {
+          "path": "::setup",
+          "id": "5c0f8025f7e0b6654089e5b00e950f1a",
+          "groups": [],
+          "checks": [
+            {
+              "passes": 1,
+              "fails": 0,
+              "name": "club login returns HTTP 200",
+              "path": "::setup::club login returns HTTP 200",
+              "id": "f5563ad1c1b45c74a8744ffc72b52367"
+            },
+            {
+              "path": "::setup::club login returns access token",
+              "id": "392b4410c34c63e30d750edadbb27984",
+              "passes": 1,
+              "fails": 0,
+              "name": "club login returns access token"
+            }
+          ],
+          "name": "setup"
+        }
+      ]
+    },
+    "options": {
+      "summaryTrendStats": [
+        "avg",
+        "med",
+        "p(90)",
+        "p(95)",
+        "p(99)",
+        "max"
+      ],
+      "summaryTimeUnit": "",
+      "noColor": false
+    },
+    "state": {
+      "isStdErrTTY": true,
+      "testRunDurationMs": 92469.7707,
+      "isStdOutTTY": true
+    },
+    "metrics": {
+      "iterations": {
+        "type": "counter",
+        "contains": "default",
+        "values": {
+          "count": 1127,
+          "rate": 12.187766785497177
+        }
+      },
+      "http_req_connecting": {
+        "values": {
+          "avg": 1.7384634751773054,
+          "med": 0,
+          "p(90)": 0,
+          "p(95)": 0,
+          "p(99)": 89.35949100000005,
+          "max": 123.2616
+        },
+        "type": "trend",
+        "contains": "time"
+      },
+      "cueops_endpoint_failure_rate": {
+        "type": "rate",
+        "contains": "default",
+        "values": {
+          "rate": 0,
+          "passes": 0,
+          "fails": 1127
+        }
+      },
+      "http_reqs": {
+        "type": "counter",
+        "contains": "default",
+        "values": {
+          "count": 1128,
+          "rate": 12.198581130470998
+        }
+      },
+      "http_req_tls_handshaking": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "p(95)": 0,
+          "p(99)": 134.8928580000001,
+          "max": 175.2564,
+          "avg": 2.567420035460992,
+          "med": 0,
+          "p(90)": 0
+        }
+      },
+      "cueops_endpoint_requests": {
+        "type": "counter",
+        "contains": "default",
+        "values": {
+          "count": 1127,
+          "rate": 12.187766785497177
+        }
+      },
+      "http_req_waiting": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "p(90)": 943.4173000000001,
+          "p(95)": 1036.313475,
+          "p(99)": 1277.3567710000002,
+          "max": 2099.8682,
+          "avg": 605.9256191489359,
+          "med": 528.04865
+        }
+      },
+      "data_received": {
+        "contains": "data",
+        "values": {
+          "count": 586113,
+          "rate": 6338.428175641621
+        },
+        "type": "counter"
+      },
+      "checks": {
+        "contains": "default",
+        "values": {
+          "fails": 0,
+          "rate": 1,
+          "passes": 1129
+        },
+        "thresholds": {
+          "rate>0.99": {
+            "ok": true
+          }
+        },
+        "type": "rate"
+      },
+      "http_req_blocked": {
+        "contains": "time",
+        "values": {
+          "p(95)": 0,
+          "p(99)": 224.25234900000018,
+          "max": 298.9978,
+          "avg": 4.336303014184397,
+          "med": 0,
+          "p(90)": 0
+        },
+        "type": "trend"
+      },
+      "http_req_receiving": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "max": 8.1911,
+          "avg": 0.19689015957446804,
+          "med": 0,
+          "p(90)": 0.6504800000000001,
+          "p(95)": 0.7499149999999998,
+          "p(99)": 1.5234140000000005
+        }
+      },
+      "data_sent": {
+        "type": "counter",
+        "contains": "data",
+        "values": {
+          "count": 90960,
+          "rate": 983.6728188188316
+        }
+      },
+      "cueops_endpoint_latency": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "p(99)": 1278.11913,
+          "max": 2099.8682,
+          "avg": 605.9441963620229,
+          "med": 528.3661,
+          "p(90)": 943.6059999999999,
+          "p(95)": 1036.35267
+        }
+      },
+      "http_req_failed": {
+        "type": "rate",
+        "contains": "default",
+        "values": {
+          "rate": 0,
+          "passes": 0,
+          "fails": 1128
+        },
+        "thresholds": {
+          "rate<0.01": {
+            "ok": true
+          }
+        }
+      },
+      "vus_max": {
+        "type": "gauge",
+        "contains": "default",
+        "values": {
+          "value": 20,
+          "min": 20,
+          "max": 20
+        }
+      },
+      "http_req_duration": {
+        "contains": "time",
+        "values": {
+          "p(99)": 1278.0461350000003,
+          "max": 2099.8682,
+          "avg": 606.1415686170212,
+          "med": 528.4127,
+          "p(90)": 943.4173000000001,
+          "p(95)": 1036.3136149999998
+        },
+        "thresholds": {
+          "p(95)<3000": {
+            "ok": true
+          }
+        },
+        "type": "trend"
+      },
+      "http_req_sending": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "med": 0,
+          "p(90)": 0,
+          "p(95)": 0,
+          "p(99)": 0.5819500000000002,
+          "max": 0.7413,
+          "avg": 0.019059308510638303
+        }
+      },
+      "http_req_duration{expected_response:true}": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "avg": 606.1415686170212,
+          "med": 528.4127,
+          "p(90)": 943.4173000000001,
+          "p(95)": 1036.3136149999998,
+          "p(99)": 1278.0461350000003,
+          "max": 2099.8682
+        }
+      },
+      "vus": {
+        "type": "gauge",
+        "contains": "default",
+        "values": {
+          "value": 9,
+          "min": 0,
+          "max": 20
+        }
+      },
+      "iteration_duration": {
+        "type": "trend",
+        "contains": "time",
+        "values": {
+          "p(99)": 2300.973812,
+          "max": 3100.8545,
+          "avg": 1610.6567545696544,
+          "med": 1529.9967,
+          "p(90)": 1967.56332,
+          "p(95)": 2055.3415900000005
+        }
+      }
+    }
+  }
+}

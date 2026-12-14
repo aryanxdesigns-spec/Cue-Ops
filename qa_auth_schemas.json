@@ -1,0 +1,1920 @@
+﻿{
+    "CategoryIn":  {
+                       "properties":  {
+                                          "name":  {
+                                                       "type":  "string",
+                                                       "title":  "Name"
+                                                   }
+                                      },
+                       "type":  "object",
+                       "required":  [
+                                        "name"
+                                    ],
+                       "title":  "CategoryIn"
+                   },
+    "ClubLoginRequest":  {
+                             "properties":  {
+                                                "email":  {
+                                                              "type":  "string",
+                                                              "format":  "email",
+                                                              "title":  "Email"
+                                                          },
+                                                "password":  {
+                                                                 "type":  "string",
+                                                                 "maxLength":  128,
+                                                                 "minLength":  1,
+                                                                 "title":  "Password"
+                                                             },
+                                                "club_code":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "string",
+                                                                                    "maxLength":  64,
+                                                                                    "minLength":  2
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Club Code"
+                                                              }
+                                            },
+                             "type":  "object",
+                             "required":  [
+                                              "email",
+                                              "password"
+                                          ],
+                             "title":  "ClubLoginRequest"
+                         },
+    "ClubStatusUpdate":  {
+                             "properties":  {
+                                                "status":  {
+                                                               "type":  "string",
+                                                               "pattern":  "^(active|suspended)$",
+                                                               "title":  "Status"
+                                                           }
+                                            },
+                             "type":  "object",
+                             "required":  [
+                                              "status"
+                                          ],
+                             "title":  "ClubStatusUpdate"
+                         },
+    "CreateClubRequest":  {
+                              "properties":  {
+                                                 "club_name":  {
+                                                                   "type":  "string",
+                                                                   "maxLength":  120,
+                                                                   "minLength":  2,
+                                                                   "title":  "Club Name"
+                                                               },
+                                                 "owner_name":  {
+                                                                    "type":  "string",
+                                                                    "maxLength":  80,
+                                                                    "minLength":  2,
+                                                                    "title":  "Owner Name"
+                                                                },
+                                                 "owner_email":  {
+                                                                     "type":  "string",
+                                                                     "format":  "email",
+                                                                     "title":  "Owner Email"
+                                                                 },
+                                                 "owner_password":  {
+                                                                        "type":  "string",
+                                                                        "maxLength":  128,
+                                                                        "minLength":  8,
+                                                                        "title":  "Owner Password"
+                                                                    },
+                                                 "trial_days":  {
+                                                                    "type":  "integer",
+                                                                    "maximum":  90.0,
+                                                                    "minimum":  1.0,
+                                                                    "title":  "Trial Days",
+                                                                    "default":  14
+                                                                },
+                                                 "timezone":  {
+                                                                  "type":  "string",
+                                                                  "maxLength":  64,
+                                                                  "minLength":  3,
+                                                                  "title":  "Timezone",
+                                                                  "default":  "Asia/Kolkata"
+                                                              }
+                                             },
+                              "type":  "object",
+                              "required":  [
+                                               "club_name",
+                                               "owner_name",
+                                               "owner_email",
+                                               "owner_password"
+                                           ],
+                              "title":  "CreateClubRequest"
+                          },
+    "CustomerCreate":  {
+                           "properties":  {
+                                              "name":  {
+                                                           "type":  "string",
+                                                           "maxLength":  120,
+                                                           "minLength":  1,
+                                                           "title":  "Name"
+                                                       },
+                                              "mobile":  {
+                                                             "type":  "string",
+                                                             "maxLength":  10,
+                                                             "minLength":  10,
+                                                             "pattern":  "^[6-9][0-9]{9}$",
+                                                             "title":  "Mobile"
+                                                         },
+                                              "initial_amount":  {
+                                                                     "type":  "number",
+                                                                     "maximum":  100000000.0,
+                                                                     "minimum":  0.0,
+                                                                     "title":  "Initial Amount",
+                                                                     "default":  0
+                                                                 },
+                                              "initial_balance_type":  {
+                                                                           "type":  "string",
+                                                                           "enum":  [
+                                                                                        "advance",
+                                                                                        "outstanding"
+                                                                                    ],
+                                                                           "title":  "Initial Balance Type",
+                                                                           "default":  "advance"
+                                                                       },
+                                              "initial_method":  {
+                                                                     "type":  "string",
+                                                                     "enum":  [
+                                                                                  "cash",
+                                                                                  "upi",
+                                                                                  "card",
+                                                                                  "bank"
+                                                                              ],
+                                                                     "title":  "Initial Method",
+                                                                     "default":  "cash"
+                                                                 }
+                                          },
+                           "type":  "object",
+                           "required":  [
+                                            "name",
+                                            "mobile"
+                                        ],
+                           "title":  "CustomerCreate"
+                       },
+    "CustomerPaymentCreate":  {
+                                  "properties":  {
+                                                     "amount":  {
+                                                                    "type":  "number",
+                                                                    "exclusiveMinimum":  0.0,
+                                                                    "title":  "Amount"
+                                                                },
+                                                     "method":  {
+                                                                    "type":  "string",
+                                                                    "enum":  [
+                                                                                 "cash",
+                                                                                 "upi",
+                                                                                 "card",
+                                                                                 "bank"
+                                                                             ],
+                                                                    "title":  "Method",
+                                                                    "default":  "cash"
+                                                                },
+                                                     "notes":  {
+                                                                   "anyOf":  [
+                                                                                 {
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "type":  "null"
+                                                                                 }
+                                                                             ],
+                                                                   "title":  "Notes",
+                                                                   "default":  ""
+                                                               },
+                                                     "idempotency_key":  {
+                                                                             "type":  "string",
+                                                                             "maxLength":  100,
+                                                                             "minLength":  8,
+                                                                             "title":  "Idempotency Key"
+                                                                         }
+                                                 },
+                                  "type":  "object",
+                                  "required":  [
+                                                   "amount",
+                                                   "idempotency_key"
+                                               ],
+                                  "title":  "CustomerPaymentCreate"
+                              },
+    "CustomerUpdate":  {
+                           "properties":  {
+                                              "name":  {
+                                                           "anyOf":  [
+                                                                         {
+                                                                             "type":  "string",
+                                                                             "maxLength":  120,
+                                                                             "minLength":  1
+                                                                         },
+                                                                         {
+                                                                             "type":  "null"
+                                                                         }
+                                                                     ],
+                                                           "title":  "Name"
+                                                       },
+                                              "mobile":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string",
+                                                                               "maxLength":  20
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Mobile"
+                                                         },
+                                              "status":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string",
+                                                                               "enum":  [
+                                                                                            "active",
+                                                                                            "inactive"
+                                                                                        ]
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Status"
+                                                         }
+                                          },
+                           "type":  "object",
+                           "title":  "CustomerUpdate"
+                       },
+    "EndSessionToCredit":  {
+                               "properties":  {
+                                                  "customer_id":  {
+                                                                      "type":  "string",
+                                                                      "title":  "Customer Id"
+                                                                  },
+                                                  "discount":  {
+                                                                   "type":  "number",
+                                                                   "minimum":  0.0,
+                                                                   "title":  "Discount",
+                                                                   "default":  0
+                                                               },
+                                                  "tax_percent":  {
+                                                                      "type":  "number",
+                                                                      "maximum":  100.0,
+                                                                      "minimum":  0.0,
+                                                                      "title":  "Tax Percent",
+                                                                      "default":  0
+                                                                  },
+                                                  "payment_received":  {
+                                                                           "type":  "number",
+                                                                           "minimum":  0.0,
+                                                                           "title":  "Payment Received",
+                                                                           "default":  0
+                                                                       },
+                                                  "payment_method":  {
+                                                                         "type":  "string",
+                                                                         "enum":  [
+                                                                                      "cash",
+                                                                                      "upi",
+                                                                                      "card",
+                                                                                      "bank"
+                                                                                  ],
+                                                                         "title":  "Payment Method",
+                                                                         "default":  "cash"
+                                                                     },
+                                                  "payment_notes":  {
+                                                                        "anyOf":  [
+                                                                                      {
+                                                                                          "type":  "string"
+                                                                                      },
+                                                                                      {
+                                                                                          "type":  "null"
+                                                                                      }
+                                                                                  ],
+                                                                        "title":  "Payment Notes",
+                                                                        "default":  ""
+                                                                    },
+                                                  "freeze_snapshot":  {
+                                                                          "anyOf":  [
+                                                                                        {
+                                                                                            "$ref":  "#/components/schemas/FreezeSnapshot"
+                                                                                        },
+                                                                                        {
+                                                                                            "type":  "null"
+                                                                                        }
+                                                                                    ]
+                                                                      },
+                                                  "idempotency_key":  {
+                                                                          "type":  "string",
+                                                                          "maxLength":  100,
+                                                                          "minLength":  8,
+                                                                          "title":  "Idempotency Key"
+                                                                      }
+                                              },
+                               "type":  "object",
+                               "required":  [
+                                                "customer_id",
+                                                "idempotency_key"
+                                            ],
+                               "title":  "EndSessionToCredit"
+                           },
+    "ExpenseCategoryCreate":  {
+                                  "properties":  {
+                                                     "name":  {
+                                                                  "type":  "string",
+                                                                  "title":  "Name"
+                                                              }
+                                                 },
+                                  "type":  "object",
+                                  "required":  [
+                                                   "name"
+                                               ],
+                                  "title":  "ExpenseCategoryCreate"
+                              },
+    "ExpenseCategoryUpdate":  {
+                                  "properties":  {
+                                                     "name":  {
+                                                                  "type":  "string",
+                                                                  "title":  "Name"
+                                                              }
+                                                 },
+                                  "type":  "object",
+                                  "required":  [
+                                                   "name"
+                                               ],
+                                  "title":  "ExpenseCategoryUpdate"
+                              },
+    "ExpenseIn":  {
+                      "properties":  {
+                                         "date":  {
+                                                      "type":  "string",
+                                                      "title":  "Date"
+                                                  },
+                                         "category":  {
+                                                          "type":  "string",
+                                                          "title":  "Category"
+                                                      },
+                                         "subcategory":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string"
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Subcategory",
+                                                             "default":  ""
+                                                         },
+                                         "amount":  {
+                                                        "type":  "number",
+                                                        "title":  "Amount"
+                                                    },
+                                         "payment_method":  {
+                                                                "type":  "string",
+                                                                "title":  "Payment Method",
+                                                                "default":  "cash"
+                                                            },
+                                         "vendor_id":  {
+                                                           "anyOf":  [
+                                                                         {
+                                                                             "type":  "string"
+                                                                         },
+                                                                         {
+                                                                             "type":  "null"
+                                                                         }
+                                                                     ],
+                                                           "title":  "Vendor Id"
+                                                       },
+                                         "vendor_name":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string"
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Vendor Name",
+                                                             "default":  ""
+                                                         },
+                                         "notes":  {
+                                                       "anyOf":  [
+                                                                     {
+                                                                         "type":  "string"
+                                                                     },
+                                                                     {
+                                                                         "type":  "null"
+                                                                     }
+                                                                 ],
+                                                       "title":  "Notes",
+                                                       "default":  ""
+                                                   },
+                                         "bill_url":  {
+                                                          "anyOf":  [
+                                                                        {
+                                                                            "type":  "string"
+                                                                        },
+                                                                        {
+                                                                            "type":  "null"
+                                                                        }
+                                                                    ],
+                                                          "title":  "Bill Url",
+                                                          "default":  ""
+                                                      },
+                                         "recurring":  {
+                                                           "type":  "boolean",
+                                                           "title":  "Recurring",
+                                                           "default":  false
+                                                       },
+                                         "recurring_frequency":  {
+                                                                     "anyOf":  [
+                                                                                   {
+                                                                                       "type":  "string"
+                                                                                   },
+                                                                                   {
+                                                                                       "type":  "null"
+                                                                                   }
+                                                                               ],
+                                                                     "title":  "Recurring Frequency"
+                                                                 }
+                                     },
+                      "type":  "object",
+                      "required":  [
+                                       "date",
+                                       "category",
+                                       "amount"
+                                   ],
+                      "title":  "ExpenseIn"
+                  },
+    "ExpenseSubcategoryCreate":  {
+                                     "properties":  {
+                                                        "name":  {
+                                                                     "type":  "string",
+                                                                     "title":  "Name"
+                                                                 }
+                                                    },
+                                     "type":  "object",
+                                     "required":  [
+                                                      "name"
+                                                  ],
+                                     "title":  "ExpenseSubcategoryCreate"
+                                 },
+    "ExpenseSubcategoryUpdate":  {
+                                     "properties":  {
+                                                        "name":  {
+                                                                     "type":  "string",
+                                                                     "title":  "Name"
+                                                                 }
+                                                    },
+                                     "type":  "object",
+                                     "required":  [
+                                                      "name"
+                                                  ],
+                                     "title":  "ExpenseSubcategoryUpdate"
+                                 },
+    "ExpenseUpdate":  {
+                          "properties":  {
+                                             "date":  {
+                                                          "anyOf":  [
+                                                                        {
+                                                                            "type":  "string"
+                                                                        },
+                                                                        {
+                                                                            "type":  "null"
+                                                                        }
+                                                                    ],
+                                                          "title":  "Date"
+                                                      },
+                                             "category":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Category"
+                                                          },
+                                             "subcategory":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "string"
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Subcategory"
+                                                             },
+                                             "amount":  {
+                                                            "anyOf":  [
+                                                                          {
+                                                                              "type":  "number"
+                                                                          },
+                                                                          {
+                                                                              "type":  "null"
+                                                                          }
+                                                                      ],
+                                                            "title":  "Amount"
+                                                        },
+                                             "payment_method":  {
+                                                                    "anyOf":  [
+                                                                                  {
+                                                                                      "type":  "string"
+                                                                                  },
+                                                                                  {
+                                                                                      "type":  "null"
+                                                                                  }
+                                                                              ],
+                                                                    "title":  "Payment Method"
+                                                                },
+                                             "vendor_id":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "string"
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Vendor Id"
+                                                           },
+                                             "vendor_name":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "string"
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Vendor Name"
+                                                             },
+                                             "notes":  {
+                                                           "anyOf":  [
+                                                                         {
+                                                                             "type":  "string"
+                                                                         },
+                                                                         {
+                                                                             "type":  "null"
+                                                                         }
+                                                                     ],
+                                                           "title":  "Notes"
+                                                       },
+                                             "bill_url":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Bill Url"
+                                                          }
+                                         },
+                          "type":  "object",
+                          "title":  "ExpenseUpdate"
+                      },
+    "ExtendTrialRequest":  {
+                               "properties":  {
+                                                  "additional_days":  {
+                                                                          "type":  "integer",
+                                                                          "maximum":  365.0,
+                                                                          "minimum":  1.0,
+                                                                          "title":  "Additional Days"
+                                                                      }
+                                              },
+                               "type":  "object",
+                               "required":  [
+                                                "additional_days"
+                                            ],
+                               "title":  "ExtendTrialRequest"
+                           },
+    "FoodOrderAttach":  {
+                            "properties":  {
+                                               "table_id":  {
+                                                                "type":  "string",
+                                                                "title":  "Table Id"
+                                                            },
+                                               "game_type":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "string",
+                                                                                   "enum":  [
+                                                                                                "snooker",
+                                                                                                "mini_snooker",
+                                                                                                "pool",
+                                                                                                "ps5"
+                                                                                            ]
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Game Type"
+                                                             },
+                                               "billing_type":  {
+                                                                    "type":  "string",
+                                                                    "enum":  [
+                                                                                 "normal",
+                                                                                 "membership"
+                                                                             ],
+                                                                    "title":  "Billing Type",
+                                                                    "default":  "normal"
+                                                                },
+                                               "membership_id":  {
+                                                                     "anyOf":  [
+                                                                                   {
+                                                                                       "type":  "string"
+                                                                                   },
+                                                                                   {
+                                                                                       "type":  "null"
+                                                                                   }
+                                                                               ],
+                                                                     "title":  "Membership Id"
+                                                                 },
+                                               "player_count":  {
+                                                                    "anyOf":  [
+                                                                                  {
+                                                                                      "type":  "integer",
+                                                                                      "maximum":  6.0,
+                                                                                      "minimum":  1.0
+                                                                                  },
+                                                                                  {
+                                                                                      "type":  "null"
+                                                                                  }
+                                                                              ],
+                                                                    "title":  "Player Count",
+                                                                    "default":  2
+                                                                },
+                                               "rd_selected":  {
+                                                                   "type":  "boolean",
+                                                                   "title":  "Rd Selected",
+                                                                   "default":  false
+                                                               },
+                                               "duration_minutes":  {
+                                                                        "anyOf":  [
+                                                                                      {
+                                                                                          "type":  "integer",
+                                                                                          "maximum":  1440.0,
+                                                                                          "minimum":  1.0
+                                                                                      },
+                                                                                      {
+                                                                                          "type":  "null"
+                                                                                      }
+                                                                                  ],
+                                                                        "title":  "Duration Minutes",
+                                                                        "default":  30
+                                                                    }
+                                           },
+                            "type":  "object",
+                            "required":  [
+                                             "table_id"
+                                         ],
+                            "title":  "FoodOrderAttach"
+                        },
+    "FoodOrderCreate":  {
+                            "properties":  {
+                                               "customer_name":  {
+                                                                     "anyOf":  [
+                                                                                   {
+                                                                                       "type":  "string"
+                                                                                   },
+                                                                                   {
+                                                                                       "type":  "null"
+                                                                                   }
+                                                                               ],
+                                                                     "title":  "Customer Name",
+                                                                     "default":  ""
+                                                                 },
+                                               "items":  {
+                                                             "items":  {
+                                                                           "$ref":  "#/components/schemas/SnackOrderItem"
+                                                                       },
+                                                             "type":  "array",
+                                                             "title":  "Items"
+                                                         },
+                                               "discount":  {
+                                                                "type":  "number",
+                                                                "title":  "Discount",
+                                                                "default":  0
+                                                            },
+                                               "payment_method":  {
+                                                                      "anyOf":  [
+                                                                                    {
+                                                                                        "type":  "string"
+                                                                                    },
+                                                                                    {
+                                                                                        "type":  "null"
+                                                                                    }
+                                                                                ],
+                                                                      "title":  "Payment Method"
+                                                                  },
+                                               "status":  {
+                                                              "type":  "string",
+                                                              "enum":  [
+                                                                           "pending",
+                                                                           "completed"
+                                                                       ],
+                                                              "title":  "Status",
+                                                              "default":  "pending"
+                                                          }
+                                           },
+                            "type":  "object",
+                            "required":  [
+                                             "items"
+                                         ],
+                            "title":  "FoodOrderCreate"
+                        },
+    "FreezeSnapshot":  {
+                           "properties":  {
+                                              "end_time":  {
+                                                               "type":  "string",
+                                                               "title":  "End Time"
+                                                           },
+                                              "duration_seconds":  {
+                                                                       "anyOf":  [
+                                                                                     {
+                                                                                         "type":  "integer"
+                                                                                     },
+                                                                                     {
+                                                                                         "type":  "null"
+                                                                                     }
+                                                                                 ],
+                                                                       "title":  "Duration Seconds"
+                                                                   },
+                                              "duration_minutes":  {
+                                                                       "type":  "integer",
+                                                                       "title":  "Duration Minutes"
+                                                                   },
+                                              "table_amount":  {
+                                                                   "type":  "number",
+                                                                   "title":  "Table Amount"
+                                                               },
+                                              "snacks_amount":  {
+                                                                    "anyOf":  [
+                                                                                  {
+                                                                                      "type":  "number"
+                                                                                  },
+                                                                                  {
+                                                                                      "type":  "null"
+                                                                                  }
+                                                                              ],
+                                                                    "title":  "Snacks Amount"
+                                                                },
+                                              "grand_total_exact":  {
+                                                                        "anyOf":  [
+                                                                                      {
+                                                                                          "type":  "number"
+                                                                                      },
+                                                                                      {
+                                                                                          "type":  "null"
+                                                                                      }
+                                                                                  ],
+                                                                        "title":  "Grand Total Exact"
+                                                                    },
+                                              "grand_total":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "integer"
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Grand Total"
+                                                              }
+                                          },
+                           "type":  "object",
+                           "required":  [
+                                            "end_time",
+                                            "duration_minutes",
+                                            "table_amount"
+                                        ],
+                           "title":  "FreezeSnapshot"
+                       },
+    "GamePricingUpdate":  {
+                              "properties":  {
+                                                 "pricing":  {
+                                                                 "additionalProperties":  true,
+                                                                 "type":  "object",
+                                                                 "title":  "Pricing"
+                                                             }
+                                             },
+                              "type":  "object",
+                              "required":  [
+                                               "pricing"
+                                           ],
+                              "title":  "GamePricingUpdate"
+                          },
+    "HTTPValidationError":  {
+                                "properties":  {
+                                                   "detail":  {
+                                                                  "items":  {
+                                                                                "$ref":  "#/components/schemas/ValidationError"
+                                                                            },
+                                                                  "type":  "array",
+                                                                  "title":  "Detail"
+                                                              }
+                                               },
+                                "type":  "object",
+                                "title":  "HTTPValidationError"
+                            },
+    "ManagedMemberIn":  {
+                            "properties":  {
+                                               "member_name":  {
+                                                                   "type":  "string",
+                                                                   "title":  "Member Name"
+                                                               },
+                                               "phone":  {
+                                                             "type":  "string",
+                                                             "title":  "Phone"
+                                                         },
+                                               "package_id":  {
+                                                                  "type":  "string",
+                                                                  "title":  "Package Id"
+                                                              },
+                                               "payment_method":  {
+                                                                      "type":  "string",
+                                                                      "enum":  [
+                                                                                   "cash",
+                                                                                   "upi",
+                                                                                   "card",
+                                                                                   "bank",
+                                                                                   "credit"
+                                                                               ],
+                                                                      "title":  "Payment Method",
+                                                                      "default":  "cash"
+                                                                  }
+                                           },
+                            "type":  "object",
+                            "required":  [
+                                             "member_name",
+                                             "phone",
+                                             "package_id"
+                                         ],
+                            "title":  "ManagedMemberIn"
+                        },
+    "ManagedMemberUpdate":  {
+                                "properties":  {
+                                                   "member_name":  {
+                                                                       "anyOf":  [
+                                                                                     {
+                                                                                         "type":  "string"
+                                                                                     },
+                                                                                     {
+                                                                                         "type":  "null"
+                                                                                     }
+                                                                                 ],
+                                                                       "title":  "Member Name"
+                                                                   },
+                                                   "phone":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "string"
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Phone"
+                                                             },
+                                                   "package_id":  {
+                                                                      "anyOf":  [
+                                                                                    {
+                                                                                        "type":  "string"
+                                                                                    },
+                                                                                    {
+                                                                                        "type":  "null"
+                                                                                    }
+                                                                                ],
+                                                                      "title":  "Package Id"
+                                                                  },
+                                                   "status":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "string",
+                                                                                    "enum":  [
+                                                                                                 "active",
+                                                                                                 "inactive"
+                                                                                             ]
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Status"
+                                                              }
+                                               },
+                                "type":  "object",
+                                "title":  "ManagedMemberUpdate"
+                            },
+    "MembershipCreate":  {
+                             "properties":  {
+                                                "member_name":  {
+                                                                    "type":  "string",
+                                                                    "title":  "Member Name"
+                                                                },
+                                                "phone":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Phone",
+                                                              "default":  ""
+                                                          },
+                                                "plan":  {
+                                                             "type":  "string",
+                                                             "enum":  [
+                                                                          "bronze",
+                                                                          "silver",
+                                                                          "gold",
+                                                                          "platinum"
+                                                                      ],
+                                                             "title":  "Plan"
+                                                         }
+                                            },
+                             "type":  "object",
+                             "required":  [
+                                              "member_name",
+                                              "plan"
+                                          ],
+                             "title":  "MembershipCreate"
+                         },
+    "MembershipPackageIn":  {
+                                "properties":  {
+                                                   "name":  {
+                                                                "type":  "string",
+                                                                "title":  "Name"
+                                                            },
+                                                   "price":  {
+                                                                 "type":  "number",
+                                                                 "minimum":  0.0,
+                                                                 "title":  "Price"
+                                                             },
+                                                   "total_hours":  {
+                                                                       "type":  "integer",
+                                                                       "exclusiveMinimum":  0.0,
+                                                                       "title":  "Total Hours"
+                                                                   },
+                                                   "daily_minutes":  {
+                                                                         "type":  "integer",
+                                                                         "exclusiveMinimum":  0.0,
+                                                                         "title":  "Daily Minutes",
+                                                                         "default":  120
+                                                                     },
+                                                   "validity_days":  {
+                                                                         "type":  "integer",
+                                                                         "exclusiveMinimum":  0.0,
+                                                                         "title":  "Validity Days",
+                                                                         "default":  30
+                                                                     },
+                                                   "description":  {
+                                                                       "anyOf":  [
+                                                                                     {
+                                                                                         "type":  "string"
+                                                                                     },
+                                                                                     {
+                                                                                         "type":  "null"
+                                                                                     }
+                                                                                 ],
+                                                                       "title":  "Description",
+                                                                       "default":  ""
+                                                                   },
+                                                   "is_active":  {
+                                                                     "type":  "boolean",
+                                                                     "title":  "Is Active",
+                                                                     "default":  true
+                                                                 }
+                                               },
+                                "type":  "object",
+                                "required":  [
+                                                 "name",
+                                                 "price",
+                                                 "total_hours"
+                                             ],
+                                "title":  "MembershipPackageIn"
+                            },
+    "PS5BookingCreate":  {
+                             "properties":  {
+                                                "customer_name":  {
+                                                                      "type":  "string",
+                                                                      "title":  "Customer Name"
+                                                                  },
+                                                "phone":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Phone",
+                                                              "default":  ""
+                                                          },
+                                                "table_id":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "string"
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Table Id"
+                                                             },
+                                                "start_at":  {
+                                                                 "type":  "string",
+                                                                 "title":  "Start At"
+                                                             },
+                                                "end_at":  {
+                                                               "type":  "string",
+                                                               "title":  "End At"
+                                                           },
+                                                "player_count":  {
+                                                                     "type":  "integer",
+                                                                     "maximum":  4.0,
+                                                                     "minimum":  1.0,
+                                                                     "title":  "Player Count"
+                                                                 },
+                                                "membership_id":  {
+                                                                      "anyOf":  [
+                                                                                    {
+                                                                                        "type":  "string"
+                                                                                    },
+                                                                                    {
+                                                                                        "type":  "null"
+                                                                                    }
+                                                                                ],
+                                                                      "title":  "Membership Id"
+                                                                  },
+                                                "notes":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Notes",
+                                                              "default":  ""
+                                                          }
+                                            },
+                             "type":  "object",
+                             "required":  [
+                                              "customer_name",
+                                              "start_at",
+                                              "end_at",
+                                              "player_count"
+                                          ],
+                             "title":  "PS5BookingCreate"
+                         },
+    "PS5StationIn":  {
+                         "properties":  {
+                                            "table_number":  {
+                                                                 "type":  "string",
+                                                                 "title":  "Table Number"
+                                                             },
+                                            "table_name":  {
+                                                               "type":  "string",
+                                                               "title":  "Table Name"
+                                                           },
+                                            "status":  {
+                                                           "type":  "string",
+                                                           "enum":  [
+                                                                        "available",
+                                                                        "maintenance"
+                                                                    ],
+                                                           "title":  "Status",
+                                                           "default":  "available"
+                                                       }
+                                        },
+                         "type":  "object",
+                         "required":  [
+                                          "table_number",
+                                          "table_name"
+                                      ],
+                         "title":  "PS5StationIn"
+                     },
+    "PS5StationUpdate":  {
+                             "properties":  {
+                                                "table_number":  {
+                                                                     "anyOf":  [
+                                                                                   {
+                                                                                       "type":  "string"
+                                                                                   },
+                                                                                   {
+                                                                                       "type":  "null"
+                                                                                   }
+                                                                               ],
+                                                                     "title":  "Table Number"
+                                                                 },
+                                                "table_name":  {
+                                                                   "anyOf":  [
+                                                                                 {
+                                                                                     "type":  "string"
+                                                                                 },
+                                                                                 {
+                                                                                     "type":  "null"
+                                                                                 }
+                                                                             ],
+                                                                   "title":  "Table Name"
+                                                               },
+                                                "status":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "string",
+                                                                                 "enum":  [
+                                                                                              "available",
+                                                                                              "maintenance"
+                                                                                          ]
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Status"
+                                                           }
+                                            },
+                             "type":  "object",
+                             "title":  "PS5StationUpdate"
+                         },
+    "PasswordResetAdmin":  {
+                               "properties":  {
+                                                  "password":  {
+                                                                   "type":  "string",
+                                                                   "title":  "Password"
+                                                               }
+                                              },
+                               "type":  "object",
+                               "required":  [
+                                                "password"
+                                            ],
+                               "title":  "PasswordResetAdmin"
+                           },
+    "PermissionsUpdate":  {
+                              "properties":  {
+                                                 "permissions":  {
+                                                                     "additionalProperties":  true,
+                                                                     "type":  "object",
+                                                                     "title":  "Permissions"
+                                                                 }
+                                             },
+                              "type":  "object",
+                              "required":  [
+                                               "permissions"
+                                           ],
+                              "title":  "PermissionsUpdate"
+                          },
+    "RecurringIn":  {
+                        "properties":  {
+                                           "name":  {
+                                                        "type":  "string",
+                                                        "title":  "Name"
+                                                    },
+                                           "category":  {
+                                                            "type":  "string",
+                                                            "title":  "Category"
+                                                        },
+                                           "subcategory":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "string"
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Subcategory",
+                                                               "default":  ""
+                                                           },
+                                           "amount":  {
+                                                          "type":  "number",
+                                                          "title":  "Amount"
+                                                      },
+                                           "payment_method":  {
+                                                                  "type":  "string",
+                                                                  "title":  "Payment Method",
+                                                                  "default":  "cash"
+                                                              },
+                                           "vendor_id":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string"
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Vendor Id"
+                                                         },
+                                           "vendor_name":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "string"
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Vendor Name",
+                                                               "default":  ""
+                                                           },
+                                           "frequency":  {
+                                                             "type":  "string",
+                                                             "title":  "Frequency",
+                                                             "default":  "monthly"
+                                                         },
+                                           "day_of_month":  {
+                                                                "type":  "integer",
+                                                                "title":  "Day Of Month",
+                                                                "default":  1
+                                                            },
+                                           "active":  {
+                                                          "type":  "boolean",
+                                                          "title":  "Active",
+                                                          "default":  true
+                                                      },
+                                           "notes":  {
+                                                         "anyOf":  [
+                                                                       {
+                                                                           "type":  "string"
+                                                                       },
+                                                                       {
+                                                                           "type":  "null"
+                                                                       }
+                                                                   ],
+                                                         "title":  "Notes",
+                                                         "default":  ""
+                                                     }
+                                       },
+                        "type":  "object",
+                        "required":  [
+                                         "name",
+                                         "category",
+                                         "amount"
+                                     ],
+                        "title":  "RecurringIn"
+                    },
+    "SessionEnd":  {
+                       "properties":  {
+                                          "discount":  {
+                                                           "type":  "number",
+                                                           "title":  "Discount",
+                                                           "default":  0.0
+                                                       },
+                                          "tax_percent":  {
+                                                              "type":  "number",
+                                                              "title":  "Tax Percent",
+                                                              "default":  0.0
+                                                          },
+                                          "payment_method":  {
+                                                                 "type":  "string",
+                                                                 "title":  "Payment Method",
+                                                                 "default":  "cash"
+                                                             },
+                                          "payment_notes":  {
+                                                                "anyOf":  [
+                                                                              {
+                                                                                  "type":  "string"
+                                                                              },
+                                                                              {
+                                                                                  "type":  "null"
+                                                                              }
+                                                                          ],
+                                                                "title":  "Payment Notes",
+                                                                "default":  ""
+                                                            },
+                                          "payments":  {
+                                                           "anyOf":  [
+                                                                         {
+                                                                             "items":  {
+                                                                                           "additionalProperties":  true,
+                                                                                           "type":  "object"
+                                                                                       },
+                                                                             "type":  "array"
+                                                                         },
+                                                                         {
+                                                                             "type":  "null"
+                                                                         }
+                                                                     ],
+                                                           "title":  "Payments"
+                                                       },
+                                          "freeze_snapshot":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "$ref":  "#/components/schemas/FreezeSnapshot"
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ]
+                                                              },
+                                          "automatic_end":  {
+                                                                "type":  "boolean",
+                                                                "title":  "Automatic End",
+                                                                "default":  false
+                                                            }
+                                      },
+                       "type":  "object",
+                       "title":  "SessionEnd"
+                   },
+    "SessionStart":  {
+                         "properties":  {
+                                            "table_id":  {
+                                                             "type":  "string",
+                                                             "title":  "Table Id"
+                                                         },
+                                            "customer_name":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "string"
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Customer Name",
+                                                                  "default":  ""
+                                                              },
+                                            "notes":  {
+                                                          "anyOf":  [
+                                                                        {
+                                                                            "type":  "string"
+                                                                        },
+                                                                        {
+                                                                            "type":  "null"
+                                                                        }
+                                                                    ],
+                                                          "title":  "Notes",
+                                                          "default":  ""
+                                                      },
+                                            "billing_type":  {
+                                                                 "type":  "string",
+                                                                 "enum":  [
+                                                                              "normal",
+                                                                              "membership"
+                                                                          ],
+                                                                 "title":  "Billing Type",
+                                                                 "default":  "normal"
+                                                             },
+                                            "membership_id":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "string"
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Membership Id"
+                                                              },
+                                            "booking_id":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "string"
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Booking Id"
+                                                           },
+                                            "player_count":  {
+                                                                 "anyOf":  [
+                                                                               {
+                                                                                   "type":  "integer",
+                                                                                   "maximum":  6.0,
+                                                                                   "minimum":  1.0
+                                                                               },
+                                                                               {
+                                                                                   "type":  "null"
+                                                                               }
+                                                                           ],
+                                                                 "title":  "Player Count",
+                                                                 "default":  2
+                                                             },
+                                            "rd_selected":  {
+                                                                "type":  "boolean",
+                                                                "title":  "Rd Selected",
+                                                                "default":  false
+                                                            },
+                                            "duration_minutes":  {
+                                                                     "anyOf":  [
+                                                                                   {
+                                                                                       "type":  "integer",
+                                                                                       "maximum":  1440.0,
+                                                                                       "minimum":  1.0
+                                                                                   },
+                                                                                   {
+                                                                                       "type":  "null"
+                                                                                   }
+                                                                               ],
+                                                                     "title":  "Duration Minutes",
+                                                                     "default":  30
+                                                                 },
+                                            "game_type":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string",
+                                                                                "enum":  [
+                                                                                             "snooker",
+                                                                                             "mini_snooker",
+                                                                                             "pool",
+                                                                                             "ps5"
+                                                                                         ]
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Game Type"
+                                                          }
+                                        },
+                         "type":  "object",
+                         "required":  [
+                                          "table_id"
+                                      ],
+                         "title":  "SessionStart"
+                     },
+    "SnackIn":  {
+                    "properties":  {
+                                       "name":  {
+                                                    "type":  "string",
+                                                    "title":  "Name"
+                                                },
+                                       "category":  {
+                                                        "type":  "string",
+                                                        "title":  "Category"
+                                                    },
+                                       "price":  {
+                                                     "type":  "number",
+                                                     "title":  "Price"
+                                                 },
+                                       "stock_quantity":  {
+                                                              "type":  "integer",
+                                                              "title":  "Stock Quantity",
+                                                              "default":  0
+                                                          },
+                                       "image_url":  {
+                                                         "anyOf":  [
+                                                                       {
+                                                                           "type":  "string"
+                                                                       },
+                                                                       {
+                                                                           "type":  "null"
+                                                                       }
+                                                                   ],
+                                                         "title":  "Image Url"
+                                                     }
+                                   },
+                    "type":  "object",
+                    "required":  [
+                                     "name",
+                                     "category",
+                                     "price"
+                                 ],
+                    "title":  "SnackIn"
+                },
+    "SnackOrderItem":  {
+                           "properties":  {
+                                              "snack_id":  {
+                                                               "type":  "string",
+                                                               "title":  "Snack Id"
+                                                           },
+                                              "quantity":  {
+                                                               "type":  "integer",
+                                                               "title":  "Quantity"
+                                                           }
+                                          },
+                           "type":  "object",
+                           "required":  [
+                                            "snack_id",
+                                            "quantity"
+                                        ],
+                           "title":  "SnackOrderItem"
+                       },
+    "SnackUpdate":  {
+                        "properties":  {
+                                           "name":  {
+                                                        "anyOf":  [
+                                                                      {
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "type":  "null"
+                                                                      }
+                                                                  ],
+                                                        "title":  "Name"
+                                                    },
+                                           "category":  {
+                                                            "anyOf":  [
+                                                                          {
+                                                                              "type":  "string"
+                                                                          },
+                                                                          {
+                                                                              "type":  "null"
+                                                                          }
+                                                                      ],
+                                                            "title":  "Category"
+                                                        },
+                                           "price":  {
+                                                         "anyOf":  [
+                                                                       {
+                                                                           "type":  "number"
+                                                                       },
+                                                                       {
+                                                                           "type":  "null"
+                                                                       }
+                                                                   ],
+                                                         "title":  "Price"
+                                                     },
+                                           "stock_quantity":  {
+                                                                  "anyOf":  [
+                                                                                {
+                                                                                    "type":  "integer"
+                                                                                },
+                                                                                {
+                                                                                    "type":  "null"
+                                                                                }
+                                                                            ],
+                                                                  "title":  "Stock Quantity"
+                                                              },
+                                           "image_url":  {
+                                                             "anyOf":  [
+                                                                           {
+                                                                               "type":  "string"
+                                                                           },
+                                                                           {
+                                                                               "type":  "null"
+                                                                           }
+                                                                       ],
+                                                             "title":  "Image Url"
+                                                         }
+                                       },
+                        "type":  "object",
+                        "title":  "SnackUpdate"
+                    },
+    "SuperAdminLoginRequest":  {
+                                   "properties":  {
+                                                      "email":  {
+                                                                    "type":  "string",
+                                                                    "format":  "email",
+                                                                    "title":  "Email"
+                                                                },
+                                                      "password":  {
+                                                                       "type":  "string",
+                                                                       "maxLength":  128,
+                                                                       "minLength":  1,
+                                                                       "title":  "Password"
+                                                                   }
+                                                  },
+                                   "type":  "object",
+                                   "required":  [
+                                                    "email",
+                                                    "password"
+                                                ],
+                                   "title":  "SuperAdminLoginRequest"
+                               },
+    "TableIn":  {
+                    "properties":  {
+                                       "table_number":  {
+                                                            "type":  "string",
+                                                            "title":  "Table Number"
+                                                        },
+                                       "table_name":  {
+                                                          "type":  "string",
+                                                          "title":  "Table Name"
+                                                      },
+                                       "table_size":  {
+                                                          "type":  "string",
+                                                          "enum":  [
+                                                                       "large",
+                                                                       "small"
+                                                                   ],
+                                                          "title":  "Table Size",
+                                                          "default":  "large"
+                                                      },
+                                       "hourly_rate":  {
+                                                           "type":  "number",
+                                                           "title":  "Hourly Rate",
+                                                           "default":  0
+                                                       },
+                                       "status":  {
+                                                      "type":  "string",
+                                                      "title":  "Status",
+                                                      "default":  "available"
+                                                  }
+                                   },
+                    "type":  "object",
+                    "required":  [
+                                     "table_number",
+                                     "table_name"
+                                 ],
+                    "title":  "TableIn"
+                },
+    "TableUpdate":  {
+                        "properties":  {
+                                           "table_number":  {
+                                                                "anyOf":  [
+                                                                              {
+                                                                                  "type":  "string"
+                                                                              },
+                                                                              {
+                                                                                  "type":  "null"
+                                                                              }
+                                                                          ],
+                                                                "title":  "Table Number"
+                                                            },
+                                           "table_name":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string"
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Table Name"
+                                                          },
+                                           "hourly_rate":  {
+                                                               "anyOf":  [
+                                                                             {
+                                                                                 "type":  "number"
+                                                                             },
+                                                                             {
+                                                                                 "type":  "null"
+                                                                             }
+                                                                         ],
+                                                               "title":  "Hourly Rate"
+                                                           },
+                                           "status":  {
+                                                          "anyOf":  [
+                                                                        {
+                                                                            "type":  "string"
+                                                                        },
+                                                                        {
+                                                                            "type":  "null"
+                                                                        }
+                                                                    ],
+                                                          "title":  "Status"
+                                                      },
+                                           "table_size":  {
+                                                              "anyOf":  [
+                                                                            {
+                                                                                "type":  "string",
+                                                                                "enum":  [
+                                                                                             "large",
+                                                                                             "small"
+                                                                                         ]
+                                                                            },
+                                                                            {
+                                                                                "type":  "null"
+                                                                            }
+                                                                        ],
+                                                              "title":  "Table Size"
+                                                          }
+                                       },
+                        "type":  "object",
+                        "title":  "TableUpdate"
+                    },
+    "TimerExtend":  {
+                        "properties":  {
+                                           "duration_minutes":  {
+                                                                    "type":  "integer",
+                                                                    "maximum":  1440.0,
+                                                                    "minimum":  1.0,
+                                                                    "title":  "Duration Minutes"
+                                                                }
+                                       },
+                        "type":  "object",
+                        "required":  [
+                                         "duration_minutes"
+                                     ],
+                        "title":  "TimerExtend"
+                    },
+    "UpdateClubRequest":  {
+                              "properties":  {
+                                                 "club_name":  {
+                                                                   "type":  "string",
+                                                                   "maxLength":  120,
+                                                                   "minLength":  2,
+                                                                   "title":  "Club Name"
+                                                               },
+                                                 "owner_name":  {
+                                                                    "type":  "string",
+                                                                    "maxLength":  80,
+                                                                    "minLength":  2,
+                                                                    "title":  "Owner Name"
+                                                                },
+                                                 "owner_email":  {
+                                                                     "type":  "string",
+                                                                     "format":  "email",
+                                                                     "title":  "Owner Email"
+                                                                 },
+                                                 "owner_password":  {
+                                                                        "anyOf":  [
+                                                                                      {
+                                                                                          "type":  "string",
+                                                                                          "maxLength":  128
+                                                                                      },
+                                                                                      {
+                                                                                          "type":  "null"
+                                                                                      }
+                                                                                  ],
+                                                                        "title":  "Owner Password"
+                                                                    }
+                                             },
+                              "type":  "object",
+                              "required":  [
+                                               "club_name",
+                                               "owner_name",
+                                               "owner_email"
+                                           ],
+                              "title":  "UpdateClubRequest"
+                          },
+    "UserIn":  {
+                   "properties":  {
+                                      "name":  {
+                                                   "type":  "string",
+                                                   "title":  "Name"
+                                               },
+                                      "email":  {
+                                                    "type":  "string",
+                                                    "format":  "email",
+                                                    "title":  "Email"
+                                                },
+                                      "password":  {
+                                                       "type":  "string",
+                                                       "title":  "Password"
+                                                   },
+                                      "role":  {
+                                                   "type":  "string",
+                                                   "title":  "Role",
+                                                   "default":  "staff"
+                                               },
+                                      "permissions":  {
+                                                          "anyOf":  [
+                                                                        {
+                                                                            "additionalProperties":  true,
+                                                                            "type":  "object"
+                                                                        },
+                                                                        {
+                                                                            "type":  "null"
+                                                                        }
+                                                                    ],
+                                                          "title":  "Permissions"
+                                                      }
+                                  },
+                   "type":  "object",
+                   "required":  [
+                                    "name",
+                                    "email",
+                                    "password"
+                                ],
+                   "title":  "UserIn"
+               },
+    "UserNameUpdate":  {
+                           "properties":  {
+                                              "name":  {
+                                                           "type":  "string",
+                                                           "title":  "Name"
+                                                       }
+                                          },
+                           "type":  "object",
+                           "required":  [
+                                            "name"
+                                        ],
+                           "title":  "UserNameUpdate"
+                       },
+    "ValidationError":  {
+                            "properties":  {
+                                               "loc":  {
+                                                           "items":  {
+                                                                         "anyOf":  [
+                                                                                       {
+                                                                                           "type":  "string"
+                                                                                       },
+                                                                                       {
+                                                                                           "type":  "integer"
+                                                                                       }
+                                                                                   ]
+                                                                     },
+                                                           "type":  "array",
+                                                           "title":  "Location"
+                                                       },
+                                               "msg":  {
+                                                           "type":  "string",
+                                                           "title":  "Message"
+                                                       },
+                                               "type":  {
+                                                            "type":  "string",
+                                                            "title":  "Error Type"
+                                                        }
+                                           },
+                            "type":  "object",
+                            "required":  [
+                                             "loc",
+                                             "msg",
+                                             "type"
+                                         ],
+                            "title":  "ValidationError"
+                        },
+    "VendorIn":  {
+                     "properties":  {
+                                        "name":  {
+                                                     "type":  "string",
+                                                     "title":  "Name"
+                                                 },
+                                        "contact":  {
+                                                        "anyOf":  [
+                                                                      {
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "type":  "null"
+                                                                      }
+                                                                  ],
+                                                        "title":  "Contact",
+                                                        "default":  ""
+                                                    },
+                                        "phone":  {
+                                                      "anyOf":  [
+                                                                    {
+                                                                        "type":  "string"
+                                                                    },
+                                                                    {
+                                                                        "type":  "null"
+                                                                    }
+                                                                ],
+                                                      "title":  "Phone",
+                                                      "default":  ""
+                                                  },
+                                        "email":  {
+                                                      "anyOf":  [
+                                                                    {
+                                                                        "type":  "string"
+                                                                    },
+                                                                    {
+                                                                        "type":  "null"
+                                                                    }
+                                                                ],
+                                                      "title":  "Email",
+                                                      "default":  ""
+                                                  },
+                                        "address":  {
+                                                        "anyOf":  [
+                                                                      {
+                                                                          "type":  "string"
+                                                                      },
+                                                                      {
+                                                                          "type":  "null"
+                                                                      }
+                                                                  ],
+                                                        "title":  "Address",
+                                                        "default":  ""
+                                                    },
+                                        "category":  {
+                                                         "anyOf":  [
+                                                                       {
+                                                                           "type":  "string"
+                                                                       },
+                                                                       {
+                                                                           "type":  "null"
+                                                                       }
+                                                                   ],
+                                                         "title":  "Category",
+                                                         "default":  ""
+                                                     },
+                                        "notes":  {
+                                                      "anyOf":  [
+                                                                    {
+                                                                        "type":  "string"
+                                                                    },
+                                                                    {
+                                                                        "type":  "null"
+                                                                    }
+                                                                ],
+                                                      "title":  "Notes",
+                                                      "default":  ""
+                                                  }
+                                    },
+                     "type":  "object",
+                     "required":  [
+                                      "name"
+                                  ],
+                     "title":  "VendorIn"
+                 }
+}

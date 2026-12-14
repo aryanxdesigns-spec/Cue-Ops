@@ -101,7 +101,7 @@ export default function Login() {
               <Circle className="w-5 h-5 fill-white/20" />
             </div>
 
-            <div className="text-lg font-bold">Sadda Adda Snooker</div>
+            <div className="text-lg font-bold">CueOps</div>
           </div>
 
           <div className="text-xs uppercase tracking-[0.25em] text-green-500 font-bold mb-3">
