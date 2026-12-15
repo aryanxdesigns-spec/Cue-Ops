@@ -12,6 +12,7 @@ import api, { getStoredToken } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import AppLayout from "@/components/AppLayout";
 import Login from "@/pages/Login";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Tables = lazy(() => import("@/pages/Tables"));
@@ -425,6 +426,7 @@ export default function App() {
             </Routes>
           </Suspense>
         </MaintenanceGate>
+        <SpeedInsights />
       </BrowserRouter>
     </AuthProvider>
   );
