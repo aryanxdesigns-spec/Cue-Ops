@@ -2,6 +2,7 @@ import React from "react";
 import "@/App.css";
 import "@/index.css";
 import { lazy, Suspense } from "react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import AppLoadingScreen from "@/components/states/AppLoadingScreen";
 import PageState from "@/components/states/PageState";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -257,6 +258,7 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Toaster theme="dark" position="top-right" richColors closeButton />
+        <SpeedInsights />
         <MaintenanceGate>
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
