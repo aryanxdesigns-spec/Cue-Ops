@@ -107,7 +107,14 @@ async def get_database_for_club(club_id: str) -> AsyncIOMotorDatabase:
         raise PermissionError("Club subscription does not permit application access")
 
     ends_at = subscription.get("ends_at")
-    if not is_lifetime and (not ends_at or ends_at <= datetime.now(timezone.utc)):
+    if ends_at is not None and isinstance(ends_at, datetime) and ends_at.tzinfo is None:
+        # MongoDB commonly returns naive UTC datetimes unless tz_aware is enabled.
+        ends_at = ends_at.replace(tzinfo=timezone.utc)
+    elif ends_at is not None and isinstance(ends_at, datetime):
+        ends_at = ends_at.astimezone(timezone.utc)
+
+    now = datetime.now(timezone.utc)
+    if not is_lifetime and (not ends_at or ends_at <= now):
         await platform_db.subscriptions.update_one(
             {"club_id": club_id},
             {"$set": {"status": "expired"}},

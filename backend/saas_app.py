@@ -6,15 +6,18 @@ from fastapi import Body, Depends, FastAPI, HTTPException, status, Request
 load_dotenv(Path(__file__).resolve().parent / ".env.saas")
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import os
 import re
 import json
 import hashlib
+import math
 import secrets
 
 from fastapi import Depends, FastAPI, HTTPException, status, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from saas_core.auth_service import authenticate_club_user, authenticate_super_admin
 from saas_core.config import SaaSSettings
@@ -74,6 +77,72 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+
+def _as_aware_utc(value):
+    if value is None:
+        return None
+    if not isinstance(value, datetime):
+        try:
+            value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _build_subscription_summary(subscription: dict | None, club: dict | None, now: datetime):
+    subscription = subscription or {}
+    club = club or {}
+    raw_status = str(subscription.get("status") or club.get("subscription_status") or "unknown").lower()
+    plan = str(subscription.get("plan") or raw_status).lower()
+    starts_at = _as_aware_utc(subscription.get("starts_at"))
+    ends_at = _as_aware_utc(subscription.get("ends_at"))
+    is_lifetime = raw_status == "lifetime" or plan == "lifetime"
+
+    if is_lifetime:
+        status_label, headline, detail, access_active = "Lifetime", "Lifetime access", "No expiry", True
+        remaining_days = None
+    elif raw_status in {"trial", "active", "grace"} and ends_at and ends_at > now:
+        access_active = True
+        remaining_days = max(0, int((ends_at - now).total_seconds() // 86400) + (1 if (ends_at - now).total_seconds() % 86400 else 0))
+        if raw_status == "trial":
+            status_label = "Trial"
+            headline = "1 day remaining" if remaining_days == 1 else f"{remaining_days} days remaining"
+        else:
+            status_label = "Active"
+            headline = f"{plan.replace('_', ' ')} plan" if plan not in {"active", "grace"} else "Subscription active"
+        detail_prefix = "Trial ends" if raw_status == "trial" else "Access ends"
+        detail = f"{detail_prefix} {ends_at.astimezone(_club_timezone(club)).strftime('%d %b %Y, %I:%M %p')}"
+    else:
+        status_label, headline, access_active, remaining_days = "Expired", "Access expired", False, 0
+        detail = f"Expired {ends_at.astimezone(_club_timezone(club)).strftime('%d %b %Y, %I:%M %p')}" if ends_at else "Subscription expiry unavailable"
+
+    tz = _club_timezone(club)
+    return {
+        "status": "lifetime" if is_lifetime else ("expired" if not access_active else raw_status),
+        "status_label": status_label,
+        "plan": plan,
+        "headline": headline,
+        "detail": detail,
+        "starts_at": starts_at,
+        "ends_at": ends_at,
+        "starts_at_display": starts_at.astimezone(tz).strftime("%d %b %Y, %I:%M %p") if starts_at else None,
+        "ends_at_display": ends_at.astimezone(tz).strftime("%d %b %Y, %I:%M %p") if ends_at else None,
+        "remaining_days": remaining_days,
+        "access_active": access_active,
+        "server_time": now,
+        "timezone": str(tz),
+    }
+
+
+def _club_timezone(club: dict):
+    timezone_name = str((club or {}).get("timezone") or "Asia/Kolkata")
+    try:
+        return ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("Asia/Kolkata")
 
 
 def _maintenance_is_active(record: dict | None, now: datetime) -> bool:
@@ -248,6 +317,7 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
             "owner_name": 1,
             "owner_email": 1,
             "created_at": 1,
+            "timezone": 1,
             "database_name": 1,
             "developer_mode_enabled": 1,
             "bookings_enabled": 1,
@@ -284,6 +354,26 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
         club_id = club.pop("_id")
         subscription = subscription_by_club.get(club_id, {})
         device_counts = session_counts.get(club_id, {"logged_in_devices": 0, "currently_using_devices": 0})
+        trial_starts_at = _as_aware_utc(subscription.get("starts_at") or club.get("created_at"))
+        trial_ends_at = _as_aware_utc(subscription.get("ends_at"))
+        is_lifetime = subscription.get("plan") == "lifetime" or subscription.get("status") == "lifetime"
+        if is_lifetime:
+            trial_days_remaining = None
+            trial_total_days = None
+            trial_days_used = None
+            trial_progress_percent = 100
+        elif trial_ends_at:
+            seconds_left = (trial_ends_at - now).total_seconds()
+            trial_days_remaining = -1 if seconds_left <= 0 else int(seconds_left // 86400) + (1 if seconds_left % 86400 else 0)
+            trial_total_days = max(1, math.ceil((trial_ends_at - trial_starts_at).total_seconds() / 86400) if trial_starts_at else 1)
+            trial_days_used = max(0, trial_total_days - max(0, trial_days_remaining))
+            trial_progress_percent = max(0, min(100, (trial_days_used / trial_total_days) * 100))
+        else:
+            trial_days_remaining = -1
+            trial_total_days = None
+            trial_days_used = None
+            trial_progress_percent = 0
+        club_timezone = _club_timezone(club)
         result.append({
             "club_id": club_id,
             **device_counts,
@@ -304,9 +394,17 @@ async def super_admin_list_clubs(admin=Depends(require_platform_admin)):
             "owner_name": club.get("owner_name"),
             "owner_email": club.get("owner_email"),
             "created_at": club.get("created_at"),
+            "timezone": club.get("timezone") or "Asia/Kolkata",
             "plan": subscription.get("plan"),
-            "trial_starts_at": subscription.get("starts_at"),
-            "trial_ends_at": subscription.get("ends_at"),
+            "trial_starts_at": trial_starts_at,
+            "trial_ends_at": trial_ends_at,
+            "trial_starts_at_display": trial_starts_at.astimezone(club_timezone).strftime("%d %b %Y") if trial_starts_at else None,
+            "trial_ends_at_display": trial_ends_at.astimezone(club_timezone).strftime("%d %b %Y") if trial_ends_at else None,
+            "trial_days_remaining": trial_days_remaining,
+            "trial_total_days": trial_total_days,
+            "trial_days_used": trial_days_used,
+            "trial_progress_percent": trial_progress_percent,
+            "subscription_status_label": "Suspended" if club.get("status") == "suspended" else "Lifetime" if is_lifetime else "Expired" if trial_days_remaining == -1 and subscription.get("status") == "trial" else "Active / Trial" if subscription.get("status") == "trial" else str(subscription.get("status") or club.get("subscription_status") or "Unknown").title(),
             "access_type": subscription.get("plan") or subscription.get("status"),
         })
     return result
@@ -811,6 +909,75 @@ async def device_session_logout(context=Depends(bind_tenant_database)):
     return {"ok": True}
 
 
+@app.get("/api/club/subscription")
+async def club_subscription_summary(request: Request):
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required")
+    token = authorization.split(" ", 1)[1].strip()
+    try:
+        claims = legacy_club_api.jwt.decode(
+            token,
+            legacy_club_api.JWT_SECRET,
+            algorithms=[legacy_club_api.JWT_ALG],
+        )
+    except legacy_club_api.jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    if claims.get("type") != "access" or claims.get("scope") != "club":
+        raise HTTPException(status_code=403, detail="Club access token required")
+    club_id, user_id = claims.get("club_id"), claims.get("sub")
+    if not isinstance(club_id, str) or not isinstance(user_id, str):
+        raise HTTPException(status_code=401, detail="Invalid token claims")
+
+    platform = get_platform_db()
+    session_id = claims.get("session_id")
+    if session_id:
+        session = await platform.device_sessions.find_one(
+            {"session_id": session_id, "club_id": club_id, "user_id": user_id, "status": "active"},
+            {"_id": 1},
+        )
+        if not session:
+            raise HTTPException(status_code=401, detail="Device session is no longer active")
+
+    club = await platform.clubs.find_one(
+        {"_id": club_id},
+        {"_id": 0, "database_name": 1, "timezone": 1, "status": 1, "subscription_status": 1},
+    )
+    if not club:
+        raise HTTPException(status_code=401, detail="Club account not found")
+    database_name = str(club.get("database_name") or "")
+    if not re.fullmatch(r"club_[a-f0-9]{32}", database_name):
+        raise HTTPException(status_code=401, detail="Club account not found")
+    tenant_db = get_client()[database_name]
+    user = await tenant_db.users.find_one(
+        {"id": user_id, "status": "active"},
+        {"_id": 1},
+    )
+    if not user:
+        raise HTTPException(status_code=401, detail="User account is inactive")
+
+    subscription = await platform.subscriptions.find_one(
+        {"club_id": club_id},
+        {"_id": 0, "status": 1, "plan": 1, "starts_at": 1, "ends_at": 1},
+    )
+    now = datetime.now(timezone.utc)
+    summary = _build_subscription_summary(subscription, club, now)
+    if club.get("status") != "active":
+        summary.update({"status": "suspended", "status_label": "Suspended", "headline": "Club access suspended", "access_active": False})
+    elif subscription and not summary["access_active"] and summary["status"] != "lifetime":
+        # Persist expiry on the server; the browser never decides or writes subscription state.
+        await platform.subscriptions.update_one(
+            {"club_id": club_id},
+            {"$set": {"status": "expired", "updated_at": now}},
+        )
+        await platform.clubs.update_one(
+            {"_id": club_id},
+            {"$set": {"subscription_status": "expired", "updated_at": now}},
+        )
+    return summary
+
+
 @app.get("/api/club/me")
 async def club_me(context=Depends(bind_tenant_database)):
     platform = get_platform_db()
@@ -820,6 +987,12 @@ async def club_me(context=Depends(bind_tenant_database)):
             "_id": 0,
             "name": 1,
             "slug": 1,
+            "address": 1,
+            "city": 1,
+            "state": 1,
+            "postal_code": 1,
+            "country": 1,
+            "logo_data_url": 1,
             "timezone": 1,
             "status": 1,
             "subscription_status": 1,
@@ -828,6 +1001,10 @@ async def club_me(context=Depends(bind_tenant_database)):
             "credit_management_enabled": 1,
         },
     )
+    subscription = await platform.subscriptions.find_one(
+        {"club_id": context.club_id},
+        {"_id": 0, "status": 1, "plan": 1, "starts_at": 1, "ends_at": 1},
+    )
     tenant_db = legacy_club_api.db
     user = await tenant_db.users.find_one(
         {"id": context.user_id},
@@ -835,20 +1012,82 @@ async def club_me(context=Depends(bind_tenant_database)):
     )
     if not user:
         raise HTTPException(status_code=401, detail="User account is inactive")
+    now = datetime.now(timezone.utc)
     return {
         **user,
         "user_id": context.user_id,
         "club_id": context.club_id,
         "role": user.get("role", "staff"),
         "permissions": user.get("permissions") or {},
-        "database_name": context.database_name,
         "club": club,
         "club_name": (club or {}).get("name"),
+        "subscription": _build_subscription_summary(subscription, club, now),
         "module_access": {
             "bookings": (club or {}).get("bookings_enabled", True) is not False,
             "memberships": (club or {}).get("memberships_enabled", True) is not False,
             "credit_management": (club or {}).get("credit_management_enabled", True) is not False,
         },
+    }
+
+
+class ClubProfileUpdate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    address: str = Field(default="", max_length=240)
+    city: str = Field(default="", max_length=100)
+    state: str = Field(default="", max_length=100)
+    postal_code: str = Field(default="", max_length=20)
+    country: str = Field(default="India", max_length=80)
+    logo_data_url: str | None = Field(default=None, max_length=1_500_000)
+
+
+@app.patch("/api/club/me")
+async def update_club_profile(body: ClubProfileUpdate, context=Depends(bind_tenant_database)):
+    if context.role not in {"club_admin", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the club administrator can update club details.")
+
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(status_code=400, detail="Club name is required.")
+
+    logo = body.logo_data_url
+    if logo is not None and logo != "":
+        if not logo.startswith("data:image/") or ";base64," not in logo:
+            raise HTTPException(status_code=400, detail="Upload a valid image file.")
+        if len(logo) > 1_500_000:
+            raise HTTPException(status_code=413, detail="Club logo must be smaller than 1 MB.")
+    else:
+        logo = None
+
+    updates = {
+        "name": name,
+        "address": " ".join(body.address.split()),
+        "city": " ".join(body.city.split()),
+        "state": " ".join(body.state.split()),
+        "postal_code": body.postal_code.strip(),
+        "country": " ".join(body.country.split()),
+        "updated_at": datetime.now(timezone.utc),
+    }
+    if logo is not None:
+        updates["logo_data_url"] = logo
+
+    platform = get_platform_db()
+    result = await platform.clubs.update_one({"_id": context.club_id}, {"$set": updates})
+    if not result.matched_count:
+        raise HTTPException(status_code=404, detail="Club not found.")
+
+    await legacy_club_api.db.settings.update_one(
+        {"key": "saas_club_metadata"},
+        {"$set": {"key": "saas_club_metadata", "club_id": context.club_id, "club_name": name}},
+        upsert=True,
+    )
+    return {
+        "name": name,
+        "address": updates["address"],
+        "city": updates["city"],
+        "state": updates["state"],
+        "postal_code": updates["postal_code"],
+        "country": updates["country"],
+        "logo_data_url": logo,
     }
 
 
@@ -974,6 +1213,68 @@ async def saas_reset_password(body: legacy_club_api.ResetPasswordReq):
     await tenant_db.password_reset_tokens.delete_one({"_id": reset_record["_id"]})
     legacy_club_api.USER_CACHE.pop(reset_record["user_id"], None)
     return {"message": "Password updated successfully."}
+
+
+
+@app.get("/live-tv/display/{token}", response_class=HTMLResponse)
+async def live_tv_display_page(token: str):
+    if not token or len(token) > 200:
+        raise HTTPException(status_code=404, detail="Live TV screen not found")
+    # Static shell only; all display data comes from the allow-listed public API.
+    html = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b0a"><title>CueOps Live TV</title>
+<style>
+:root{color-scheme:dark;--bg:#090b0a;--panel:#121513;--panel2:#171b18;--line:#292f2b;--text:#f4f7f4;--muted:#9aa49d;--green:#20a45b;--green2:#4ade80;--amber:#f4b942;--red:#f87171}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Arial,sans-serif;min-height:100vh}header{height:88px;padding:0 clamp(20px,4vw,64px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:#0d100e;position:sticky;top:0;z-index:2}.brand{font-size:clamp(23px,2.7vw,38px);font-weight:800;letter-spacing:-.045em}.sub{margin-top:4px;color:var(--muted);font-size:13px}.live{display:flex;align-items:center;gap:9px;color:var(--green2);font-weight:800;font-size:13px;letter-spacing:.12em}.live:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--green2);box-shadow:0 0 0 5px #4ade801c}main{max-width:1800px;margin:auto;padding:clamp(22px,3vw,42px) clamp(20px,4vw,64px) 36px}.topline{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:28px}.eyebrow{color:var(--green2);font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}.section{margin-top:30px}.section:first-child{margin-top:0}h2{font-size:clamp(20px,2vw,28px);letter-spacing:-.025em;margin:0 0 16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px}.card{background:linear-gradient(145deg,#171c19,#111512);border:1px solid var(--line);border-radius:17px;padding:20px;min-height:148px;box-shadow:0 8px 24px #00000018}.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.card h3{font-size:clamp(19px,1.8vw,26px);letter-spacing:-.025em;margin:0 0 8px}.muted{color:var(--muted);font-size:14px;line-height:1.55}.status{display:inline-flex;align-items:center;border-radius:999px;padding:6px 10px;font-size:11px;font-weight:800;letter-spacing:.055em;text-transform:uppercase;white-space:nowrap}.available{color:var(--green2);background:#123b27;border:1px solid #1e6941}.in_use{color:var(--amber);background:#3b2b12;border:1px solid #6d4c19}.unavailable{color:#fca5a5;background:#3b2020;border:1px solid #713434}.timer-label{margin-top:14px;color:var(--muted);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.14em}.live-timer{font-variant-numeric:tabular-nums;font-size:clamp(25px,2.4vw,34px);font-weight:850;letter-spacing:.025em;color:var(--amber);margin-top:3px}.pill{display:inline-flex;border:1px solid var(--line);background:#0d110e;border-radius:9px;padding:6px 9px;color:#c4cdc6;font-size:11px;margin:12px 5px 0 0}.price{font-size:22px;font-weight:800;color:var(--green2);margin-top:8px}.empty{border:1px dashed #343c36;border-radius:14px;color:var(--muted);padding:22px;text-align:center}.footer{display:flex;justify-content:flex-end;color:#78847b;font-size:11px;margin-top:25px}.hidden{display:none!important}@media(max-width:640px){header{height:76px;padding:0 18px}main{padding:22px 16px 28px}.card{padding:17px;min-height:130px}.topline{align-items:flex-start;flex-direction:column}.live{font-size:11px}}
+</style></head><body>
+<header><div><div id="club" class="brand">CueOps</div><div id="tv" class="sub">Live club status</div></div><div class="live">LIVE</div></header>
+<main><div class="topline"><div><div class="eyebrow">Club activity</div><div class="sub">Live table availability and current offers</div></div><div id="screen-status" class="pill">Connecting…</div></div>
+<section id="tables-section" class="section"><h2>Table status</h2><div id="tables" class="grid"><div class="empty">Connecting to club display…</div></div></section>
+<section id="sessions-section" class="section"><h2>Running sessions</h2><div id="sessions" class="grid"></div></section>
+<section id="pricing-section" class="section hidden"><h2>Game pricing</h2><div id="pricing" class="grid"></div></section>
+<section id="snacks-section" class="section hidden"><h2>Snacks & menu</h2><div id="snacks" class="grid"></div></section>
+<section id="memberships-section" class="section hidden"><h2>Membership packages</h2><div id="memberships" class="grid"></div></section>
+<section id="offers-section" class="section hidden"><h2>Happy Hours & offers</h2><div id="offers" class="grid"></div></section>
+<div id="updated" class="footer"></div></main>
+<script>
+const token=__TOKEN__;const apiPath="/api/public/live-tv/"+encodeURIComponent(token);const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));const gameName=v=>String(v||"").replaceAll("_"," ").replace(/\\b\\w/g,c=>c.toUpperCase());const timers=new Map();const fmt=n=>{n=Math.max(0,Math.floor(Number(n)||0));return [Math.floor(n/3600),Math.floor(n%3600/60),n%60].map(x=>String(x).padStart(2,"0")).join(":")};function syncTimers(rows){timers.clear();(rows||[]).forEach(s=>{if(s.duration_seconds!=null)timers.set(String(s.table_id),{elapsed:Number(s.duration_seconds)||0,at:Date.now(),paused:!!s.is_paused})});tick()}function tick(){document.querySelectorAll("[data-timer]").forEach(el=>{const t=timers.get(el.dataset.timer);if(t)el.textContent=fmt(t.elapsed+(t.paused?0:Math.floor((Date.now()-t.at)/1000)))})}const show=(id,yes)=>document.getElementById(id).classList.toggle("hidden",!yes);function timerMarkup(s){return s.duration_seconds==null?"":`<div class="timer-label">${s.is_paused?"Paused duration":"Live duration"}</div><div class="live-timer" data-timer="${esc(s.table_id)}">${fmt(s.duration_seconds)}</div>`}
+async function refresh(){try{const r=await fetch(apiPath,{cache:"no-store"});if(!r.ok)throw Error("This display link is invalid or has been revoked.");const d=await r.json();document.getElementById("club").textContent=d.club_name||"CueOps";document.getElementById("tv").textContent=(d.tv_number||"")+" · "+(d.tv_name||"Live TV");document.getElementById("screen-status").textContent="Updated live";const sessions=d.running_sessions||[];const sm=new Map(sessions.map(s=>[s.table_id,s]));syncTimers(sessions);const tables=d.tables||[];document.getElementById("tables").innerHTML=tables.length?tables.map(t=>{const s=sm.get(t.id),st=t.status||"available";return `<article class="card"><div class="card-head"><div><h3>${esc(t.table_name||("Table "+t.table_number))}</h3><div class="muted">#${esc(t.table_number)} · ${esc((t.game_types||[]).map(gameName).join(" / "))}</div></div><span class="status ${esc(st)}">${st==="in_use"?"Running":st==="available"?"Available":"Unavailable"}</span></div>${s?timerMarkup(s):""}${s?.customer_name?`<div class="muted">Customer: ${esc(s.customer_name)}</div>`:""}${s?.session_amount!=null?`<div class="muted">Session amount: ₹${esc(s.session_amount)}</div>`:""}</article>`}).join(""):'<div class="empty">No selected tables to display.</div>';show("sessions-section",sessions.length>0);document.getElementById("sessions").innerHTML=sessions.map(s=>`<article class="card"><h3>${esc(s.table_name||"Running session")}</h3><div class="muted">${esc(gameName(s.game_type))}</div>${timerMarkup(s)}${s.customer_name?`<div class="muted">Customer: ${esc(s.customer_name)}</div>`:""}${s.session_amount!=null?`<div class="muted">Amount: ₹${esc(s.session_amount)}</div>`:""}</article>`).join("");const p=d.game_pricing||{},pr=Object.entries(p);show("pricing-section",pr.length>0);document.getElementById("pricing").innerHTML=pr.map(([g,c])=>{const vals=[];if(c.players)Object.entries(c.players).forEach(([n,v])=>vals.push(`${n} player(s): ₹${esc(v)}`));if(c.package_30!=null)vals.push(`30 min: ₹${esc(c.package_30)}`);if(c.package_60!=null)vals.push(`60 min: ₹${esc(c.package_60)}`);if(c.hourly_rate!=null)vals.push(`Hourly: ₹${esc(c.hourly_rate)}`);return `<article class="card"><h3>${esc(gameName(g))}</h3><div class="muted">${vals.join("<br>")||"Pricing not configured"}</div></article>`}).join("");const snacks=d.snacks||[];show("snacks-section",snacks.length>0);document.getElementById("snacks").innerHTML=snacks.map(s=>`<article class="card"><h3>${esc(s.name)}</h3><div class="muted">${esc(s.category||"")}</div><div class="price">₹${esc(s.price)}</div></article>`).join("");const mem=d.membership_packages||[];show("memberships-section",mem.length>0);document.getElementById("memberships").innerHTML=mem.map(m=>`<article class="card"><h3>${esc(m.name)}</h3><div class="price">₹${esc(m.price)}</div><div class="muted">${esc(m.description||"")}</div><div class="muted">${esc(m.validity_days||"")} days validity</div></article>`).join("");const offers=d.happy_hours||[];show("offers-section",offers.length>0);document.getElementById("offers").innerHTML=offers.map(o=>`<article class="card"><h3>${esc(o.name)}</h3><div class="price">${o.discount_type==="percent"?esc(o.discount_value)+"% off":"₹"+esc(o.discount_value)+" off"}</div><div class="muted">${esc((o.games||[]).join(", "))}</div><span class="pill">${esc(o.start_time)} – ${esc(o.end_time)}</span></article>`).join("");document.getElementById("updated").textContent="Last updated "+new Date(d.updated_at).toLocaleTimeString()}catch(e){document.getElementById("screen-status").textContent="Connection issue";document.getElementById("tables").innerHTML=`<div class="empty">${esc(e.message||"Unable to load this display.")}</div>`}}
+refresh();setInterval(refresh,5000);setInterval(tick,1000);
+</script></body></html>"""
+    return HTMLResponse(content=html.replace("__TOKEN__", json.dumps(token)))
+
+
+@app.get("/api/public/live-tv/{token}")
+async def public_live_tv_snapshot(token: str):
+    """Unauthenticated, read-only display endpoint using a high-entropy revocable token."""
+    if not token or len(token) > 200:
+        raise HTTPException(status_code=404, detail="Live TV screen not found")
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    platform = get_platform_db()
+    token_record = await platform.live_tv_tokens.find_one(
+        {"token_hash": token_hash, "status": "active"},
+        {"_id": 0, "club_id": 1, "tv_id": 1},
+    )
+    if not token_record:
+        raise HTTPException(status_code=404, detail="Live TV screen not found")
+    try:
+        tenant_db = await legacy_club_api.get_database_for_club(token_record["club_id"])
+    except (LookupError, PermissionError):
+        raise HTTPException(status_code=404, detail="Live TV screen not found")
+    tv = await tenant_db.live_tvs.find_one(
+        {"id": token_record["tv_id"], "status": "active"},
+        {"_id": 0, "id": 1, "tv_number": 1, "name": 1, "games": 1,
+         "table_ids": 1, "display": 1, "session_fields": 1},
+    )
+    if not tv:
+        raise HTTPException(status_code=404, detail="Live TV screen not found")
+    club = await platform.clubs.find_one(
+        {"_id": token_record["club_id"]},
+        {"_id": 0, "name": 1},
+    ) or {}
+    return await legacy_club_api.build_live_tv_public_snapshot(
+        tenant_db, tv, club.get("name") or "CueOps"
+    )
+
 
 # Reuse the existing club-management business routes while forcing every
 # mounted route through verified tenant authentication. Public legacy login,

@@ -22,15 +22,19 @@ import secrets
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import calendar
+import io
 from typing import List, Optional, Dict
 
 import bcrypt
 import jwt
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query, WebSocket, WebSocketDisconnect, Body
+from fastapi.responses import Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr, field_validator
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill, Alignment
 
 # ---- DB ----
 # The SaaS entrypoint imports this module only as a legacy route collection.
@@ -487,7 +491,7 @@ class SnackIn(BaseModel):
     name: str
     category: str
     price: float = Field(ge=0, allow_inf_nan=False)
-    stock_quantity: int = Field(default=0, ge=0)
+    stock_quantity: int = Field(default=10, ge=0)
     image_url: Optional[str] = None
 
     @field_validator("name", "category", mode="before")
@@ -504,7 +508,7 @@ class SnackUpdate(BaseModel):
     name: Optional[str] = None
     category: Optional[str] = None
     price: Optional[float] = None
-    stock_quantity: Optional[int] = None
+    stock_quantity: Optional[int] = Field(default=None, ge=0)
     image_url: Optional[str] = None
 
 class CategoryIn(BaseModel):
@@ -513,6 +517,7 @@ class CategoryIn(BaseModel):
 class SessionStart(BaseModel):
     table_id: str
     customer_name: Optional[str] = ""
+    player_names: List[str] = Field(default_factory=list, max_length=6)
     notes: Optional[str] = ""
     billing_type: Literal["normal", "membership"] = "normal"
     membership_id: Optional[str] = None
@@ -522,6 +527,58 @@ class SessionStart(BaseModel):
     duration_minutes: Optional[int] = Field(default=30, ge=1, le=1440)
     game_type: Optional[str] = None
     billing_mode: Optional[Literal["fixed_duration", "time_based"]] = None
+    happy_hours_decision: Optional[Literal["apply", "skip", "none"]] = None
+
+    @field_validator("player_names", mode="before")
+    @classmethod
+    def clean_player_names(cls, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("Player names must be a list")
+        return [str(name or "").strip() for name in value]
+
+class HappyHoursPackageIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    game_ids: List[str] = Field(min_items=1)
+    discount_type: Literal["percent", "fixed"]
+    discount_value: float = Field(gt=0)
+    weekdays: List[int] = Field(min_items=1)
+    start_time: str
+    end_time: str
+    is_active: bool = True
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, value):
+        if any(day < 0 or day > 6 for day in value):
+            raise ValueError("Weekdays must be between 0 (Monday) and 6 (Sunday)")
+        if len(set(value)) != len(value):
+            raise ValueError("Duplicate weekdays are not allowed")
+        return sorted(value)
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def validate_time(cls, value):
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+            raise ValueError("Time must use HH:MM format")
+        return value
+
+    @field_validator("discount_value")
+    @classmethod
+    def validate_discount_value(cls, value, info):
+        if info.data.get("discount_type") == "percent" and value > 100:
+            raise ValueError("Percentage discount cannot exceed 100")
+        return round(float(value), 2)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Package name is required")
+        return value
+
 
 class TimerExtend(BaseModel):
     duration_minutes: int = Field(ge=1, le=1440)
@@ -572,6 +629,8 @@ class FoodOrderCreate(BaseModel):
 
 class FoodOrderAttach(BaseModel):
     table_id: str
+    customer_name: Optional[str] = ""
+    player_names: List[str] = Field(default_factory=list, max_length=6)
     # PS5 is a valid game type when starting a session from a food order.
     game_type: Optional[str] = None
     billing_mode: Optional[Literal["fixed_duration", "time_based"]] = None
@@ -582,6 +641,16 @@ class FoodOrderAttach(BaseModel):
     player_count: Optional[int] = Field(default=2, ge=1, le=6)
     rd_selected: bool = False
     duration_minutes: Optional[int] = Field(default=30, ge=1, le=1440)
+    happy_hours_decision: Optional[Literal["apply", "skip", "none"]] = None
+
+    @field_validator("player_names", mode="before")
+    @classmethod
+    def clean_player_names(cls, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("Player names must be a list")
+        return [str(name or "").strip() for name in value]
 
 class FreezeSnapshot(BaseModel):
     end_time: str
@@ -1417,6 +1486,113 @@ async def list_games(user=Depends(require_permission("view_settings"))):
 
 
 
+@api.get("/happy-hours")
+async def list_happy_hours(user=Depends(require_permission("view_settings"))):
+    return await db.happy_hours.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+async def _validate_happy_hours_games(game_ids: List[str]):
+    normalized_ids = list(dict.fromkeys(str(game_id).strip() for game_id in game_ids if str(game_id).strip()))
+    if not normalized_ids:
+        raise HTTPException(status_code=400, detail="Select at least one game")
+    games = await db.games.find(
+        {"id": {"$in": normalized_ids}, "status": "active"},
+        {"_id": 0, "id": 1},
+    ).to_list(500)
+    if len(games) != len(normalized_ids):
+        raise HTTPException(status_code=400, detail="One or more selected games are inactive or unavailable")
+    return normalized_ids
+
+
+async def _validate_happy_hours_schedule(
+    game_ids: List[str], weekdays: List[int], start_time: str,
+    end_time: str, is_active: bool, exclude_package_id: Optional[str] = None,
+):
+    """Prevent ambiguous active packages for the same game/day/time."""
+    if not is_active:
+        return
+    query = {"is_active": True, "game_ids": {"$in": game_ids}}
+    if exclude_package_id:
+        query["id"] = {"$ne": exclude_package_id}
+    existing = await db.happy_hours.find(query, {"_id": 0}).to_list(1000)
+    for package in existing:
+        shared_days = set(weekdays).intersection(package.get("weekdays") or [])
+        if not shared_days:
+            continue
+        existing_start = package.get("start_time", "00:00")
+        existing_end = package.get("end_time", "00:00")
+        if start_time < existing_end and existing_start < end_time:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Schedule overlaps with the active package '{package.get('name', 'Unnamed')}' "
+                    "for at least one selected game and day. Change the days or times."
+                ),
+            )
+
+
+@api.post("/happy-hours", status_code=201)
+async def create_happy_hours(
+    body: HappyHoursPackageIn,
+    user=Depends(require_permission("settings_update")),
+):
+    if body.start_time >= body.end_time:
+        raise HTTPException(status_code=400, detail="End time must be later than start time")
+    game_ids = await _validate_happy_hours_games(body.game_ids)
+    await _validate_happy_hours_schedule(
+        game_ids, body.weekdays, body.start_time, body.end_time, body.is_active
+    )
+    now = iso(now_utc())
+    package = body.model_dump()
+    package.update({
+        "id": str(uuid.uuid4()),
+        "game_ids": game_ids,
+        "created_at": now,
+        "updated_at": now,
+        "created_by": user["id"],
+        "updated_by": user["id"],
+    })
+    await db.happy_hours.insert_one(package.copy())
+    return package
+
+
+@api.put("/happy-hours/{package_id}")
+async def update_happy_hours(
+    package_id: str,
+    body: HappyHoursPackageIn,
+    user=Depends(require_permission("settings_update")),
+):
+    existing = await db.happy_hours.find_one({"id": package_id}, {"_id": 0})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Happy Hours package not found")
+    if body.start_time >= body.end_time:
+        raise HTTPException(status_code=400, detail="End time must be later than start time")
+    game_ids = await _validate_happy_hours_games(body.game_ids)
+    await _validate_happy_hours_schedule(
+        game_ids, body.weekdays, body.start_time, body.end_time, body.is_active,
+        exclude_package_id=package_id,
+    )
+    updates = body.model_dump()
+    updates.update({
+        "game_ids": game_ids,
+        "updated_at": iso(now_utc()),
+        "updated_by": user["id"],
+    })
+    await db.happy_hours.update_one({"id": package_id}, {"$set": updates})
+    return {**existing, **updates, "id": package_id}
+
+
+@api.delete("/happy-hours/{package_id}")
+async def delete_happy_hours(
+    package_id: str,
+    user=Depends(require_permission("settings_update")),
+):
+    result = await db.happy_hours.delete_one({"id": package_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Happy Hours package not found")
+    return {"message": "Happy Hours package deleted", "id": package_id}
+
+
 @api.post("/games", status_code=201)
 async def create_game(
     payload: dict = Body(...),
@@ -1805,6 +1981,131 @@ class PasswordResetAdmin(BaseModel):
 
 class UserNameUpdate(BaseModel):
     name: str
+
+
+class SelfProfileUpdate(BaseModel):
+    name: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class UserPreferencesUpdate(BaseModel):
+    timezone: str = "Asia/Kolkata"
+    date_format: str = "DD/MM/YYYY"
+    time_format: str = "12h"
+    theme: str = "dark"
+    language: str = "en"
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except Exception:
+            raise ValueError("Choose a valid IANA timezone")
+        return value
+
+    @field_validator("date_format")
+    @classmethod
+    def validate_date_format(cls, value: str) -> str:
+        if value not in {"DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD MMM YYYY", "MMM DD, YYYY"}:
+            raise ValueError("Unsupported date format")
+        return value
+
+    @field_validator("time_format")
+    @classmethod
+    def validate_time_format(cls, value: str) -> str:
+        if value not in {"12h", "24h"}:
+            raise ValueError("Unsupported time format")
+        return value
+
+    @field_validator("theme")
+    @classmethod
+    def validate_theme(cls, value: str) -> str:
+        if value not in {"dark", "light", "system"}:
+            raise ValueError("Unsupported theme")
+        return value
+
+    @field_validator("language")
+    @classmethod
+    def validate_language(cls, value: str) -> str:
+        # Keep this allow-list aligned with src/i18n.js.
+        normalized = value.strip().lower()
+        if normalized not in {"en", "hi"}:
+            raise ValueError("Unsupported language. Choose English or Hindi.")
+        return normalized
+
+
+@api.put("/profile/me")
+async def update_my_profile(body: SelfProfileUpdate, user=Depends(get_current_user)):
+    name = " ".join((body.name or "").strip().split())
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    if len(name) > 60:
+        raise HTTPException(status_code=400, detail="Name must be 60 characters or fewer")
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"name": name, "updated_at": iso(now_utc())}},
+    )
+    _invalidate_user_cache(user["id"])
+    updated = await db.users.find_one(
+        {"id": user["id"]}, {"_id": 0, "password_hash": 0}
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="User not found")
+    if updated.get("role") == "admin":
+        updated["permissions"] = {key: True for key in ALL_PERMISSIONS}
+    else:
+        updated["permissions"] = normalize_permissions(updated.get("permissions"))
+    if SAAS_MODE:
+        updated["club_id"] = user.get("club_id")
+    return updated
+
+
+@api.put("/auth/change-password")
+async def change_my_password(body: ChangePasswordRequest, user=Depends(get_current_user)):
+    target = await db.users.find_one({"id": user["id"]})
+    if not target or not verify_password(body.current_password, target.get("password_hash", "")):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    validate_password_strength(body.new_password)
+    if body.current_password == body.new_password:
+        raise HTTPException(status_code=400, detail="New password must be different")
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"password_hash": hash_password(body.new_password), "updated_at": iso(now_utc())}},
+    )
+    _invalidate_user_cache(user["id"])
+    return {"ok": True, "message": "Password changed successfully"}
+
+
+@api.get("/settings/preferences")
+async def get_my_preferences(user=Depends(get_current_user)):
+    saved = await db.settings.find_one(
+        {"key": "user_preferences", "user_id": user["id"]},
+        {"_id": 0, "value": 1},
+    )
+    value = (saved or {}).get("value") or {
+        "timezone": "Asia/Kolkata", "date_format": "DD/MM/YYYY",
+        "time_format": "12h", "theme": "dark", "language": "en"
+    }
+    # Normalize legacy preferences from the former 23-language selector.
+    if value.get("language") not in {"en", "hi"}:
+        value["language"] = "en"
+    return value
+
+
+@api.put("/settings/preferences")
+async def update_my_preferences(body: UserPreferencesUpdate, user=Depends(get_current_user)):
+    value = body.model_dump()
+    await db.settings.update_one(
+        {"key": "user_preferences", "user_id": user["id"]},
+        {"$set": {"key": "user_preferences", "user_id": user["id"], "value": value, "updated_at": iso(now_utc())}},
+        upsert=True,
+    )
+    return value
 
 @api.put("/users/{user_id}/password")
 async def admin_reset_password(user_id: str, body: PasswordResetAdmin, user=Depends(require_admin)):
@@ -2951,6 +3252,461 @@ async def delete_snack(snack_id: str, user=Depends(require_permission("snacks_de
     res = await db.snacks.delete_one({"id": snack_id})
     return {"deleted": res.deleted_count}
 
+
+
+# ---- Live TV configuration and public display data ----
+LIVE_TV_DISPLAY_KEYS = {
+    "available_tables", "running_sessions", "game_pricing",
+    "snacks_menu", "membership_packages", "happy_hours",
+}
+LIVE_TV_SESSION_FIELD_KEYS = {
+    "table_name", "game_type", "duration", "customer_name", "session_amount",
+}
+
+
+class LiveTVConfigIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+    games: List[str] = Field(min_length=1, max_length=100)
+    table_ids: List[str] = Field(min_length=1, max_length=200)
+    display: Dict[str, bool] = Field(default_factory=dict)
+    session_fields: Dict[str, bool] = Field(default_factory=dict)
+
+
+def _live_tv_clean_config(body: LiveTVConfigIn) -> dict:
+    name = " ".join(body.name.split())
+    games = list(dict.fromkeys(str(game).strip().lower() for game in body.games))
+    table_ids = list(dict.fromkeys(str(table_id).strip() for table_id in body.table_ids))
+    if not name:
+        raise HTTPException(status_code=400, detail="TV name is required")
+    if not games or any(not game or len(game) > 100 for game in games):
+        raise HTTPException(status_code=400, detail="Select valid games")
+    if not table_ids or any(not table_id or len(table_id) > 100 for table_id in table_ids):
+        raise HTTPException(status_code=400, detail="Select at least one valid table")
+    display = {key: bool(body.display.get(key, False)) for key in LIVE_TV_DISPLAY_KEYS}
+    session_fields = {
+        key: bool(body.session_fields.get(key, False))
+        for key in LIVE_TV_SESSION_FIELD_KEYS
+    }
+    # Privacy defaults are enforced server-side, even if an old/malicious client omits them.
+    session_fields.setdefault("customer_name", False)
+    session_fields.setdefault("session_amount", False)
+    return {
+        "name": name,
+        "games": games,
+        "table_ids": table_ids,
+        "display": display,
+        "session_fields": session_fields,
+    }
+
+
+def _live_tv_game_key(value: str) -> str:
+    return re.sub(r"\s+", "_", str(value or "").strip().casefold())
+
+
+def _live_tv_table_games(table: dict) -> list[str]:
+    """Resolve supported games for both current and legacy table records."""
+    raw_games = table.get("supported_games")
+    if not raw_games:
+        game_type = table.get("game_type")
+        if game_type:
+            raw_games = [game_type]
+        elif table.get("table_size") in ("ps", "ps5"):
+            raw_games = ["ps5"]
+        elif table.get("table_size") == "small":
+            raw_games = ["pool", "mini_snooker"]
+        elif table.get("table_size") in ("large", "medium"):
+            raw_games = ["snooker"]
+        else:
+            raw_games = []
+    if table.get("game_type") == "ps5" or table.get("table_size") in ("ps", "ps5"):
+        raw_games = ["ps5"]
+    return list(dict.fromkeys(_live_tv_game_key(game) for game in raw_games if game))
+
+
+def _live_tv_table_status(table: dict, has_session: bool = False) -> str:
+    """Normalize Table Management statuses for the customer-facing display."""
+    if has_session:
+        return "in_use"
+    status = str(table.get("status") or "available").strip().casefold()
+    # `active` is retained only for compatibility with older table records.
+    if status in {"available", "active"}:
+        return "available"
+    return "unavailable"
+
+
+async def _live_tv_available_games():
+    rows = await db.games.find(
+        {"status": {"$ne": "inactive"}},
+        {"_id": 0, "id": 1, "name": 1, "normalized_name": 1, "status": 1},
+    ).sort("created_at", 1).to_list(1000)
+    result = []
+    seen = set()
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        key = _live_tv_game_key(row.get("normalized_name") or name)
+        if not name or not key or key in seen:
+            continue
+        seen.add(key)
+        result.append({"value": key, "label": name})
+    return result
+
+
+async def _live_tv_validate_tables(config: dict):
+    available_games = await _live_tv_available_games()
+    available_keys = {item["value"] for item in available_games}
+    if any(game not in available_keys for game in config["games"]):
+        raise HTTPException(status_code=400, detail="One or more selected games are inactive or unavailable in Game Management")
+
+    tables = await db.tables.find(
+        {"id": {"$in": config["table_ids"]}},
+        {"_id": 0, "id": 1, "table_name": 1, "table_number": 1, "game_type": 1, "supported_games": 1, "table_size": 1},
+    ).to_list(len(config["table_ids"]))
+    table_map = {table["id"]: table for table in tables}
+    if len(table_map) != len(config["table_ids"]):
+        raise HTTPException(status_code=400, detail="One or more selected tables no longer exist in this club")
+    selected_games = {_live_tv_game_key(game) for game in config["games"]}
+    for table in tables:
+        table_games = set(_live_tv_table_games(table))
+        if not table_games.intersection(selected_games):
+            raise HTTPException(
+                status_code=400,
+                detail="A selected table does not support any of the selected games",
+            )
+
+
+@api.get("/live-tv/options")
+async def live_tv_options(user=Depends(require_permission("settings_update"))):
+    games = await _live_tv_available_games()
+    tables = await db.tables.find(
+        {},
+        {"_id": 0, "id": 1, "table_name": 1, "table_number": 1, "game_type": 1,
+         "supported_games": 1, "table_size": 1, "table_type_name": 1, "status": 1},
+    ).sort("table_number", 1).to_list(1000)
+    # Only return tables that currently support at least one active Game Management entry.
+    active_game_keys = {game["value"] for game in games}
+    available_tables = []
+    for table in tables:
+        supported = _live_tv_table_games(table)
+        if any(game in active_game_keys for game in supported):
+            table["supported_games"] = supported
+            available_tables.append(table)
+    return {"games": games, "tables": available_tables}
+
+
+def _live_tv_public_url(token: str, request: Request) -> str:
+    return f"{str(request.base_url).rstrip('/')}/live-tv/display/{token}"
+
+
+@api.get("/live-tv")
+async def list_live_tvs(request: Request, user=Depends(require_permission("settings_update"))):
+    rows = await db.live_tvs.find(
+        {"status": {"$ne": "deleted"}},
+        {"_id": 0, "id": 1, "tv_number": 1, "name": 1, "games": 1,
+         "table_ids": 1, "display": 1, "session_fields": 1, "status": 1,
+         "public_token": 1, "public_url": 1, "created_at": 1, "updated_at": 1},
+    ).sort("created_at", -1).to_list(200)
+    for row in rows:
+        row["public_url"] = row.get("public_url")
+        row.pop("public_token", None)
+    return rows
+
+
+@api.post("/live-tv")
+async def create_live_tv(body: LiveTVConfigIn, request: Request, user=Depends(require_permission("settings_update"))):
+    config = _live_tv_clean_config(body)
+    await _live_tv_validate_tables(config)
+    await db.live_tvs.create_index("id", unique=True, name="uq_live_tv_id")
+    await db.live_tvs.create_index("tv_number", unique=True, name="uq_live_tv_number")
+
+    counter = await db.counters.find_one_and_update(
+        {"_id": "live_tv_sequence"},
+        {"$inc": {"sequence": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    tv_number = f"TV-{int(counter['sequence']):02d}"
+    tv_id = str(uuid.uuid4())
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = now_utc()
+
+    public_url = _live_tv_public_url(raw_token, request)
+    record = {
+        "id": tv_id,
+        "tv_number": tv_number,
+        "public_url": public_url,
+        **config,
+        "status": "active",
+        "public_token": raw_token,
+        "created_at": iso(now),
+        "updated_at": iso(now),
+        "created_by": user.get("id"),
+    }
+    await db.live_tvs.insert_one(record)
+    if SAAS_MODE:
+        from saas_core.database import get_platform_db
+        metadata = await db.settings.find_one(
+            {"key": "saas_club_metadata"}, {"_id": 0, "club_id": 1}
+        )
+        club_id = (metadata or {}).get("club_id")
+        if not club_id:
+            await db.live_tvs.delete_one({"id": tv_id})
+            raise HTTPException(status_code=500, detail="Club metadata is missing")
+        try:
+            await get_platform_db().live_tv_tokens.insert_one({
+                "token_hash": token_hash,
+                "club_id": club_id,
+                "tv_id": tv_id,
+                "status": "active",
+                "created_at": now,
+            })
+        except Exception:
+            await db.live_tvs.delete_one({"id": tv_id})
+            raise
+
+    return {
+        "id": tv_id,
+        "tv_number": tv_number,
+        "name": config["name"],
+        "games": config["games"],
+        "table_ids": config["table_ids"],
+        "display": config["display"],
+        "session_fields": config["session_fields"],
+        "status": "active",
+        "public_url": public_url,
+        "created_at": iso(now),
+    }
+
+
+@api.put("/live-tv/{tv_id}")
+async def update_live_tv(tv_id: str, body: LiveTVConfigIn, user=Depends(require_permission("settings_update"))):
+    config = _live_tv_clean_config(body)
+    await _live_tv_validate_tables(config)
+    result = await db.live_tvs.update_one(
+        {"id": tv_id, "status": {"$ne": "deleted"}},
+        {"$set": {**config, "updated_at": iso(now_utc())}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="TV configuration not found")
+    return {"ok": True, "updated": True}
+
+
+@api.delete("/live-tv/{tv_id}")
+async def delete_live_tv(tv_id: str, user=Depends(require_permission("settings_update"))):
+    tv = await db.live_tvs.find_one({"id": tv_id, "status": {"$ne": "deleted"}}, {"_id": 0, "id": 1, "public_token": 1})
+    if not tv:
+        raise HTTPException(status_code=404, detail="TV configuration not found")
+    await db.live_tvs.update_one(
+        {"id": tv_id},
+        {"$set": {"status": "deleted", "public_token": None, "updated_at": iso(now_utc())}},
+    )
+    if SAAS_MODE and tv.get("public_token"):
+        from saas_core.database import get_platform_db
+        token_hash = hashlib.sha256(tv["public_token"].encode("utf-8")).hexdigest()
+        await get_platform_db().live_tv_tokens.update_one(
+            {"token_hash": token_hash},
+            {"$set": {"status": "revoked", "revoked_at": now_utc()}},
+        )
+    return {"ok": True, "deleted": True}
+
+
+@api.post("/live-tv/{tv_id}/rotate-link")
+async def rotate_live_tv_link(tv_id: str, request: Request, user=Depends(require_permission("settings_update"))):
+    tv = await db.live_tvs.find_one(
+        {"id": tv_id, "status": "active"},
+        {"_id": 0, "id": 1, "public_token": 1},
+    )
+    if not tv:
+        raise HTTPException(status_code=404, detail="Active TV configuration not found")
+    if not SAAS_MODE:
+        raise HTTPException(status_code=501, detail="Public TV links are available in SaaS mode")
+    from saas_core.database import get_platform_db
+    platform = get_platform_db()
+    old_token = tv.get("public_token")
+    if old_token:
+        old_hash = hashlib.sha256(old_token.encode("utf-8")).hexdigest()
+        await platform.live_tv_tokens.update_one(
+            {"token_hash": old_hash},
+            {"$set": {"status": "revoked", "revoked_at": now_utc()}},
+        )
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    metadata = await db.settings.find_one({"key": "saas_club_metadata"}, {"_id": 0, "club_id": 1})
+    club_id = (metadata or {}).get("club_id")
+    if not club_id:
+        raise HTTPException(status_code=500, detail="Club metadata is missing")
+    await platform.live_tv_tokens.insert_one({
+        "token_hash": token_hash, "club_id": club_id, "tv_id": tv_id,
+        "status": "active", "created_at": now_utc(),
+    })
+    public_url = _live_tv_public_url(raw_token, request)
+    await db.live_tvs.update_one(
+        {"id": tv_id},
+        {"$set": {"public_token": raw_token, "public_url": public_url, "updated_at": iso(now_utc())}},
+    )
+    return {"id": tv_id, "public_url": public_url}
+
+
+async def build_live_tv_public_snapshot(tenant_db, tv: dict, club_name: str) -> dict:
+    """Build a strictly allow-listed public payload; never return raw session/customer documents."""
+    selected_ids = tv.get("table_ids") or []
+    tables = await tenant_db.tables.find(
+        {"id": {"$in": selected_ids}},
+        {"_id": 0, "id": 1, "table_number": 1, "table_name": 1,
+         "status": 1, "game_type": 1, "supported_games": 1,
+         "table_size": 1, "hourly_rate": 1},
+    ).sort("table_number", 1).to_list(len(selected_ids))
+    active_sessions = await tenant_db.sessions.find(
+        {"status": "active", "table_id": {"$in": selected_ids}},
+        {"_id": 0, "id": 1, "table_id": 1, "game_type": 1, "start_time": 1,
+         "duration_minutes": 1, "is_paused": 1, "paused_seconds": 1,
+         "pause_started_at": 1, "customer_name": 1, "table_amount": 1, "rate_used": 1,
+         "billing_type": 1, "membership_extra_player_charge": 1,
+         "game_timer_enabled": 1, "game_billing_segments": 1, "test_time_multiplier": 1},
+    ).to_list(len(selected_ids))
+    sessions_by_table = {row.get("table_id"): row for row in active_sessions}
+    display = tv.get("display") or {}
+    fields = tv.get("session_fields") or {}
+    output_tables = []
+    running = []
+
+    now = datetime.now(timezone.utc)
+    for table in tables:
+        table_games = _live_tv_table_games(table)
+        selected_game_keys = {_live_tv_game_key(game) for game in (tv.get("games") or [])}
+        selected_games = [game for game in table_games if game in selected_game_keys]
+        if not selected_games:
+            continue
+        session = sessions_by_table.get(table["id"])
+        normalized_status = _live_tv_table_status(table, has_session=bool(session))
+        table_item = {
+            "id": table["id"],
+            "table_number": table.get("table_number"),
+            "table_name": table.get("table_name") or f"Table {table.get('table_number', '')}",
+            "game_types": selected_games,
+            "status": normalized_status,
+        }
+        if display.get("available_tables") and normalized_status == "available":
+            output_tables.append(table_item)
+        elif display.get("running_sessions") and session:
+            output_tables.append(table_item)
+
+        if session and display.get("running_sessions"):
+            session_item = {"table_id": table["id"]}
+            if fields.get("table_name"):
+                session_item["table_name"] = table_item["table_name"]
+            if fields.get("game_type"):
+                session_item["game_type"] = session.get("game_type") or selected_games[0]
+            if fields.get("duration"):
+                try:
+                    # Match the timer source used by the Tables/Active Sessions
+                    # screen. Game-timer sessions must use their billing segments
+                    # (not the session's original start_time), because extensions,
+                    # countdown blocks and pauses are tracked per segment.
+                    if session.get("game_timer_enabled"):
+                        timer_summary = _game_timer_segment_summary(session, now)
+                        elapsed = int(timer_summary["duration_seconds"])
+                    else:
+                        started = datetime.fromisoformat(str(session.get("start_time")).replace("Z", "+00:00"))
+                        if started.tzinfo is None:
+                            started = started.replace(tzinfo=timezone.utc)
+                        elapsed = max(0, int((now - started).total_seconds()))
+                        elapsed -= int(session.get("paused_seconds") or 0)
+                        if session.get("is_paused") and session.get("pause_started_at"):
+                            paused_at = datetime.fromisoformat(str(session["pause_started_at"]).replace("Z", "+00:00"))
+                            if paused_at.tzinfo is None:
+                                paused_at = paused_at.replace(tzinfo=timezone.utc)
+                            elapsed -= max(0, int((now - paused_at).total_seconds()))
+                        elapsed = max(0, elapsed)
+                    session_item["duration_seconds"] = elapsed
+                    session_item["duration_minutes"] = elapsed // 60
+                except (TypeError, ValueError, KeyError):
+                    fallback_minutes = max(0, int(session.get("duration_minutes") or 0))
+                    session_item["duration_seconds"] = fallback_minutes * 60
+                    session_item["duration_minutes"] = fallback_minutes
+                session_item["is_paused"] = bool(session.get("is_paused"))
+            if fields.get("customer_name"):
+                session_item["customer_name"] = str(session.get("customer_name") or "")[:80]
+            if fields.get("session_amount"):
+                if session.get("game_timer_enabled"):
+                    amount = _game_timer_amount(session, now)
+                elif session.get("billing_type") == "membership":
+                    amount = float(session.get("membership_extra_player_charge") or 0)
+                else:
+                    amount = 0.0
+                    if session.get("start_time"):
+                        try:
+                            started = datetime.fromisoformat(str(session["start_time"]).replace("Z", "+00:00"))
+                            if started.tzinfo is None:
+                                started = started.replace(tzinfo=timezone.utc)
+                            active_seconds = max(0, (now - started).total_seconds() - float(session.get("paused_seconds") or 0))
+                            if session.get("is_paused") and session.get("pause_started_at"):
+                                paused_at = datetime.fromisoformat(str(session["pause_started_at"]).replace("Z", "+00:00"))
+                                if paused_at.tzinfo is None:
+                                    paused_at = paused_at.replace(tzinfo=timezone.utc)
+                                active_seconds -= max(0, (now - paused_at).total_seconds())
+                            amount = max(0, active_seconds) / 3600 * float(session.get("rate_used") or 0)
+                        except (TypeError, ValueError):
+                            amount = 0.0
+                session_item["session_amount"] = round(amount, 2)
+            running.append(session_item)
+
+    payload = {
+        "club_name": club_name or "CueOps",
+        "tv_name": tv.get("name") or "Live TV",
+        "tv_number": tv.get("tv_number"),
+        "updated_at": now.isoformat(),
+        "tables": output_tables,
+        "running_sessions": running if display.get("running_sessions") else [],
+    }
+    if display.get("game_pricing"):
+        saved_pricing = await tenant_db.settings.find_one(
+            {"key": "game_pricing"}, {"_id": 0, "value": 1}
+        )
+        configured = (saved_pricing or {}).get("value") or {}
+        payload["game_pricing"] = {
+            game: configured[game] for game in (tv.get("games") or [])
+            if isinstance(configured.get(game), dict)
+        }
+    if display.get("snacks_menu"):
+        snacks = await tenant_db.snacks.find(
+            {"$or": [{"status": {"$exists": False}}, {"status": "active"}]},
+            {"_id": 0, "name": 1, "category": 1, "price": 1},
+        ).sort("name", 1).to_list(100)
+        payload["snacks"] = snacks
+    if display.get("membership_packages"):
+        packages = await tenant_db.membership_packages.find(
+            {"is_active": {"$ne": False}, "game_ids": {"$exists": True}},
+            {"_id": 0, "name": 1, "price": 1, "description": 1,
+             "validity_days": 1, "total_credit_mode": 1, "shared_total_hours": 1,
+             "game_total_hours": 1, "game_ids": 1},
+        ).sort("created_at", -1).to_list(100)
+        payload["membership_packages"] = packages
+    if display.get("happy_hours"):
+        local_now_value = now.astimezone(get_club_timezone())
+        weekday = local_now_value.weekday()
+        current_time = local_now_value.strftime("%H:%M")
+        offers = await tenant_db.happy_hours.find(
+            {"is_active": True, "weekdays": weekday, "start_time": {"$lte": current_time},
+             "end_time": {"$gt": current_time}},
+            {"_id": 0, "name": 1, "game_ids": 1, "discount_type": 1,
+             "discount_value": 1, "start_time": 1, "end_time": 1},
+        ).to_list(100)
+        game_rows = await tenant_db.games.find(
+            {"id": {"$in": list({gid for offer in offers for gid in offer.get("game_ids", [])})}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(500) if offers else []
+        game_names = {row["id"]: row.get("name", "") for row in game_rows}
+        payload["happy_hours"] = [{
+            "name": offer.get("name", "Offer"),
+            "games": [game_names.get(gid, "") for gid in offer.get("game_ids", []) if game_names.get(gid)],
+            "discount_type": offer.get("discount_type"),
+            "discount_value": offer.get("discount_value"),
+            "start_time": offer.get("start_time"), "end_time": offer.get("end_time"),
+        } for offer in offers]
+    return payload
+
+
 # ---- Sessions ----
 
 
@@ -3529,13 +4285,15 @@ async def start_table_from_food_order(
             table_id=body.table_id,
             game_type=body.game_type,
             billing_mode=body.billing_mode,
-            customer_name=order.get("customer_name", ""),
+            customer_name=body.customer_name or order.get("customer_name", ""),
+            player_names=body.player_names,
             notes="",
             billing_type=body.billing_type,
             membership_id=body.membership_id,
             player_count=body.player_count,
             rd_selected=body.rd_selected,
             duration_minutes=body.duration_minutes,
+            happy_hours_decision=body.happy_hours_decision,
         ),
         user
     )
@@ -4503,10 +5261,10 @@ async def staff_alerts_websocket(websocket: WebSocket):
             from saas_core.database import get_platform_db
             platform_db = get_platform_db()
             global_maintenance = await platform_db.platform_settings.find_one({"_id": "global_maintenance"}, {"_id": 0})
-            now_utc = datetime.now(timezone.utc)
+            current_utc = now_utc()
             if global_maintenance and global_maintenance.get("enabled") is True:
                 ends_at = global_maintenance.get("ends_at")
-                if not ends_at or ends_at > now_utc:
+                if not ends_at or ends_at > current_utc:
                     await websocket.close(code=1013, reason="CueOps is under maintenance")
                     if tenant_token is not None:
                         reset_tenant_database(tenant_token)
@@ -4515,7 +5273,7 @@ async def staff_alerts_websocket(websocket: WebSocket):
             club_record = await platform_db.clubs.find_one({"_id": club_id}, {"_id": 0, "timezone": 1, "maintenance_enabled": 1, "maintenance_ends_at": 1})
             if club_record and club_record.get("maintenance_enabled") is True:
                 ends_at = club_record.get("maintenance_ends_at")
-                if not ends_at or ends_at > now_utc:
+                if not ends_at or ends_at > current_utc:
                     await websocket.close(code=1013, reason="This club is under maintenance")
                     if tenant_token is not None:
                         reset_tenant_database(tenant_token)
@@ -4702,6 +5460,9 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             "grand_total": 1,
             "billing_type": 1,
             "membership_id": 1,
+            "membership_game_id": 1,
+            "game_id": 1,
+            "membership_extra_player_charge": 1,
             "membership_usage_cursor": 1,
             "membership_exhausted": 1,
             "game_type": 1,
@@ -4747,10 +5508,15 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             if membership:
                 r["membership_state"] = await _membership_status(membership, game_id=r.get("membership_game_id") or r.get("game_id"))
         r["table"] = table_map.get(r.get("table_id"))
-        r["snacks_total"] = sum(
-            float(item.get("subtotal", 0))
+        # Older session snack rows may not contain a persisted subtotal.
+        # Derive it from the saved unit price and quantity instead of silently
+        # reporting zero in the live Sessions screen.
+        r["snacks_total"] = round(sum(
+            float(item.get("subtotal") or (
+                float(item.get("price", 0) or 0) * int(item.get("quantity", 0) or 0)
+            ))
             for item in r.get("snacks", [])
-        )
+        ), 2)
 
         rate = float(r.get("rate_used", 0))
         now = now_utc()
@@ -4877,8 +5643,55 @@ async def clear_session(
     "table_number": s["table_number"]
 }
 
+async def _happy_hours_match(game_type: str, at: Optional[datetime] = None):
+    """Return the single active Happy Hours package matching the local start time."""
+    managed_game = await db.games.find_one(
+        {"normalized_name": game_type.replace("_", " ").casefold(), "status": "active"},
+        {"_id": 0, "id": 1},
+    )
+    if not managed_game:
+        return None
+    local_at = (at or now_utc()).astimezone(get_club_timezone())
+    weekday = local_at.weekday()
+    local_time = local_at.strftime("%H:%M")
+    matches = await db.happy_hours.find({
+        "is_active": True,
+        "game_ids": managed_game["id"],
+        "weekdays": weekday,
+        "start_time": {"$lte": local_time},
+        "end_time": {"$gt": local_time},
+    }, {"_id": 0}).sort("created_at", 1).to_list(20)
+    if len(matches) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail="More than one Happy Hours package matches this game and time. Adjust the package schedules so they do not overlap.",
+        )
+    return matches[0] if matches else None
+
+
+@api.post("/happy-hours/eligibility")
+async def happy_hours_eligibility(body: dict, user=Depends(get_current_user)):
+    game_type = str(body.get("game_type") or "").strip().lower()
+    if not game_type or game_type == "ps5":
+        return {"eligible": False}
+    package = await _happy_hours_match(game_type)
+    if not package:
+        return {"eligible": False}
+    return {
+        "eligible": True,
+        "package": {
+            "id": package["id"],
+            "name": package["name"],
+            "discount_type": package["discount_type"],
+            "discount_value": package["discount_value"],
+        },
+    }
+
+
 @api.post("/sessions/start")
 async def start_session(body: SessionStart, user=Depends(require_permission("sessions_start"))):
+    if body.player_names and len(body.player_names) != int(body.player_count or 1):
+        raise HTTPException(status_code=400, detail="Enter a name field for each selected player.")
     if body.billing_type == "membership":
         await _assert_club_module_enabled(user, "memberships")
     table = await db.tables.find_one(
@@ -5028,6 +5841,24 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
             raise HTTPException(status_code=409, detail="This member already has an active session")
     membership_player_charge = ({1: 0, 2: 70, 3: 170, 4: 240}.get(int(body.player_count or 1), 0) if membership and game_type == "ps5" else 0)
     session_started_at = now_utc()
+    happy_hours_package = await _happy_hours_match(game_type, session_started_at) if body.billing_type == "normal" else None
+    happy_hours_decision = body.happy_hours_decision or "none"
+    if happy_hours_package and happy_hours_decision not in ("apply", "skip"):
+        raise HTTPException(status_code=409, detail="Happy Hours confirmation is required. Refresh the start form and choose Apply or Skip.")
+    if not happy_hours_package and happy_hours_decision == "apply":
+        raise HTTPException(status_code=409, detail="Happy Hours eligibility changed. Please retry starting the session.")
+    happy_hours_snapshot = None
+    if happy_hours_package:
+        happy_hours_snapshot = {
+            "package_id": happy_hours_package["id"],
+            "package_name": happy_hours_package["name"],
+            "discount_type": happy_hours_package["discount_type"],
+            "discount_value": float(happy_hours_package["discount_value"]),
+            "decision": happy_hours_decision,
+            "eligible_at": iso(session_started_at),
+            "applied": happy_hours_decision == "apply",
+            "discount_amount": 0.0,
+        }
     effective_timer_seconds = int(duration * 60) if game_timer_enabled else 0
     initial_billing_segments = []
     timer_mode = None
@@ -5081,7 +5912,12 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "test_time_multiplier": test_time_multiplier,
         "table_id": table["id"],
         "table_number": table["table_number"],
-        "customer_name": body.customer_name or "",
+        "customer_name": (
+            (body.customer_name or ", ".join(name for name in body.player_names if name))
+            if body.billing_type == "membership"
+            else (", ".join(name for name in body.player_names if name) or body.customer_name or "")
+        ),
+        "player_names": list(body.player_names or []),
         "notes": body.notes or "",
         "billing_type": body.billing_type,
         "membership_id": body.membership_id if body.billing_type == "membership" else None,
@@ -5093,6 +5929,8 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "membership_extra_player_charge": membership_player_charge,
         "membership_usage_cursor": iso(now_utc()) if membership else None,
         "start_time": iso(session_started_at),
+        "happy_hours": happy_hours_snapshot,
+        "happy_hours_discount": 0.0,
         "end_time": None,
         "ps5_auto_end_at": iso(ps5_auto_end_at) if ps5_auto_end_at else None,
         "ps5_auto_end_booking_id": ps5_auto_end_booking_id,
@@ -5740,10 +6578,18 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
         table_amount + rd_additional + snacks_amount
     )
 
-    discount = float(body.discount or 0)
+    manual_discount = float(body.discount or 0)
+    happy_hours_discount = 0.0
+    happy_hours_snapshot = dict(s.get("happy_hours") or {})
+    if happy_hours_snapshot.get("applied"):
+        if happy_hours_snapshot.get("discount_type") == "percent":
+            happy_hours_discount = round(table_amount * float(happy_hours_snapshot.get("discount_value") or 0) / 100, 2)
+        else:
+            happy_hours_discount = min(table_amount, round(float(happy_hours_snapshot.get("discount_value") or 0), 2))
+    discount = round(happy_hours_discount + manual_discount, 2)
     tax_percent = float(body.tax_percent or 0)
 
-    # Validate discount
+    # Validate the combined discount against the complete bill subtotal.
     if not 0 <= discount <= gross_subtotal:
         raise HTTPException(
             status_code=400,
@@ -5795,6 +6641,9 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
         "billed_timer_segments": (timer_summary or {}).get("segments", []),
         "rd_amount": rd_amount,
         "discount": discount,
+        "manual_discount": manual_discount,
+        "happy_hours_discount": happy_hours_discount,
+        "happy_hours": {**happy_hours_snapshot, "discount_amount": happy_hours_discount},
         "tax_percent": tax_percent,
         "tax_amount": tax_amount,
         "grand_total": grand_total,
@@ -6232,6 +7081,410 @@ async def khata_list_customers(search: str = Query(default="", max_length=100), 
     return rows
 
 
+CREDIT_CUSTOMER_EXPORT_FIELDS = {
+    "name": ("Customer Name", lambda row: row.get("name", "")),
+    "mobile": ("Mobile Number", lambda row: row.get("mobile", "")),
+    "customer_code": ("Customer ID", lambda row: row.get("customer_code", "")),
+    "balance": ("Net Balance", lambda row: row.get("balance", 0)),
+    "balance_type": ("Balance Type", lambda row: row.get("balance_type", "clear").title()),
+    "outstanding": ("Outstanding Due", lambda row: row.get("outstanding", 0)),
+    "advance": ("Available Advance", lambda row: row.get("advance", 0)),
+    "created_at": ("Created Date", lambda row: row.get("created_at", "")),
+    "lifetime_credit": ("Lifetime Credit", lambda row: row.get("lifetime_credit", 0)),
+    "lifetime_payments": ("Lifetime Payments", lambda row: row.get("lifetime_payments", 0)),
+}
+
+
+def _credit_customer_rows_for_sheet(rows, fields):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Customers"
+    sheet.append([CREDIT_CUSTOMER_EXPORT_FIELDS[field][0] for field in fields])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="166534")
+        cell.alignment = Alignment(vertical="center")
+    for row in rows:
+        sheet.append([CREDIT_CUSTOMER_EXPORT_FIELDS[field][1](row) for field in fields])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
+    for column in sheet.columns:
+        letter = column[0].column_letter
+        width = min(max(max(len(str(cell.value or "")) for cell in column) + 2, 14), 32)
+        sheet.column_dimensions[letter].width = width
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+@api.get("/credit/customers/export")
+async def khata_export_customers(
+    fields: str = Query(default="name,mobile,customer_code,balance"),
+    search: str = Query(default="", max_length=100),
+    user=Depends(require_module_permission("view_credit", "credit_management")),
+):
+    selected = list(dict.fromkeys(part.strip() for part in fields.split(",") if part.strip()))
+    if not selected or any(field not in CREDIT_CUSTOMER_EXPORT_FIELDS for field in selected):
+        raise HTTPException(status_code=400, detail="Select at least one valid export column.")
+    query = {"status": {"$ne": "deleted"}}
+    if search.strip():
+        escaped = re.escape(search.strip())
+        query["$or"] = [
+            {"name": {"$regex": escaped, "$options": "i"}},
+            {"mobile": {"$regex": escaped, "$options": "i"}},
+            {"customer_code": {"$regex": escaped, "$options": "i"}},
+        ]
+    rows = await db.customers.find(query, {"_id": 0}).sort("name", 1).to_list(None)
+    for row in rows:
+        due = int(row.get("outstanding_paise", 0) or 0)
+        advance = int(row.get("advance_paise", 0) or 0)
+        net = due - advance
+        row["balance"] = _paise_to_money(abs(net))
+        row["balance_type"] = "outstanding" if net > 0 else "advance" if net < 0 else "clear"
+        row["outstanding"] = _paise_to_money(due)
+        row["advance"] = _paise_to_money(advance)
+        row["lifetime_credit"] = _paise_to_money(row.get("lifetime_credit_paise", 0))
+        row["lifetime_payments"] = _paise_to_money(row.get("lifetime_payments_paise", 0))
+    content = _credit_customer_rows_for_sheet(rows, selected)
+    filename = f"cueops-customers-{local_now().strftime('%Y%m%d-%H%M%S')}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@api.get("/credit/customers/import-template")
+async def khata_customer_import_template(
+    user=Depends(require_module_permission("credit_create_customer", "credit_management")),
+):
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Customers"
+    sheet.append(["Customer Name", "Mobile Number", "Balance Type", "Amount"])
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = "A1:D1"
+
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="166534")
+        cell.alignment = Alignment(horizontal="center")
+
+    sheet.column_dimensions["A"].width = 28
+    sheet.column_dimensions["B"].width = 20
+    sheet.column_dimensions["C"].width = 20
+    sheet.column_dimensions["D"].width = 16
+
+    # Preserve phone numbers as text and format amounts as INR.
+    for row in range(2, 5002):
+        sheet.cell(row=row, column=2).number_format = "@"
+        sheet.cell(row=row, column=4).number_format = '₹#,##0.00'
+
+    from openpyxl.worksheet.datavalidation import DataValidation
+    balance_type_validation = DataValidation(
+        type="list", formula1='"Advance,Outstanding"', allow_blank=False
+    )
+    balance_type_validation.error = "Choose Advance or Outstanding."
+    balance_type_validation.errorTitle = "Invalid balance type"
+    balance_type_validation.prompt = "Advance = money received; Outstanding = money owed."
+    balance_type_validation.promptTitle = "Balance type"
+    sheet.add_data_validation(balance_type_validation)
+    balance_type_validation.add("C2:C5001")
+
+    sheet["F1"] = "Instructions"
+    sheet["F1"].font = Font(bold=True, color="FFFFFF")
+    sheet["F1"].fill = PatternFill("solid", fgColor="166534")
+    instructions = [
+        "Fill one customer per row. Do not change the column headers.",
+        "Customer Name: required, maximum 120 characters.",
+        "Mobile Number: required, valid 10-digit Indian mobile number.",
+        "Balance Type: choose Advance or Outstanding.",
+        "Amount: required; enter 0 if there is no opening balance.",
+        "Customer IDs are generated automatically by CueOps.",
+        "Advance entries are recorded as cash received.",
+        "Existing/duplicate mobile numbers are skipped.",
+    ]
+    for row, instruction in enumerate(instructions, start=2):
+        sheet.cell(row=row, column=6, value=instruction).alignment = Alignment(wrap_text=True, vertical="top")
+    sheet.column_dimensions["F"].width = 68
+
+    output = io.BytesIO()
+    workbook.save(output)
+    return Response(
+        content=output.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="cueops-customer-import-template.xlsx"'},
+    )
+
+
+@api.post("/credit/customers/import")
+async def khata_preview_customer_import(
+    request: Request,
+    user=Depends(require_module_permission("credit_create_customer", "credit_management")),
+):
+    """Parse and validate an Excel upload without writing any customer data."""
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Upload an Excel file.")
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Excel file must be 5 MB or smaller.")
+
+    try:
+        workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        sheet = workbook.active
+        iterator = sheet.iter_rows(values_only=True)
+        headers = [str(value or "").strip().lower() for value in next(iterator, ())]
+        name_index = next((i for i, value in enumerate(headers) if value in {"customer name", "name"}), None)
+        mobile_index = next((i for i, value in enumerate(headers) if value in {"mobile number", "mobile", "phone"}), None)
+        balance_type_index = next((i for i, value in enumerate(headers) if value in {"balance type", "type"}), None)
+        amount_index = next((i for i, value in enumerate(headers) if value in {"amount", "opening amount", "balance amount"}), None)
+
+        missing = [label for label, index in (
+            ("Customer Name", name_index), ("Mobile Number", mobile_index),
+            ("Balance Type", balance_type_index), ("Amount", amount_index),
+        ) if index is None]
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Excel must contain these columns: {', '.join(missing)}.")
+
+        parsed_rows = []
+        for row_number, values in enumerate(iterator, start=2):
+            if not values or not any(value is not None and str(value).strip() for value in values):
+                continue
+            name = str(values[name_index] or "").strip() if name_index < len(values) else ""
+            mobile_value = values[mobile_index] if mobile_index < len(values) else ""
+            if isinstance(mobile_value, (int, float)) and not isinstance(mobile_value, bool) and float(mobile_value).is_integer():
+                mobile = str(int(mobile_value))
+            else:
+                mobile = str(mobile_value or "").strip()
+            mobile = re.sub(r"^\+91", "", mobile, flags=re.IGNORECASE)
+            mobile = re.sub(r"[\s-]", "", mobile)
+
+            raw_type = values[balance_type_index] if balance_type_index < len(values) else ""
+            balance_type = str(raw_type or "").strip().lower()
+            if balance_type in {"adv", "advance"}:
+                balance_type = "advance"
+            elif balance_type in {"outstanding", "due"}:
+                balance_type = "outstanding"
+
+            raw_amount = values[amount_index] if amount_index < len(values) else None
+            try:
+                if isinstance(raw_amount, bool) or raw_amount is None or str(raw_amount).strip() == "":
+                    raise ValueError
+                amount = float(str(raw_amount).replace(",", "").replace("₹", "").strip())
+                if not math.isfinite(amount) or amount < 0:
+                    raise ValueError
+                amount = round(amount, 2)
+            except (TypeError, ValueError, OverflowError):
+                amount = None
+
+            parsed_rows.append({
+                "row": row_number, "name": name, "mobile": mobile,
+                "balance_type": balance_type, "amount": amount,
+            })
+            if len(parsed_rows) > 5000:
+                raise HTTPException(status_code=400, detail="A maximum of 5,000 customers can be imported at once.")
+        workbook.close()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not read this Excel file. Please use the CueOps customer import template.") from exc
+
+    candidate_mobiles = [
+        row["mobile"] for row in parsed_rows
+        if re.fullmatch(r"[6-9][0-9]{9}", row["mobile"])
+    ]
+    existing_mobiles = {
+        str(item.get("mobile") or "")
+        for item in await db.customers.find(
+            {"status": {"$ne": "deleted"}, "mobile": {"$in": candidate_mobiles}},
+            {"_id": 0, "mobile": 1},
+        ).to_list(None)
+    } if candidate_mobiles else set()
+
+    seen_mobiles = set()
+    for row in parsed_rows:
+        reason = None
+        if not row["name"]:
+            reason = "Customer name is required."
+        elif len(row["name"]) > 120:
+            reason = "Customer name must be 120 characters or fewer."
+        elif not re.fullmatch(r"[6-9][0-9]{9}", row["mobile"]):
+            reason = "Enter a valid 10-digit Indian mobile number."
+        elif row["balance_type"] not in {"advance", "outstanding"}:
+            reason = "Balance Type must be Advance or Outstanding."
+        elif row["amount"] is None:
+            reason = "Enter a valid non-negative Amount."
+        elif _money_to_paise(row["amount"]) > 10_000_000_000:
+            reason = "Amount exceeds the maximum allowed opening balance."
+        elif row["mobile"] in seen_mobiles:
+            reason = "Duplicate mobile number in this Excel file."
+        elif row["mobile"] in existing_mobiles:
+            reason = "A customer with this mobile number already exists. Edit the mobile number or remove this row."
+
+        row["original_mobile"] = row["mobile"]
+        row["existing"] = row["mobile"] in existing_mobiles
+        row["valid"] = reason is None
+        row["reason"] = reason
+        if re.fullmatch(r"[6-9][0-9]{9}", row["mobile"]):
+            seen_mobiles.add(row["mobile"])
+
+    ready_count = sum(1 for row in parsed_rows if row["valid"])
+    return {
+        "rows": parsed_rows,
+        "total_rows": len(parsed_rows),
+        "ready": ready_count,
+        "needs_review": len(parsed_rows) - ready_count,
+        "message": "Preview only. No customer accounts or ledger entries have been created.",
+    }
+
+
+@api.post("/credit/customers/import/confirm")
+async def khata_confirm_customer_import(
+    payload: Dict = Body(...),
+    user=Depends(require_module_permission("credit_create_customer", "credit_management")),
+):
+    """Create only reviewed rows, with each account and its opening ledger committed atomically."""
+    rows = payload.get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=400, detail="There are no customers ready to import.")
+    if len(rows) > 5000:
+        raise HTTPException(status_code=400, detail="A maximum of 5,000 customers can be imported at once.")
+
+    normalized = []
+    seen_mobiles = set()
+    errors = []
+    for index, item in enumerate(rows):
+        row_number = item.get("row", index + 2) if isinstance(item, dict) else index + 2
+        if not isinstance(item, dict):
+            errors.append({"row": row_number, "reason": "Invalid customer row."})
+            continue
+        name = str(item.get("name") or "").strip()
+        mobile = re.sub(r"[\s-]", "", str(item.get("mobile") or "").strip())
+        balance_type = str(item.get("balance_type") or "").strip().lower()
+        try:
+            amount = float(item.get("amount"))
+            if not math.isfinite(amount) or amount < 0:
+                raise ValueError
+            amount_paise = _money_to_paise(amount)
+        except (TypeError, ValueError, OverflowError):
+            amount_paise = None
+
+        reason = None
+        if not name:
+            reason = "Customer name is required."
+        elif len(name) > 120:
+            reason = "Customer name must be 120 characters or fewer."
+        elif not re.fullmatch(r"[6-9][0-9]{9}", mobile):
+            reason = "Enter a valid 10-digit Indian mobile number."
+        elif balance_type not in {"advance", "outstanding"}:
+            reason = "Balance Type must be Advance or Outstanding."
+        elif amount_paise is None:
+            reason = "Enter a valid non-negative Amount."
+        elif amount_paise > 10_000_000_000:
+            reason = "Amount exceeds the maximum allowed opening balance."
+        elif mobile in seen_mobiles:
+            reason = "Duplicate mobile number in the reviewed list."
+        if reason:
+            errors.append({"row": row_number, "mobile": mobile, "reason": reason})
+        else:
+            seen_mobiles.add(mobile)
+            normalized.append((row_number, name, mobile, balance_type, amount_paise))
+
+    candidate_mobiles = [mobile for _, _, mobile, _, _ in normalized]
+    existing_mobiles = {
+        str(item.get("mobile") or "")
+        for item in await db.customers.find(
+            {"status": {"$ne": "deleted"}, "mobile": {"$in": candidate_mobiles}},
+            {"_id": 0, "mobile": 1},
+        ).to_list(None)
+    } if candidate_mobiles else set()
+
+    imported = 0
+    for row_number, name, mobile, balance_type, amount_paise in normalized:
+        if mobile in existing_mobiles:
+            errors.append({"row": row_number, "mobile": mobile, "reason": "A customer with this mobile number already exists. Row skipped."})
+            continue
+
+        customer_id = str(uuid.uuid4())
+        try:
+            async with await client.start_session() as mongo_session:
+                async with mongo_session.start_transaction():
+                    customer_code = None
+                    for _ in range(30):
+                        candidate = f"C{secrets.randbelow(90000) + 10000}"
+                        if not await db.customers.find_one({"customer_code": candidate}, {"_id": 1}, session=mongo_session):
+                            customer_code = candidate
+                            break
+                    if not customer_code:
+                        raise RuntimeError("Could not generate a unique customer ID.")
+
+                    now = now_utc()
+                    customer = {
+                        "id": customer_id, "customer_code": customer_code,
+                        "name": name, "mobile": mobile, "status": "active",
+                        "created_at": iso(now), "created_by": user.get("id"),
+                        "outstanding_paise": 0, "advance_paise": 0,
+                        "lifetime_credit_paise": 0, "lifetime_payments_paise": 0,
+                        "last_payment_at": None, "last_transaction_at": None,
+                    }
+                    await db.customers.insert_one(customer, session=mongo_session)
+
+                    if amount_paise > 0 and balance_type == "advance":
+                        opening_payment = await _khata_apply_payment(
+                            customer_id, amount_paise, "cash",
+                            "Opening advance imported from customer Excel",
+                            user, mongo_session,
+                            idempotency_key=f"opening-{customer_id}", created_at=now,
+                        )
+                        summary = await _khata_refresh_account(customer_id, mongo_session)
+                        await db.customer_ledger.update_one(
+                            {"id": opening_payment["id"]},
+                            {"$set": {
+                                "outstanding_after_paise": summary["outstanding_paise"],
+                                "advance_after_paise": summary["advance_paise"],
+                                "is_opening_payment": True,
+                                "source_type": "opening_balance",
+                            }},
+                            session=mongo_session,
+                        )
+                    elif amount_paise > 0 and balance_type == "outstanding":
+                        invoice_id = str(uuid.uuid4())
+                        credit_reference = _khata_ref("CRD")
+                        invoice_no = await _generate_invoice_no()
+                        await db.customer_credit_invoices.insert_one({
+                            "id": invoice_id, "invoice_no": invoice_no,
+                            "credit_reference": credit_reference, "customer_id": customer_id,
+                            "source_type": "opening_balance", "customer_name_at_time": name,
+                            "amount_paise": amount_paise, "remaining_paise": amount_paise,
+                            "status": "open",
+                            "idempotency_key": f"opening-outstanding-{customer_id}",
+                            "created_at": iso(now), "created_by": user.get("id"),
+                            "created_by_name": user.get("name", ""),
+                        }, session=mongo_session)
+                        await db.customer_ledger.insert_one({
+                            "id": str(uuid.uuid4()), "transaction_id": credit_reference,
+                            "customer_id": customer_id, "type": "credit_add",
+                            "amount_paise": amount_paise, "invoice_id": invoice_id,
+                            "source_type": "opening_balance", "sequence": 1,
+                            "created_at": iso(now), "created_by": user.get("id"),
+                            "created_by_name": user.get("name", ""),
+                        }, session=mongo_session)
+
+                    if amount_paise > 0:
+                        await _khata_refresh_account(customer_id, mongo_session)
+
+            imported += 1
+            existing_mobiles.add(mobile)
+        except DuplicateKeyError:
+            errors.append({"row": row_number, "mobile": mobile, "reason": "Customer already exists or a duplicate customer ID was generated. Row skipped."})
+            existing_mobiles.add(mobile)
+
+    return {
+        "imported": imported, "skipped": len(errors),
+        "total_rows": len(rows), "errors": errors,
+    }
+
+
 @api.post("/credit/customers")
 async def khata_create_customer(body: CustomerCreate, user=Depends(require_module_permission("credit_create_customer", "credit_management"))):
     name = body.name.strip()
@@ -6650,9 +7903,17 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
     rd_amount = float(snapshot.get("rd_amount", preview.get("rd_amount", 0)) or 0)
     rd_additional = 0.0 if s.get("game_timer_enabled") else rd_amount
     gross = round(table_amount + rd_additional + snacks_amount, 2)
-    discount = float(body.discount or 0)
+    manual_discount = float(body.discount or 0)
+    happy_hours_snapshot = dict(s.get("happy_hours") or {})
+    happy_hours_discount = 0.0
+    if happy_hours_snapshot.get("applied"):
+        if happy_hours_snapshot.get("discount_type") == "percent":
+            happy_hours_discount = round(table_amount * float(happy_hours_snapshot.get("discount_value") or 0) / 100, 2)
+        else:
+            happy_hours_discount = min(table_amount, round(float(happy_hours_snapshot.get("discount_value") or 0), 2))
+    discount = round(manual_discount + happy_hours_discount, 2)
     if discount > gross:
-        raise HTTPException(status_code=400, detail="Discount cannot exceed bill subtotal")
+        raise HTTPException(status_code=400, detail="Combined discounts cannot exceed bill subtotal")
     subtotal = gross - discount
     tax_amount = round(subtotal * float(body.tax_percent or 0) / 100, 2)
     grand_total_exact = round(subtotal + tax_amount, 2)
@@ -6749,7 +8010,10 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
                 "duration_minutes": int(snapshot.get("duration_minutes", 0) or 0),
                 "duration_seconds": int(snapshot.get("duration_seconds", 0) or 0),
                 "table_amount": table_amount, "rd_amount": rd_amount,
-                "discount": discount, "tax_percent": float(body.tax_percent or 0),
+                "discount": discount, "manual_discount": manual_discount,
+                "happy_hours_discount": happy_hours_discount,
+                "happy_hours": {**happy_hours_snapshot, "discount_amount": happy_hours_discount},
+                "tax_percent": float(body.tax_percent or 0),
                 "tax_amount": tax_amount, "grand_total": grand_total,
                 "grand_total_exact": grand_total_exact, "status": "completed",
                 "ended_at": end_value, "ended_by": user.get("id"), "ended_by_name": user.get("name", ""),
@@ -8716,6 +9980,8 @@ async def initialize_saas_tenant_database(database):
         await db.customer_ledger.create_index("transaction_id", unique=True, name="idx_customer_ledger_transaction_id")
         await db.customer_ledger.create_index("idempotency_key", unique=True, sparse=True, name="idx_customer_ledger_idempotency")
         await db.customer_ledger.create_index([("customer_id", 1), ("created_at", -1)], name="idx_customer_ledger_customer_date")
+        await db.live_tvs.create_index("id", unique=True, name="uq_live_tv_id")
+        await db.live_tvs.create_index("tv_number", unique=True, name="uq_live_tv_number")
         await db.timer_alerts.create_index("timer_block_id", unique=True)
         await db.timer_alerts.create_index("created_at")
         await db.sessions.create_index(
