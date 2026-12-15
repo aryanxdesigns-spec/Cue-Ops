@@ -1,4 +1,5 @@
 import React from "react";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import "@/App.css";
 import "@/index.css";
 import { lazy, Suspense } from "react";
@@ -8,10 +9,14 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wrench, ShieldCheck, Clock3, RefreshCw } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import api, { getStoredToken } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import AppLayout from "@/components/AppLayout";
 import Login from "@/pages/Login";
+
+const ForgotPassword = lazy(() => import("@/pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
 
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Tables = lazy(() => import("@/pages/Tables"));
@@ -24,7 +29,10 @@ const Expenses = lazy(() => import("@/pages/Expenses"));
 const Staff = lazy(() => import("@/pages/Staff"));
 
 const Settings = lazy(() => import("@/pages/settings/Settings"));
+const ProfileSettings = lazy(() => import("@/pages/settings/ProfileSettings"));
+const PreferencesSettings = lazy(() => import("@/pages/settings/PreferencesSettings"));
 const GameManagement = lazy(() => import("@/pages/settings/GameManagement"));
+const HappyHours = lazy(() => import("@/pages/settings/HappyHours"));
 const TableManagement = lazy(() => import("@/pages/settings/TableManagement"));
 const SettingsLayout = lazy(() => import("@/pages/settings/SettingsLayout"));
 const DeveloperSettings = lazy(() => import("@/pages/settings/DeveloperSettings"));
@@ -53,6 +61,11 @@ const MembershipMembers = lazy(
 const MembershipGameRecords = lazy(
   () => import("@/pages/memberships/MembershipGameRecords"),
 );
+
+const LiveTVLayout = lazy(() => import("@/pages/live-tv/LiveTVLayout"));
+const LiveTVOverview = lazy(() => import("@/pages/live-tv/LiveTVOverview"));
+const LiveTVManage = lazy(() => import("@/pages/live-tv/LiveTVManage"));
+const LiveTVSettings = lazy(() => import("@/pages/live-tv/LiveTVSettings"));
 
 const PS5Layout = lazy(() => import("@/pages/ps5/PS5Layout"));
 const PS5Overview = lazy(() => import("@/pages/ps5/PS5Overview"));
@@ -92,46 +105,111 @@ function MaintenanceScreen({ maintenance, onRetry }) {
     <main className="maintenance-screen" role="main">
       <div className="maintenance-orb maintenance-orb-one" aria-hidden="true" />
       <div className="maintenance-orb maintenance-orb-two" aria-hidden="true" />
+      <div className="maintenance-ambient-glow" aria-hidden="true" />
 
-      <section className="maintenance-card" aria-labelledby="maintenance-title">
-        <div className="maintenance-brand">
+      <motion.section
+        className="maintenance-card"
+        aria-labelledby="maintenance-title"
+        initial={{ opacity: 0, y: 24, scale: 0.975, filter: "blur(8px)" }}
+        animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+        transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <motion.div
+          className="maintenance-brand"
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12, duration: 0.5 }}
+        >
           <div className="maintenance-brand-mark">
             <img src="/logo.png" alt="" />
           </div>
           <span>CUE<span>OPS</span></span>
-        </div>
+        </motion.div>
 
-        <div className="maintenance-illustration" aria-hidden="true">
+        <motion.div
+          className="maintenance-illustration"
+          aria-hidden="true"
+          initial={{ opacity: 0, scale: 0.72, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ delay: 0.2, duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <div className="maintenance-illustration-halo" />
           <div className="maintenance-illustration-ring maintenance-ring-outer" />
           <div className="maintenance-illustration-ring maintenance-ring-inner" />
-          <div className="maintenance-tool-icon">
+          <motion.div
+            className="maintenance-tool-icon"
+            animate={{ y: [0, -4, 0], rotate: [-8, -2, -8] }}
+            transition={{ duration: 4.8, repeat: Infinity, ease: "easeInOut" }}
+          >
             <Wrench size={35} strokeWidth={1.6} />
-          </div>
+          </motion.div>
           <span className="maintenance-spark maintenance-spark-one" />
           <span className="maintenance-spark maintenance-spark-two" />
           <span className="maintenance-spark maintenance-spark-three" />
-        </div>
+          <span className="maintenance-spark maintenance-spark-four" />
+        </motion.div>
 
-        <p className="maintenance-eyebrow">WE'LL BE RIGHT BACK</p>
-        <h1 id="maintenance-title">A little tune-up<br />is in progress.</h1>
-        <p className="maintenance-message">
+        <motion.p
+          className="maintenance-eyebrow"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.32, duration: 0.45 }}
+        >WE'LL BE RIGHT BACK</motion.p>
+        <motion.h1
+          id="maintenance-title"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4, duration: 0.55 }}
+        >A little tune-up<br />is in progress.</motion.h1>
+        <motion.p
+          className="maintenance-message"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.49, duration: 0.5 }}
+        >
           {maintenance?.message ||
             "We're making a few improvements to CueOps. Your club data is safe, and we'll be back shortly."}
-        </p>
+        </motion.p>
 
-        <div className="maintenance-divider" />
+        <motion.div
+          className="maintenance-divider"
+          initial={{ opacity: 0, scaleX: 0.7 }}
+          animate={{ opacity: 1, scaleX: 1 }}
+          transition={{ delay: 0.58, duration: 0.6 }}
+        />
 
-        <div className="maintenance-countdown-label">
+        <motion.div
+          className="maintenance-countdown-label"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.62, duration: 0.45 }}
+        >
           <Clock3 size={15} />
           <span>{hasEndTime ? "ESTIMATED TIME REMAINING" : "WE'RE WORKING ON IT"}</span>
-        </div>
+        </motion.div>
 
         {hasEndTime ? (
-          <div className="maintenance-countdown" aria-live="off" aria-label={`Time remaining ${countdown}`}>
+          <motion.div
+            className="maintenance-countdown"
+            aria-live="off"
+            aria-label={`Time remaining ${countdown}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.68, duration: 0.45 }}
+          >
             {countdown.split(":").map((part, index) => (
               <React.Fragment key={index}>
                 <div className="maintenance-time-unit">
-                  <span className="maintenance-time-value">{part}</span>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={`${index}-${part}`}
+                      className="maintenance-time-value"
+                      initial={{ opacity: 0, y: 7, filter: "blur(4px)" }}
+                      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                      exit={{ opacity: 0, y: -7, filter: "blur(4px)" }}
+                      transition={{ duration: 0.18 }}
+                    >{part}</motion.span>
+                  </AnimatePresence>
                   <span className="maintenance-time-caption">
                     {["HOURS", "MINUTES", "SECONDS"][index]}
                   </span>
@@ -141,9 +219,14 @@ function MaintenanceScreen({ maintenance, onRetry }) {
                 )}
               </React.Fragment>
             ))}
-          </div>
+          </motion.div>
         ) : (
-          <div className="maintenance-no-estimate">Back online as soon as possible</div>
+          <motion.div
+            className="maintenance-no-estimate"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.68, duration: 0.45 }}
+          >Back online as soon as possible</motion.div>
         )}
 
         {timerFinished && (
@@ -152,21 +235,38 @@ function MaintenanceScreen({ maintenance, onRetry }) {
           </p>
         )}
 
-        <div className="maintenance-footer">
+        <motion.div
+          className="maintenance-footer"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.78, duration: 0.5 }}
+        >
           <div className="maintenance-safe-note">
             <ShieldCheck size={17} />
             <span>Your data remains safe and secure</span>
           </div>
-          <button className="maintenance-retry" type="button" onClick={onRetry}>
+          <motion.button
+            className="maintenance-retry"
+            type="button"
+            onClick={onRetry}
+            whileHover={{ y: -2, scale: 1.025 }}
+            whileTap={{ scale: 0.975 }}
+            transition={{ type: "spring", stiffness: 420, damping: 24 }}
+          >
             <RefreshCw size={15} />
             Check again
-          </button>
-        </div>
-      </section>
+          </motion.button>
+        </motion.div>
+      </motion.section>
 
-      <p className="maintenance-bottom-note">
+      <motion.p
+        className="maintenance-bottom-note"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 1, duration: 0.8 }}
+      >
         THANK YOU FOR YOUR PATIENCE <span>•</span> POWERED BY CUEOPS
-      </p>
+      </motion.p>
     </main>
   );
 }
@@ -234,7 +334,7 @@ function Protected({ children, perm, module }) {
 
   if (authStatus === "unavailable")
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0A0A0A]">
+      <div className="cueops-page min-h-screen flex items-center justify-center bg-theme-app">
         <PageState
           type="error"
           title="Unable to connect"
@@ -252,15 +352,49 @@ function Protected({ children, perm, module }) {
   return children;
 }
 
+function getResolvedCueOpsTheme() {
+  const savedTheme = localStorage.getItem("cueops_theme") || document.documentElement.dataset.theme || "dark";
+  if (savedTheme === "system") {
+    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  return savedTheme === "light" ? "light" : "dark";
+}
+
 export default function App() {
+  const [toastTheme, setToastTheme] = useState(getResolvedCueOpsTheme);
+
+  useEffect(() => {
+    const syncTheme = (event) => {
+      const requestedTheme = event?.detail?.theme || localStorage.getItem("cueops_theme") || document.documentElement.dataset.theme || "dark";
+      setToastTheme(requestedTheme === "system"
+        ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+        : (requestedTheme === "light" ? "light" : "dark"));
+    };
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const handleSystemChange = () => {
+      if (localStorage.getItem("cueops_theme") === "system") syncTheme();
+    };
+    window.addEventListener("cueops:theme-changed", syncTheme);
+    window.addEventListener("cueops:preferences-updated", syncTheme);
+    media.addEventListener?.("change", handleSystemChange);
+    return () => {
+      window.removeEventListener("cueops:theme-changed", syncTheme);
+      window.removeEventListener("cueops:preferences-updated", syncTheme);
+      media.removeEventListener?.("change", handleSystemChange);
+    };
+  }, []);
+
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Toaster theme="dark" position="top-right" richColors closeButton />
+        <Toaster theme={toastTheme} position="top-right" richColors closeButton />
+        <SpeedInsights />
         <MaintenanceGate>
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
             <Route
               element={
@@ -336,6 +470,24 @@ export default function App() {
                 }
               />
             </Route>
+
+            {/* Live TV is a standalone module with its own sidebar, like Credit and Bookings. */}
+            <Route
+              path="/live-tv"
+              element={
+                <Protected>
+                  <LiveTVLayout />
+                </Protected>
+              }
+            >
+              <Route index element={<LiveTVOverview />} />
+              <Route path="manage" element={<LiveTVManage />} />
+              <Route path="settings" element={<LiveTVSettings />} />
+            </Route>
+
+            {/* Legacy URLs: keep profile and preferences inside SettingsLayout. */}
+            <Route path="/profile" element={<Navigate to="/settings/profile" replace />} />
+            <Route path="/preferences" element={<Navigate to="/settings/preferences" replace />} />
 
             <Route
               path="/reports"
@@ -414,9 +566,12 @@ export default function App() {
                 </Protected>
               }
             >
-              <Route index element={<Navigate to="timer-alerts" replace />} />
+              <Route index element={<Navigate to="/settings/timer-alerts" replace />} />
+              <Route path="profile" element={<ProfileSettings />} />
+              <Route path="preferences" element={<PreferencesSettings />} />
               <Route path="timer-alerts" element={<Settings />} />
               <Route path="game-management" element={<GameManagement />} />
+              <Route path="happy-hours" element={<Protected perm="settings_update"><HappyHours /></Protected>} />
               <Route path="table-management" element={<TableManagement />} />
               <Route path="developer" element={<Protected perm="settings_update"><DeveloperSettings /></Protected>} />
             </Route>

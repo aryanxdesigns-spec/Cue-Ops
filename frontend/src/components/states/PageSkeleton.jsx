@@ -2,7 +2,7 @@
 function Skeleton({ className = "" }) {
   return (
     <div
-      className={`animate-pulse rounded-xl bg-[#1c1c1c] ${className}`}
+      className={`animate-pulse rounded-xl bg-theme-raised ${className}`}
     />
   );
 }
@@ -10,7 +10,7 @@ function Skeleton({ className = "" }) {
 export default function PageSkeleton() {
   return (
     <div
-      className="space-y-6"
+      className="cueops-page space-y-6"
       role="status"
       aria-label="Loading page"
     >
@@ -28,7 +28,7 @@ export default function PageSkeleton() {
         {Array.from({ length: 4 }).map((_, index) => (
           <div
             key={index}
-            className="rounded-xl border border-[#262626] bg-[#111111] p-5 space-y-4"
+            className="rounded-xl border border-theme bg-theme-card p-5 space-y-4"
           >
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-8 w-32" />
@@ -38,7 +38,7 @@ export default function PageSkeleton() {
       </div>
 
       {/* Main content */}
-      <div className="rounded-xl border border-[#262626] bg-[#111111] p-5 space-y-5">
+      <div className="rounded-xl border border-theme bg-theme-card p-5 space-y-5">
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />

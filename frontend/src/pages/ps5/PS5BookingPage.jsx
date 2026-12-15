@@ -369,18 +369,18 @@ export default function PS5Bookings() {
   if (loading && !tables.length && !bookings.length) return <PageSkeleton />;
   if (loadError && !tables.length && !bookings.length) return <PageState type="error" title="Bookings unavailable" description={loadError} onRetry={() => load(false)} />;
 
-  return <div className="ps5-shell" data-testid="ps5-bookings-page">
+  return <div className="cueops-page ps5-shell" data-testid="ps5-bookings-page">
     <main className="ps5-main space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white">Bookings</h1>
-          <p className="text-xs text-gray-400 mt-0.5">Create reservations and manage bookings across enabled games.</p>
+          <p className="text-xs text-theme-muted mt-0.5">Create reservations and manage bookings across enabled games.</p>
         </div>
-        <button type="button" onClick={() => load()} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#303030] bg-[#151515] text-sm text-gray-200 hover:bg-[#202020]"><span>Refresh</span></button>
+        <button type="button" onClick={() => load()} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-theme bg-[var(--surface-card)] text-sm text-theme-secondary hover:bg-[var(--surface-raised)]"><span>Refresh</span></button>
       </div>
 
       <div className="w-full min-w-0 flex justify-center">
-        {canCreateBooking && <form onSubmit={submit} style={{ width: "100%", maxWidth: "1040px", marginInline: "auto" }} className="min-w-0 rounded-2xl border border-[#292929] bg-[#121212] p-5 space-y-4" id="new-booking-form">
+        {canCreateBooking && <form onSubmit={submit} style={{ width: "100%", maxWidth: "1040px", marginInline: "auto" }} className="min-w-0 rounded-2xl border border-theme bg-[var(--surface-card)] p-5 space-y-4" id="new-booking-form">
           <div className="flex items-center gap-2 font-semibold"><Plus className="w-4 h-4 text-green-400"/>New reservation</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-4">
             <Field label="Game">
@@ -412,7 +412,7 @@ export default function PS5Bookings() {
             </Field>
             <Field label="Duration">
               <select value={form.duration_minutes} onChange={e=>changeForm({duration_minutes:Number(e.target.value)})} className="booking-input">{(form.game_type === "pool" ? [30,60] : (availableDurations.length ? availableDurations : [])).map(n=><option key={n} value={n}>{formatDuration(n)}</option>)}</select>
-              {form.billing_type === "membership" && selectedMember && <span className="block text-[11px] text-gray-500 mt-1">Daily allowance remaining for {form.start_date}: {membershipRemainingMinutes} minutes (maximum 120 minutes per day).</span>}
+              {form.billing_type === "membership" && selectedMember && <span className="block text-[11px] text-theme-subtle mt-1">Daily allowance remaining for {form.start_date}: {membershipRemainingMinutes} minutes (maximum 120 minutes per day).</span>}
             </Field>
             <Field label="Number of players">
               <select value={form.player_count} onChange={e=>changeForm({player_count:Number(e.target.value)})} className="booking-input">{(form.game_type === "ps5" ? [1,2,3,4] : [2,3,4,5,6]).map(n=><option key={n} value={n}>{n} {n===1?"player":"players"}</option>)}</select>
@@ -423,27 +423,27 @@ export default function PS5Bookings() {
                 {stationAvailability.map(({station,conflict})=><option key={station.id} value={station.id} disabled={!!conflict}>{station.table_number} · {conflict ? conflict.label : "Free for selected time"}</option>)}
               </select>
             </Field>
-            <div className="sm:col-span-2 xl:col-span-3 rounded-lg border border-[#292929] bg-[#0d0d0d] p-3 space-y-2">
-              <div className="text-[10px] uppercase tracking-wider font-semibold text-gray-500">Live station availability</div>
+            <div className="sm:col-span-2 xl:col-span-3 rounded-lg border border-theme bg-[var(--surface-input)] p-3 space-y-2">
+              <div className="text-[10px] uppercase tracking-wider font-semibold text-theme-subtle">Live station availability</div>
               {stationAvailability.map(({station, conflict, availableAt, statusLabel, statusType}) => (
                 <div key={station.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-gray-200">{station.table_number}</span>
+                  <span className="font-semibold text-theme-secondary">{station.table_number}</span>
                   <span className={statusType === "blocked" ? "text-amber-300" : "text-green-400"}>
                     {statusLabel}
                   </span>
                   {availableAt && startAt < availableAt && (
-                    <span className="text-gray-500">Bookings from {formatClockTime(availableAt)}</span>
+                    <span className="text-theme-subtle">Bookings from {formatClockTime(availableAt)}</span>
                   )}
                 </div>
               ))}
               {!stationAvailability.length && (
-                <p className="text-xs text-gray-500">No stations support this game.</p>
+                <p className="text-xs text-theme-subtle">No stations support this game.</p>
               )}
             </div>
           </div>
           <Field label="Notes (optional)"><textarea rows={2} value={form.notes} onChange={e=>changeForm({notes:e.target.value})} className="booking-input h-auto" placeholder="Any booking notes"/></Field>
           <div className="rounded-xl border border-green-800/40 bg-green-950/20 p-2.5 flex items-center justify-between gap-3">
-            <div><div className="text-xs text-gray-400">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-gray-500 mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-gray-500 mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-gray-500 mt-1">Rate basis: {money(hourlyRate)} · {String(form.game_type).replaceAll("_", " ")}</div>}</div>
+            <div><div className="text-xs text-theme-muted">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-theme-subtle mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-theme-subtle mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-theme-subtle mt-1">Rate basis: {money(hourlyRate)} · {String(form.game_type).replaceAll("_", " ")}</div>}</div>
             <div className="text-xl font-bold text-green-400">{form.billing_type === "membership" ? "₹0 advance" : money(estimated)}</div>
           </div>
           <button disabled={saving || !gameTables.length || isPastSelection || (form.billing_type === "membership" && (membershipRemainingMinutes <= 0 || form.duration_minutes > membershipRemainingMinutes)) || (form.table_id && !!stationAvailability.find(x=>x.station.id===form.table_id)?.conflict) || (!form.table_id && !stationAvailability.some(x => !x.conflict))} className="w-full rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-50 py-2 font-semibold">{saving ? "Confirming…" : "Confirm booking"}</button>
@@ -454,7 +454,7 @@ export default function PS5Bookings() {
     <style>{`
       .ps5-shell{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip;color:#f5f5f5}
       
-      .ps5-main{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip}.ps5-main *{min-width:0;max-width:100%}.booking-input{width:100%;height:38px;padding:7px 10px;border-radius:9px;background:#0b0b0b;border:1px solid #303030;color:#f5f5f5;outline:none}.booking-input:focus{border-color:#15803d}.booking-input option{background:#111;color:#fff}.booking-input.h-auto{height:auto;min-height:56px;padding:7px 10px}.date-control{width:auto;min-width:150px}
+      .ps5-main{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip}.ps5-main *{min-width:0;max-width:100%}.booking-input{width:100%;height:38px;padding:7px 10px;border-radius:9px;background:#0b0b0b;border:1px solid #303030;color:#f5f5f5;outline:none}.booking-input:focus{border-color:#15803d}.booking-input option{background:#111;color:#fff}.booking-input.h-auto{height:auto;min-height:56px;padding:7px 10px}.cueops-page .booking-input{background:var(--surface-input);border-color:var(--border-strong);color:var(--text-primary)}.cueops-page .booking-input option{background:var(--surface-card);color:var(--text-primary)}.date-control{width:auto;min-width:150px}
       @media (min-width: 768px) and (min-height: 700px){.ps5-shell{height:calc(100vh - 120px);overflow:hidden}.ps5-main{height:100%;overflow:hidden}}
     `}</style>
   </div>;
@@ -473,24 +473,24 @@ function MemberPicker({ members, selectedId, onSelect }) {
   });
 
   return (
-    <div className="relative w-full">
+    <div className="cueops-page relative w-full">
       <button type="button" onClick={() => setOpen(value => !value)}
         className="booking-input flex items-center justify-between gap-2 text-left"
         aria-haspopup="listbox" aria-expanded={open}>
         <span className="truncate">{selected
           ? `${selected.member_name} · ${selected.phone || "No phone"} · ${selected.plan || "Membership"}`
           : "Search and select a member"}</span>
-        <ChevronRight className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight className={`w-4 h-4 shrink-0 text-theme-muted transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
 
-      {open && <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[80] overflow-hidden rounded-xl border border-[#383838] bg-[#171717] shadow-2xl">
-        <div className="border-b border-[#303030] p-2">
+      {open && <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-[80] overflow-hidden rounded-xl border border-theme bg-[var(--surface-raised)] shadow-2xl">
+        <div className="border-b border-theme p-2">
           <input autoFocus type="search" value={search}
             onChange={event => setSearch(event.target.value)}
             placeholder="Search by name, phone number or member ID..."
             className="booking-input"
             aria-label="Search memberships by name, phone number or member ID" />
-          <div className="px-1 pt-2 text-[10px] text-gray-500">
+          <div className="px-1 pt-2 text-[10px] text-theme-subtle">
             {filteredMembers.length} of {members.length} members · Search by name, phone, ID or plan
           </div>
         </div>
@@ -498,16 +498,16 @@ function MemberPicker({ members, selectedId, onSelect }) {
           {filteredMembers.length ? filteredMembers.map(member => <button key={member.id}
             type="button" role="option" aria-selected={member.id === selectedId}
             onClick={() => { onSelect(member); setSearch(""); setOpen(false); }}
-            className={`block w-full border-b border-[#292929] px-3 py-2.5 text-left last:border-b-0 hover:bg-[#242424] ${member.id === selectedId ? "bg-green-950/40" : ""}`}>
+            className={`block w-full border-b border-theme px-3 py-2.5 text-left last:border-b-0 hover:bg-[var(--surface-hover)] ${member.id === selectedId ? "bg-green-950/40" : ""}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-semibold text-gray-100">{member.member_name || "Unnamed member"}</span>
+              <span className="truncate text-sm font-semibold text-theme-primary">{member.member_name || "Unnamed member"}</span>
               <span className="shrink-0 text-[10px] text-green-400">{(Number(member.remaining_total_seconds || 0) / 3600).toFixed(1)}h left</span>
             </div>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-400">
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-theme-muted">
               <span>{member.phone || "No phone number"}</span><span>{member.plan || "Membership"}</span>
             </div>
-            <div className="mt-1 break-all font-mono text-[10px] text-gray-600">ID: {member.id}</div>
-          </button>) : <div className="px-3 py-6 text-center text-xs text-gray-500">No matching member found</div>}
+            <div className="mt-1 break-all font-mono text-[10px] text-theme-subtle">ID: {member.id}</div>
+          </button>) : <div className="px-3 py-6 text-center text-xs text-theme-subtle">No matching member found</div>}
         </div>
       </div>}
     </div>
@@ -533,15 +533,15 @@ function DatePicker({value,minDate,onChange}) {
     <button type="button" onClick={()=>setOpen(v=>!v)} className="booking-input flex items-center justify-between text-left">
       <span>{selected.toLocaleDateString("en-IN",{day:"2-digit",month:"long",year:"numeric"})}</span><CalendarDays className="w-4 h-4 text-green-400"/>
     </button>
-    {open && <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[310px] max-w-[calc(100vw-48px)] rounded-xl border border-[#333] bg-[#171717] p-4 shadow-2xl">
+    {open && <div className="absolute left-0 top-[calc(100%+8px)] z-50 w-[310px] max-w-[calc(100vw-48px)] rounded-xl border border-theme bg-[var(--surface-raised)] p-4 shadow-2xl">
       <div className="flex items-center justify-between mb-4">
-        <button type="button" onClick={()=>setMonth(m=>new Date(m.getFullYear(),m.getMonth()-1,1))} className="p-2 rounded-lg hover:bg-[#292929]" aria-label="Previous month"><ChevronLeft className="w-4 h-4"/></button>
+        <button type="button" onClick={()=>setMonth(m=>new Date(m.getFullYear(),m.getMonth()-1,1))} className="p-2 rounded-lg hover:bg-[var(--surface-hover)]" aria-label="Previous month"><ChevronLeft className="w-4 h-4"/></button>
         <strong className="text-sm">{monthLabel}</strong>
-        <button type="button" onClick={()=>setMonth(m=>new Date(m.getFullYear(),m.getMonth()+1,1))} className="p-2 rounded-lg hover:bg-[#292929]" aria-label="Next month"><ChevronRight className="w-4 h-4"/></button>
+        <button type="button" onClick={()=>setMonth(m=>new Date(m.getFullYear(),m.getMonth()+1,1))} className="p-2 rounded-lg hover:bg-[var(--surface-hover)]" aria-label="Next month"><ChevronRight className="w-4 h-4"/></button>
       </div>
-      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-gray-500 mb-2">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=><span key={x}>{x}</span>)}</div>
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-theme-subtle mb-2">{["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=><span key={x}>{x}</span>)}</div>
       <div className="grid grid-cols-7 gap-1">
-        {cells.map((day,i)=>day<1||day>daysInMonth?<span key={i}/>:<button key={i} type="button" disabled={dateKey(new Date(month.getFullYear(),month.getMonth(),day))<minDate} onClick={()=>choose(day)} className={`h-9 rounded-lg text-xs transition-colors disabled:opacity-20 disabled:cursor-not-allowed ${dateKey(new Date(month.getFullYear(),month.getMonth(),day))===value?"bg-green-700 text-white font-bold":"hover:bg-[#303030] text-gray-200"}`}>{day}</button>)}
+        {cells.map((day,i)=>day<1||day>daysInMonth?<span key={i}/>:<button key={i} type="button" disabled={dateKey(new Date(month.getFullYear(),month.getMonth(),day))<minDate} onClick={()=>choose(day)} className={`h-9 rounded-lg text-xs transition-colors disabled:opacity-20 disabled:cursor-not-allowed ${dateKey(new Date(month.getFullYear(),month.getMonth(),day))===value?"bg-green-700 text-white font-bold":"hover:bg-[var(--surface-hover)] text-theme-secondary"}`}>{day}</button>)}
       </div>
       <button type="button" onClick={()=>{const today=dateKey(new Date());if(today>=minDate){onChange(today);setMonth(new Date());setOpen(false);}}} className="mt-3 w-full text-xs text-green-400 hover:text-green-300">Today</button>
     </div>}
@@ -614,9 +614,9 @@ function TimePicker({ value, onChange }) {
               flex: "0 1 420px",
               alignSelf: "center"
             }}
-            className="rounded-xl border border-[#3a3a3a] bg-[#f4f4f4] text-[#171717] shadow-2xl p-5"
+            className="rounded-xl border border-theme bg-[#f4f4f4] text-[#171717] shadow-2xl p-5"
           >
-            <div className="text-[11px] tracking-[.18em] font-bold text-gray-600 mb-4">
+            <div className="text-[11px] tracking-[.18em] font-bold text-theme-subtle mb-4">
               ENTER TIME
             </div>
 
@@ -630,7 +630,7 @@ function TimePicker({ value, onChange }) {
                   onBlur={() => setHour(String(Math.min(12, Math.max(1, Number(hour) || 12))).padStart(2, "0"))}
                   className="w-full h-14 rounded-md border-2 border-violet-500 bg-white text-center text-3xl text-black outline-none"
                 />
-                <div className="text-xs text-gray-500 mt-1">Hour</div>
+                <div className="text-xs text-theme-subtle mt-1">Hour</div>
               </div>
 
               <span className="text-3xl font-semibold">:</span>
@@ -644,7 +644,7 @@ function TimePicker({ value, onChange }) {
                   onBlur={() => setMinute(String(Math.min(59, Math.max(0, Number(minute) || 0))).padStart(2, "0"))}
                   className="w-full h-14 rounded-md bg-[#dedede] text-center text-3xl text-black outline-none focus:ring-2 focus:ring-violet-500"
                 />
-                <div className="text-xs text-gray-500 mt-1">Minute</div>
+                <div className="text-xs text-theme-subtle mt-1">Minute</div>
               </div>
 
               <div className="flex flex-col rounded-md border border-gray-400 overflow-hidden text-xs font-semibold">
@@ -656,7 +656,7 @@ function TimePicker({ value, onChange }) {
                     className={`px-3 h-7 ${
                       period === x
                         ? "bg-violet-100 text-violet-700"
-                        : "bg-white text-gray-600"
+                        : "bg-white text-theme-subtle"
                     }`}
                   >
                     {x}
@@ -666,7 +666,7 @@ function TimePicker({ value, onChange }) {
             </div>
 
             <div className="flex items-center justify-between mt-5">
-              <Clock3 className="w-4 h-4 text-gray-500" />
+              <Clock3 className="w-4 h-4 text-theme-subtle" />
               <div className="flex gap-5 text-sm font-bold">
                 <button type="button" onClick={() => setOpen(false)} className="text-violet-700">
                   CANCEL
@@ -683,4 +683,4 @@ function TimePicker({ value, onChange }) {
   );
 }
 
-function Field({label,children}) { return <label className="block"><span className="block text-[11px] uppercase tracking-wider text-gray-400 font-semibold mb-1.5">{label}</span>{children}</label>; }
+function Field({label,children}) { return <label className="block"><span className="block text-[11px] uppercase tracking-wider text-theme-muted font-semibold mb-1.5">{label}</span>{children}</label>; }

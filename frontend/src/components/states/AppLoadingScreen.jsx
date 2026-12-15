@@ -4,7 +4,7 @@ export default function AppLoadingScreen({
 }) {
   return (
     <div
-      className="min-h-screen flex flex-col items-center justify-center bg-[#0A0A0A] text-white"
+      className="cueops-page min-h-screen flex flex-col items-center justify-center bg-theme-app text-theme-primary"
       role="status"
       aria-live="polite"
     >
@@ -22,11 +22,11 @@ export default function AppLoadingScreen({
         </span>
       </div>
 
-      <p className="text-sm text-gray-400 mb-5">
+      <p className="text-sm text-theme-secondary mb-5">
         {message}
       </p>
 
-      <div className="w-48 h-1 rounded-full bg-[#262626] overflow-hidden">
+      <div className="w-48 h-1 rounded-full bg-theme-hover-static overflow-hidden">
         <div className="h-full w-1/3 rounded-full bg-green-500 animate-[loading_1.4s_ease-in-out_infinite]" />
       </div>
     </div>

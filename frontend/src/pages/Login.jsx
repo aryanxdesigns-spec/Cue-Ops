@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Circle, Eye, EyeOff, Loader2 } from "lucide-react";
 
@@ -11,6 +11,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [clubCode, setClubCode] = useState("");
+  const [needsClubCode, setNeedsClubCode] = useState(false);
   const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,9 @@ export default function Login() {
       if (res.ok) {
         toast.success("Welcome back");
         navigate("/dashboard");
+      } else if (/multiple clubs|club code/i.test(res.error || "")) {
+        setNeedsClubCode(true);
+        toast.error("This email is linked to more than one club. Enter your club code to continue.");
       } else {
         toast.error(res.error || "Login failed");
       }
@@ -46,9 +50,9 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#0A0A0A]">
+    <div className="cueops-page login-screen min-h-screen flex flex-col lg:flex-row">
       {/* Left visual */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden">
+      <div className="login-hero hidden lg:flex lg:w-1/2 relative overflow-hidden">
         <img
           src="https://images.unsplash.com/photo-1593070962926-4169ebeece92?auto=format&fit=crop&w=1600&h=900&q=75"
           alt="Snooker"
@@ -84,7 +88,7 @@ export default function Login() {
               a champion.
             </h1>
 
-            <p className="mt-6 text-gray-400 text-lg max-w-md">
+            <p className="mt-6 text-theme-secondary text-lg max-w-md">
               Live tables, locked rates, snack orders, instant billing. Every
               cue stroke accounted for.
             </p>
@@ -93,7 +97,7 @@ export default function Login() {
       </div>
 
       {/* Right form */}
-      <div className="flex-1 flex items-center justify-center px-6 py-12">
+      <div className="login-form-panel flex-1 flex items-center justify-center px-6 py-12">
         <div className="w-full max-w-md">
           {/* Mobile brand */}
           <div className="lg:hidden mb-8 flex items-center gap-3">
@@ -101,18 +105,18 @@ export default function Login() {
               <Circle className="w-5 h-5 fill-white/20" />
             </div>
 
-            <div className="text-lg font-bold">CueOps</div>
+            <div className="text-lg font-bold text-white">CueOps</div>
           </div>
 
           <div className="text-xs uppercase tracking-[0.25em] text-green-500 font-bold mb-3">
             Welcome back
           </div>
 
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-2">
+          <h2 className="login-heading text-3xl sm:text-4xl font-bold tracking-tight mb-2">
             Sign in to your club
           </h2>
 
-          <p className="text-gray-400 mb-8 text-sm">
+          <p className="login-subtitle mb-8 text-sm">
             Manage tables, sessions and revenue in real time.
           </p>
 
@@ -123,7 +127,7 @@ export default function Login() {
           >
             {/* Email */}
             <div>
-              <label className="text-xs uppercase tracking-wider text-gray-400 font-semibold">
+              <label className="login-label text-xs uppercase tracking-wider font-semibold">
                 Email
               </label>
 
@@ -134,30 +138,35 @@ export default function Login() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-2 w-full h-12 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
+                className="login-input mt-2 w-full h-12 px-4 rounded-lg border placeholder-gray-500 focus:outline-none focus:border-green-600 focus:ring-1 focus:ring-green-600"
                 placeholder="you@cuelounge.com"
               />
             </div>
 
-            {/* Club code is optional unless this email is registered with multiple clubs. */}
-            <div>
-              <label className="text-xs uppercase tracking-wider text-gray-400 font-semibold">
-                Club code <span className="normal-case text-gray-500">(optional)</span>
-              </label>
-              <input
-                data-testid="login-club-code"
-                type="text"
-                autoComplete="organization"
-                value={clubCode}
-                onChange={(e) => setClubCode(e.target.value)}
-                className="mt-2 w-full h-12 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
-                placeholder="Enter your club code if requested"
-              />
-            </div>
+            {needsClubCode && (
+              <div>
+                <label className="login-label text-xs uppercase tracking-wider font-semibold">
+                  Club code
+                </label>
+                <input
+                  data-testid="login-club-code"
+                  type="text"
+                  autoComplete="organization"
+                  required
+                  value={clubCode}
+                  onChange={(e) => setClubCode(e.target.value)}
+                  className="login-input mt-2 w-full h-12 px-4 rounded-lg border placeholder-gray-500 focus:outline-none focus:border-green-600 focus:ring-1 focus:ring-green-600"
+                  placeholder="Enter your club code"
+                />
+                <p className="login-helper mt-2 text-xs">
+                  This email is registered with multiple clubs. Your club code identifies the correct account.
+                </p>
+              </div>
+            )}
 
             {/* Password */}
             <div>
-              <label className="text-xs uppercase tracking-wider text-gray-400 font-semibold">
+              <label className="login-label text-xs uppercase tracking-wider font-semibold">
                 Password
               </label>
 
@@ -169,14 +178,14 @@ export default function Login() {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full h-12 px-4 pr-12 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
+                  className="login-input w-full h-12 px-4 pr-12 rounded-lg border placeholder-gray-500 focus:outline-none focus:border-green-600 focus:ring-1 focus:ring-green-600"
                   placeholder="••••••••"
                 />
 
                 <button
                   type="button"
                   onClick={() => setShow((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 login-password-toggle"
                   aria-label={show ? "Hide password" : "Show password"}
                   data-testid="toggle-password-visibility"
                 >
@@ -189,9 +198,9 @@ export default function Login() {
               </div>
             </div>
 
-            {/* Remember me */}
-            <div className="flex items-center text-sm">
-              <label className="inline-flex items-center gap-2 text-gray-300 cursor-pointer">
+            {/* Remember me and password recovery */}
+            <div className="flex items-center justify-between text-sm">
+              <label className="inline-flex items-center gap-2 login-remember-label cursor-pointer">
                 <input
                   data-testid="remember-me"
                   type="checkbox"
@@ -201,8 +210,13 @@ export default function Login() {
                 />
                 Remember me
               </label>
-
-
+              <Link
+                to="/forgot-password"
+                className="font-medium text-green-500 hover:text-green-400 transition-colors"
+                data-testid="forgot-password-link"
+              >
+                Forgot password?
+              </Link>
             </div>
 
             {/* Sign in */}

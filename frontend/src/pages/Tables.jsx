@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 import { useEffect, useRef, useState } from "react";
 import api, { inr, formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -106,6 +108,7 @@ function countdownColor(session) {
 
 
 export default function Tables() {
+  useTranslation();
   const { can, moduleEnabled } = useAuth();
   const bookingsEnabled = moduleEnabled("bookings");
   const membershipsEnabled = moduleEnabled("memberships");
@@ -217,6 +220,7 @@ export default function Tables() {
           table_name: form.table_name.trim(),
           table_size: form.table_size || (["pool", "mini_snooker"].includes(form.game_type) ? "small" : "large"),
           ...(form.table_type_id ? { table_type_id: form.table_type_id } : {}),
+          status: form.status || "available",
         });
         toast.success("Table updated");
       } else {
@@ -290,6 +294,20 @@ export default function Tables() {
   const startSession = async (form) => {
     if (!canStartSession) return;
     try {
+      let happyHoursDecision = "none";
+      const selectedGame = String(form.game_type || "").toLowerCase();
+      if (form.billing_type !== "membership" && selectedGame !== "ps5") {
+        const eligibility = await api.post("/happy-hours/eligibility", { game_type: selectedGame });
+        if (eligibility.data?.eligible && eligibility.data?.package) {
+          const pkg = eligibility.data.package;
+          const discountLabel = pkg.discount_type === "percent"
+            ? `${pkg.discount_value}% off table charges`
+            : `₹${pkg.discount_value} off table charges`;
+          happyHoursDecision = window.confirm(
+            `Happy Hours is active: ${pkg.name}\n${discountLabel}\n\nApply this discount to the entire session?\nChoose Cancel to start without the discount.`
+          ) ? "apply" : "skip";
+        }
+      }
       let data;
 
       if (foodOrderId) {
@@ -298,6 +316,7 @@ export default function Tables() {
           {
             table_id: startModal.id,
             customer_name: form.customer_name || "",
+            player_names: form.player_names || [],
             player_count: Number(form.player_count || 2),
             rd_selected: Boolean(form.rd_selected),
             duration_minutes: Number(form.duration_minutes || 30),
@@ -305,6 +324,7 @@ export default function Tables() {
             billing_mode: form.billing_mode,
             billing_type: membershipsEnabled && form.billing_type === "membership" ? "membership" : "normal",
             membership_id: membershipsEnabled && form.billing_type === "membership" ? form.membership_id : null,
+            happy_hours_decision: happyHoursDecision,
           },
         );
 
@@ -315,6 +335,7 @@ export default function Tables() {
         const response = await api.post("/sessions/start", {
           table_id: startModal.id,
           customer_name: form.customer_name,
+          player_names: form.player_names || [],
           game_type: form.game_type,
           billing_mode: form.billing_mode,
           billing_type: membershipsEnabled && form.billing_type === "membership" ? "membership" : "normal",
@@ -322,6 +343,7 @@ export default function Tables() {
           player_count: Number(form.player_count || (form.billing_type === "membership" ? 1 : 2)),
           rd_selected: Boolean(form.rd_selected),
           duration_minutes: Number(form.duration_minutes || 30),
+          happy_hours_decision: happyHoursDecision,
         });
 
         data = response.data;
@@ -346,22 +368,24 @@ export default function Tables() {
               <div
                 key={t.id}
                 data-testid={`table-card-${t.table_number}`}
-                className={`relative self-start h-auto min-h-0 overflow-hidden rounded-xl bg-[#141414] border p-4 flex flex-col transition-all ${t.status === "running" ? `${timerColor?.border || "border-amber-500/40"} ${timerColor?.shadow || "shadow-[0_0_24px_rgba(245,158,11,0.12)]"}` : "border-[#262626] hover:border-green-700/40"}`}
+                className={`relative self-start h-auto min-h-0 overflow-hidden rounded-xl bg-[var(--surface-card)] border p-4 flex flex-col transition-all ${t.status === "running" ? `${timerColor?.border || "border-amber-500/40"} ${timerColor?.shadow || "shadow-[0_0_24px_rgba(245,158,11,0.12)]"}` : "border-[var(--border-default)] hover:border-green-700/40"}`}
               >
                 <div className="flex flex-col items-start gap-1.5">
-                  <span
-                    className={`shrink-0 px-3 py-1 rounded-full text-xs uppercase font-bold tracking-wider border ${
-                      isPaused
-                        ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
-                        : STATUS_STYLES[t.status]
-                    }`}
-                  >
-                    {isPaused ? "paused" : t.status}
-                  </span>
-                  <div className="text-2xl font-bold font-mono leading-tight">
-                    {t.table_number}
+                  <div className="w-full flex items-start justify-between gap-3">
+                    <div className="text-2xl font-bold font-mono leading-tight">
+                      {t.table_number}
+                    </div>
+                    <span
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs uppercase font-bold tracking-wider border ${
+                        isPaused
+                          ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
+                          : STATUS_STYLES[t.status] || "bg-gray-500/10 text-gray-400 border-gray-500/30"
+                      }`}
+                    >
+                      {isPaused ? "paused" : t.status}
+                    </span>
                   </div>
-                  <div className="w-full text-xs uppercase tracking-[0.2em] text-gray-500 font-bold leading-snug line-clamp-2">
+                  <div className="w-full text-xs uppercase tracking-[0.2em] text-theme-subtle font-bold leading-snug line-clamp-2">
                     {t.table_name} · {t.game_type === "ps5" ? "PS5 Station" : `${t.table_type_name || (t.table_size === "medium" ? "Medium" : t.table_size === "small" ? "Small" : "Large")} Table`}
                   </div>
                 </div>
@@ -373,9 +397,11 @@ export default function Tables() {
                     <div className={`text-lg font-mono font-bold mt-0.5 ${timerColor?.text || "text-amber-300"}`}>
                       {elapsed(active)}
                     </div>
-                    {active.customer_name && (
-                      <div className="text-xs text-gray-400 mt-1 truncate">
-                        {active.customer_name}
+                    {(active.player_names?.some(Boolean) || active.customer_name) && (
+                      <div className="text-xs text-theme-muted mt-1 line-clamp-2">
+                        {active.player_names?.some(Boolean)
+                          ? active.player_names.filter(Boolean).join(", ")
+                          : active.customer_name}
                       </div>
                     )}
                   </div>
@@ -385,7 +411,7 @@ export default function Tables() {
                       <Clock className="w-3.5 h-3.5" /> PAUSED
                     </div>
 
-                    <div className="text-sm text-gray-400 mt-1">
+                    <div className="text-sm text-theme-muted mt-1">
                       {active.current_frame
                         ? "Frame paused"
                         : "No frame running"}
@@ -399,7 +425,7 @@ export default function Tables() {
                       onClick={() => setStartModal(t)}
                       className="flex-1 h-8 rounded-lg bg-green-700 hover:bg-green-800 text-white text-sm font-semibold flex items-center justify-center gap-2"
                     >
-                      <Play className="w-4 h-4" /> Start
+                      <Play className="w-4 h-4" /> {i18n.t("tables.start")}
                     </button>
                   )}
                   {t.status === "running" && can("view_sessions") && (
@@ -407,7 +433,7 @@ export default function Tables() {
                       onClick={() => navigate("/sessions")}
                       className="flex-1 h-8 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-sm font-semibold"
                     >
-                      View Session
+                      {i18n.t("tables.viewSession")}
                     </button>
                   )}
                   {t.game_type === "ps5" ? (
@@ -420,7 +446,7 @@ export default function Tables() {
                             edit: t,
                             form: { ...t, active_session: Boolean(active) },
                           })}
-                          className="h-8 w-8 rounded-lg bg-[#1c1c1c] border border-[#262626] text-gray-300 hover:text-white flex items-center justify-center"
+                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -429,7 +455,7 @@ export default function Tables() {
                         <button
                           data-testid={`delete-ps5-${t.table_number}`}
                           onClick={() => removePS5Station(t.id)}
-                          className="h-8 w-8 rounded-lg bg-[#1c1c1c] border border-[#262626] text-gray-300 hover:text-red-400 flex items-center justify-center"
+                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -441,7 +467,7 @@ export default function Tables() {
                         <button
                           data-testid={`edit-table-${t.table_number}`}
                           onClick={() => setModal({ edit: t, form: t })}
-                          className="h-8 w-8 rounded-lg bg-[#1c1c1c] border border-[#262626] text-gray-300 hover:text-white flex items-center justify-center"
+                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -450,7 +476,7 @@ export default function Tables() {
                         <button
                           data-testid={`delete-table-${t.table_number}`}
                           onClick={() => remove(t.id)}
-                          className="h-8 w-8 rounded-lg bg-[#1c1c1c] border border-[#262626] text-gray-300 hover:text-red-400 flex items-center justify-center"
+                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -481,8 +507,8 @@ export default function Tables() {
   const renderTableSection = (title, items, testId) => items.length > 0 && (
     <section className="space-y-2" data-testid={testId}>
       <div className="flex items-center gap-2 px-0.5">
-        <h2 className="text-sm font-semibold tracking-wide text-gray-200">{title}</h2>
-        <span className="text-xs tabular-nums text-gray-500">{items.length}</span>
+        <h2 className="text-sm font-semibold tracking-wide text-theme-secondary">{title}</h2>
+        <span className="text-xs tabular-nums text-theme-subtle">{items.length}</span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 items-start gap-3">
         {renderTableCards(items)}
@@ -491,13 +517,13 @@ export default function Tables() {
   );
 
   return (
-    <div className="space-y-4" data-testid="tables-page">
+    <div className="cueops-page space-y-4" data-testid="tables-page">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
-            Game Tables
+            {i18n.t("tables.title")}
           </h1>
-          <p className="text-gray-400 mt-2 text-sm">
+          <p className="text-theme-muted mt-2 text-sm">
             {tables.length} tables ·{" "}
             {tables.filter((t) => t.status === "available").length} available
           </p>
@@ -508,20 +534,20 @@ export default function Tables() {
             onClick={() => setModal({ edit: null, form: { table_number: "", table_name: "", status: "available", table_type_id: tableTypes[0]?.id || "" } })}
             className="h-12 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center gap-2"
           >
-            <Plus className="w-4 h-4" /> Add Table / Station
+            <Plus className="w-4 h-4" /> {i18n.t("tables.addTable")}
           </button>
         )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-subtle" />
           <input
             data-testid="tables-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tables…"
-            className="w-full h-11 pl-10 pr-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700"
+            placeholder={i18n.t("tables.search")}
+            className="w-full h-11 pl-10 pr-4 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white placeholder:text-theme-subtle focus:outline-none focus:border-green-700"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
@@ -532,13 +558,13 @@ export default function Tables() {
               data-testid="game-filter"
               value={gameFilter}
               onChange={(e) => setGameFilter(e.target.value)}
-              className="h-11 min-w-[150px] appearance-none rounded-lg border border-[#262626] bg-[#141414] pl-3 pr-9 text-sm font-medium text-white outline-none transition-colors focus:border-green-600"
+              className="h-11 min-w-[150px] appearance-none rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] pl-3 pr-9 text-sm font-medium text-white outline-none transition-colors focus:border-green-600"
             >
               <option value="all">All</option>
               <option value="tables">Tables</option>
               <option value="ps5">PS5</option>
             </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-subtle" />
           </label>
           <label className="relative">
             <span className="sr-only">Filter by status</span>
@@ -547,32 +573,32 @@ export default function Tables() {
               data-testid="status-filter"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              className="h-11 min-w-[150px] appearance-none rounded-lg border border-[#262626] bg-[#141414] pl-3 pr-9 text-sm font-medium capitalize text-white outline-none transition-colors focus:border-green-600"
+              className="h-11 min-w-[150px] appearance-none rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] pl-3 pr-9 text-sm font-medium capitalize text-white outline-none transition-colors focus:border-green-600"
             >
-              <option value="all">All Status</option>
-              <option value="available">Available</option>
-              <option value="running">Running</option>
-              <option value="reserved">Reserved</option>
-              <option value="maintenance">Maintenance</option>
+              <option value="all">{i18n.t("tables.allStatus")}</option>
+              <option value="available">{i18n.t("tables.available")}</option>
+              <option value="running">{i18n.t("tables.running")}</option>
+              <option value="reserved">{i18n.t("tables.reserved")}</option>
+              <option value="maintenance">{i18n.t("tables.maintenance")}</option>
             </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-subtle" />
           </label>
         </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className="min-h-[280px] flex flex-col items-center justify-center text-center">
-          <div className="w-16 h-16 rounded-2xl bg-[#141414] border border-[#262626] flex items-center justify-center mb-4">
-            <Circle className="w-7 h-7 text-gray-600" />
+          <div className="w-16 h-16 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] flex items-center justify-center mb-4">
+            <Circle className="w-7 h-7 text-theme-subtle" />
           </div>
-          <div className="text-lg font-semibold text-gray-300">
+          <div className="text-lg font-semibold text-theme-secondary">
             {search
               ? "No Tables Found"
               : filter === "all"
                 ? "No Tables"
                 : `No ${filter.charAt(0).toUpperCase() + filter.slice(1)} Tables`}
           </div>
-          <div className="text-sm text-gray-500 mt-2">
+          <div className="text-sm text-theme-subtle mt-2">
             {search
               ? "Try a different search."
               : `There are currently no tables in ${filter === "all" ? "the club" : "this category"}.`}
@@ -633,13 +659,13 @@ function Modal({ title, onClose, children, wide = false }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${wide ? "max-w-3xl" : "max-w-md"} max-h-[90vh] flex flex-col overflow-hidden bg-[#141414] border border-[#262626] rounded-2xl shadow-2xl`}
+        className={`w-full ${wide ? "max-w-3xl" : "max-w-md"} max-h-[90vh] flex flex-col overflow-hidden bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl shadow-2xl`}
       >
-        <div className="flex shrink-0 items-center justify-between px-4 py-3 border-b border-[#262626]">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3 border-b border-[var(--border-default)]">
           <h3 className="text-lg font-bold">{title}</h3>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-[#1c1c1c] flex items-center justify-center"
+            className="w-8 h-8 rounded-lg hover:bg-[var(--surface-hover)] flex items-center justify-center"
             data-testid="modal-close"
           >
             <X className="w-4 h-4" />
@@ -659,10 +685,10 @@ function TableForm({ initial, onSubmit, tableTypes = [] }) {
     <form onSubmit={(e) => { e.preventDefault(); onSubmit({ ...f, table_size: selectedType?.size || inferredSize }); }} className="space-y-4" data-testid="table-form">
       <Field label="Table / Station Number"><input required value={f.table_number || ""} onChange={(e) => setF({ ...f, table_number: e.target.value })} data-testid="form-table-number" className="form-input" /></Field>
       <Field label="Table / Station Name"><input required value={f.table_name || ""} onChange={(e) => setF({ ...f, table_name: e.target.value })} data-testid="form-table-name" className="form-input" /></Field>
-      <Field label="Table Type"><select required value={f.table_type_id || ""} onChange={(e) => setF({ ...f, table_type_id: e.target.value })} data-testid="form-table-type" className="form-input"><option value="" disabled>Select table type</option>{tableTypes.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.supported_games.join(", ")})</option>)}</select></Field>
+      <Field label="Table Type"><select required value={f.table_type_id || ""} onChange={(e) => setF({ ...f, table_type_id: e.target.value })} data-testid="form-table-type" className="form-input"><option value="" disabled>{i18n.t("tables.selectType")}</option>{tableTypes.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.supported_games.join(", ")})</option>)}</select></Field>
       {tableTypes.length === 0 && <p className="text-xs text-amber-400">Create an active table type in Settings → Table Management before adding a table.</p>}
       <Field label="Status"><select value={f.status || "available"} onChange={(e) => setF({ ...f, status: e.target.value })} data-testid="form-status" className="form-input">{["available", "reserved", "maintenance"].map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-      <button type="submit" disabled={!tableTypes.length || !f.table_type_id} data-testid="form-submit" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold">Save</button>
+      <button type="submit" disabled={!tableTypes.length || !f.table_type_id} data-testid="form-submit" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold">{i18n.t("tables.save")}</button>
       <style>{`.form-input{width:100%;height:46px;padding:0 14px;border-radius:10px;background:#0f0f0f;border:1px solid #262626;color:#fff;outline:none}.form-input:focus{border-color:#15803d}`}</style>
     </form>
   );
@@ -715,8 +741,8 @@ function PS5StationForm({ initial, onSubmit }) {
             data-testid="ps5-station-status"
             className="form-input"
           >
-            <option value="available">Available</option>
-            <option value="maintenance">Maintenance</option>
+            <option value="available">{i18n.t("tables.available")}</option>
+            <option value="maintenance">{i18n.t("tables.maintenance")}</option>
           </select>
         </Field>
       )}
@@ -747,6 +773,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
   const [f, setF] = useState({
     game_type: isPS5 ? "ps5" : (supportedGames.includes("snooker") ? "snooker" : "pool"),
     customer_name: "",
+    player_names: ["", ""],
     billing_type: "normal",
     billing_mode: "",
     membership_id: "",
@@ -754,6 +781,16 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
     rd_selected: false,
     duration_minutes: 30,
   });
+  const updatePlayerCount = (count) => {
+    setF((old) => ({
+      ...old,
+      player_count: count,
+      player_names: Array.from(
+        { length: count },
+        (_, index) => old.player_names?.[index] || ""
+      ),
+    }));
+  };
   const gameType = f.game_type;
   const managedGame = managedGames.find((g) => (g.normalized_name || g.name?.toLowerCase().replace(/\s+/g, " ")) === gameType.replaceAll("_", " ").toLowerCase());
   const membershipAvailable = Boolean(membershipsEnabled && managedGame?.membership_enabled === true);
@@ -792,6 +829,10 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
     setF((old) => ({
       ...old,
       player_count: Number(firstPlayer?.players || old.player_count),
+      player_names: Array.from(
+        { length: Number(firstPlayer?.players || old.player_count) },
+        (_, index) => old.player_names?.[index] || ""
+      ),
       // Reset session type only when the selected game/configuration changes,
       // not when the parent refreshes the managedGames array in the background.
       billing_mode: "",
@@ -853,14 +894,23 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit({ ...f, game_type: gameType });
+        const playerNames = (f.player_names || []).slice(0, Number(f.player_count || 1)).map((name) => String(name || "").trim());
+        const namedPlayers = playerNames.filter(Boolean);
+        onSubmit({
+          ...f,
+          game_type: gameType,
+          player_names: playerNames,
+          customer_name: f.billing_type === "membership"
+            ? (f.customer_name || namedPlayers[0] || "")
+            : (namedPlayers.join(", ") || f.customer_name || ""),
+        });
       }}
       className="space-y-2.5"
       data-testid="start-session-form"
     >
       {!isPS5 && (
         <Field label="Select Game">
-          <select value={f.game_type} onChange={(e) => setF({ ...f, game_type: e.target.value, billing_type: "normal", membership_id: "", player_count: 2, duration_minutes: 30, rd_selected: false })} className="form-input" data-testid="start-game-type">
+          <select value={f.game_type} onChange={(e) => setF({ ...f, game_type: e.target.value, billing_type: "normal", membership_id: "", player_count: 2, player_names: Array.from({ length: 2 }, (_, index) => f.player_names?.[index] || ""), duration_minutes: 30, rd_selected: false })} className="form-input" data-testid="start-game-type">
             {supportedGames.map((g) => <option key={g} value={g}>{g.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}</option>)}
           </select>
         </Field>
@@ -870,33 +920,31 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           <Field label="Billing Type">
             <select
               value={f.billing_type}
-              onChange={(e) => setF({ ...f, billing_type: e.target.value, membership_id: "", player_count: e.target.value === "membership" && isPS5 ? 1 : (f.player_count || 2) })}
+              onChange={(e) => {
+                const count = e.target.value === "membership" && isPS5 ? 1 : (f.player_count || 2);
+                setF((old) => ({
+                  ...old,
+                  billing_type: e.target.value,
+                  membership_id: "",
+                  player_count: count,
+                  player_names: Array.from({ length: count }, (_, index) => old.player_names?.[index] || ""),
+                }));
+              }}
               className="form-input"
             >
               <option value="normal">Timer-based billing</option>
               <option value="membership">Membership</option>
             </select>
           </Field>
-          {f.billing_type === "membership" && (
-            <Field label="Customer Name (optional)">
-              <input
-                value={f.customer_name}
-                onChange={(e) => setF({ ...f, customer_name: e.target.value })}
-                data-testid="start-customer-name"
-                className="form-input"
-                placeholder="Walk-in"
-              />
-            </Field>
-          )}
         </div>
       )}
       {!(membershipAvailable && f.billing_type === "membership") ? (
         managedGame ? (
           <div className="space-y-2.5">
-            <div className="rounded-xl border border-[#262626] bg-[#0f0f0f] p-3">
-              <div className="text-xs uppercase tracking-wider text-gray-500">Game</div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-input)] p-3">
+              <div className="text-xs uppercase tracking-wider text-theme-subtle">Game</div>
               <div className="mt-1 text-xl font-bold capitalize text-green-400">{managedGame.name}</div>
-              <div className="mt-1 text-xs text-gray-400">Pricing is loaded from Game Management.</div>
+              <div className="mt-1 text-xs text-theme-muted">Pricing is loaded from Game Management.</div>
             </div>
             <Field label="Session Type">
               <select
@@ -941,6 +989,10 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                     return {
                       ...old,
                       player_count: count,
+                      player_names: Array.from(
+                        { length: count },
+                        (_, index) => old.player_names?.[index] || ""
+                      ),
                       // Preserve the chosen mode and duration whenever the new
                       // player configuration supports that duration.
                       billing_mode: old.billing_mode,
@@ -963,28 +1015,28 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
             </Field>
             {f.billing_mode === "fixed_duration" && <>
               <Field label="Fixed Duration"><select value={f.duration_minutes} onChange={(e) => setF({ ...f, duration_minutes: Number(e.target.value) })} className="form-input">{availablePricingOptions.filter((o) => o.type === "fixed_duration").map((o) => <option key={o.duration_minutes} value={o.duration_minutes}>{o.duration_minutes} minutes — ₹{Number(o.price).toFixed(2)}</option>)}</select></Field>
-              <div className="flex items-center justify-between rounded-xl border border-green-700/30 bg-green-900/10 p-3"><span className="text-sm text-gray-300">Fixed package charge</span><span className="text-lg font-bold text-green-400">{inr(dynamicFixedPrice)}</span></div>
+              <div className="flex items-center justify-between rounded-xl border border-green-700/30 bg-green-900/10 p-3"><span className="text-sm text-theme-secondary">Fixed package charge</span><span className="text-lg font-bold text-green-400">{inr(dynamicFixedPrice)}</span></div>
             </>}
-            {f.billing_mode === "time_based" && <div className="rounded-xl border border-green-700/30 bg-green-900/10 p-3"><div className="text-sm text-gray-300">Normal billing rate</div><div className="mt-1 text-lg font-bold text-green-400">₹{Number(selectedPricingOption?.billing_unit === "per_hour" ? selectedPricingOption?.hour_rate : selectedPricingOption?.minute_rate || 0).toFixed(2)} / {selectedPricingOption?.billing_unit === "per_hour" ? "hour" : "minute"}</div><div className="mt-1 text-xs text-gray-500">Timer counts upwards. Billing is calculated by the backend using this saved rate.</div></div>}
+            {f.billing_mode === "time_based" && <div className="rounded-xl border border-green-700/30 bg-green-900/10 p-3"><div className="text-sm text-theme-secondary">Normal billing rate</div><div className="mt-1 text-lg font-bold text-green-400">₹{Number(selectedPricingOption?.billing_unit === "per_hour" ? selectedPricingOption?.hour_rate : selectedPricingOption?.minute_rate || 0).toFixed(2)} / {selectedPricingOption?.billing_unit === "per_hour" ? "hour" : "minute"}</div><div className="mt-1 text-xs text-theme-subtle">Timer counts upwards. Billing is calculated by the backend using this saved rate.</div></div>}
             {availableModes.length === 0 && <p className="text-sm text-amber-400">No enabled pricing mode for this player count. Update Game Management.</p>}
           </div>
         ) : (
         <div className="space-y-2.5">
-          <div className="p-3 rounded-xl bg-[#0f0f0f] border border-[#262626]">
-            <div className="text-xs uppercase tracking-wider text-gray-500">Game</div>
+          <div className="p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border-default)]">
+            <div className="text-xs uppercase tracking-wider text-theme-subtle">Game</div>
             <div className="text-xl font-bold text-green-400 mt-1 capitalize">{gameType.replaceAll("_", " ")}</div>
             {isPS5 ? (
-              <div className="text-xs text-gray-400 mt-1">₹{ps5HourlyRate}/hour · countdown billed proportionally</div>
+              <div className="text-xs text-theme-muted mt-1">₹{ps5HourlyRate}/hour · countdown billed proportionally</div>
             ) : isPool ? (
-              <div className="text-xs text-gray-400 mt-1">30 min ₹{pool30} · 60 min ₹{pool60}</div>
+              <div className="text-xs text-theme-muted mt-1">30 min ₹{pool30} · 60 min ₹{pool60}</div>
             ) : (
-              <div className="text-xs text-gray-400 mt-1">First 30-minute block by player count; additional time ₹{extraMinuteRate}/min</div>
+              <div className="text-xs text-theme-muted mt-1">First 30-minute block by player count; additional time ₹{extraMinuteRate}/min</div>
             )}
           </div>
           {isPS5 ? (
             <>
             <Field label="Number of Players">
-              <select value={f.player_count} onChange={(e) => setF({ ...f, player_count: Number(e.target.value) })} className="form-input">
+              <select value={f.player_count} onChange={(e) => updatePlayerCount(Number(e.target.value))} className="form-input">
                 {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? "player" : "players"}</option>)}
               </select>
             </Field>
@@ -1018,7 +1070,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
               <Field label="Number of Players">
                 <select
                   value={f.player_count}
-                  onChange={(e) => setF({ ...f, player_count: Number(e.target.value) })}
+                  onChange={(e) => updatePlayerCount(Number(e.target.value))}
                   className="form-input"
                 >
                   {[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n} players</option>)}
@@ -1035,7 +1087,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                   ))}
                 </select>
               </Field>
-              <label className="flex items-center gap-3 p-3 rounded-xl bg-[#0f0f0f] border border-[#262626] text-sm">
+              <label className="flex items-center gap-3 p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border-default)] text-sm">
                 <input
                   type="checkbox"
                   checked={f.rd_selected}
@@ -1048,7 +1100,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
             </>
           )}
           <div className="p-2.5 rounded-xl bg-green-900/10 border border-green-700/30 flex items-center justify-between">
-            <span className="text-sm text-gray-300">Initial block charge</span>
+            <span className="text-sm text-theme-secondary">Initial block charge</span>
             <span className="text-lg font-bold text-green-400">{inr(previewAmount)}</span>
           </div>
         </div>
@@ -1058,7 +1110,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           <Field label="Select Membership">
             <div className="relative">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-subtle pointer-events-none" />
                 <input
                   type="search"
                   value={membershipSearch}
@@ -1083,14 +1135,14 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
 
               {showMembershipResults && normalizedMembershipSearch && (
                 <div className="mt-2">
-                  <div className="px-1 pb-1 text-xs text-gray-400" aria-live="polite">
+                  <div className="px-1 pb-1 text-xs text-theme-muted" aria-live="polite">
                     {filteredMemberships.length} {filteredMemberships.length === 1 ? "member" : "members"} found
                   </div>
                   <div
                     id="ps5-membership-search-results"
                     role="listbox"
                     aria-label="Matching active memberships"
-                    className="max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-[#303030] bg-[#101010] shadow-lg"
+                    className="max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-strong)] bg-[var(--surface-input)] shadow-lg"
                   >
                   {filteredMemberships.length > 0 ? (
                     filteredMemberships.map((m) => {
@@ -1107,24 +1159,30 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                               ...f,
                               membership_id: memberId,
                               customer_name: m.member_name || "",
+                              player_names: Array.from(
+                                { length: f.player_count || 1 },
+                                (_, index) => index === 0
+                                  ? (m.member_name || "")
+                                  : (f.player_names?.[index] || "")
+                              ),
                             });
                             setMembershipSearch("");
                             setShowMembershipResults(false);
                           }}
-                          className={`w-full px-3 py-3 text-left border-b border-[#242424] last:border-b-0 hover:bg-[#1c1c1c] transition-colors ${
+                          className={`w-full px-3 py-3 text-left border-b border-[#242424] last:border-b-0 hover:bg-[var(--surface-hover)] transition-colors ${
                             isSelected ? "bg-green-900/20" : ""
                           }`}
                           data-testid={`membership-option-${memberId}`}
                         >
                           <div className="flex items-center justify-between gap-3">
-                            <span className="font-semibold text-sm text-white truncate">
+                            <span className="font-semibold text-sm text-theme-primary truncate">
                               {m.member_name || "Unnamed member"}
                             </span>
                             <span className="text-xs text-green-400 shrink-0">
                               {Math.floor(Number(m.remaining_seconds_today || 0) / 60)} min left today
                             </span>
                           </div>
-                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-400">
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-theme-muted">
                             <span>{m.phone || "No phone number"}</span>
                             <span>{m.plan || "Membership"}</span>
                             <span className="font-mono">ID: {m.membership_id || m.id}</span>
@@ -1133,7 +1191,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                       );
                     })
                   ) : (
-                    <p className="px-3 py-4 text-sm text-gray-400">
+                    <p className="px-3 py-4 text-sm text-theme-muted">
                       {eligibleMemberships.length === 0
                         ? "No active memberships with available balance."
                         : "No matching members found. Try another name, phone number or ID."}
@@ -1149,7 +1207,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                     <div className="text-sm font-semibold text-green-400 truncate">
                       {selectedMembership.member_name}
                     </div>
-                    <div className="text-xs text-gray-400 truncate">
+                    <div className="text-xs text-theme-muted truncate">
                       {selectedMembership.phone || "No phone number"} · {selectedMembership.plan} membership
                     </div>
                   </div>
@@ -1160,7 +1218,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                       setMembershipSearch("");
                       setShowMembershipResults(false);
                     }}
-                    className="text-xs font-semibold text-gray-300 hover:text-white shrink-0"
+                    className="text-xs font-semibold text-theme-secondary hover:text-white shrink-0"
                   >
                     Remove
                   </button>
@@ -1170,44 +1228,44 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           </Field>
           {isPS5 && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Number of Players">
-              <select value={f.player_count} onChange={(e) => setF({ ...f, player_count: Number(e.target.value) })} className="form-input">
+              <select value={f.player_count} onChange={(e) => updatePlayerCount(Number(e.target.value))} className="form-input">
                 {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} {n === 1 ? "player" : "players"}</option>)}
               </select>
             </Field>
             <div className="rounded-xl bg-amber-900/10 border border-amber-700/30 px-3 py-2">
               <div className="text-[11px] font-semibold text-amber-300 uppercase tracking-wide">Extra player charge</div>
-              <div className="mt-1 text-sm font-semibold text-white">
+              <div className="mt-1 text-sm font-semibold text-theme-primary">
                 {f.player_count === 1 ? "Included" : `+₹${({2:70,3:170,4:240}[f.player_count])} per session`}
               </div>
-              <div className="text-[11px] text-gray-400">Member included · charged at session end</div>
+              <div className="text-[11px] text-theme-muted">Member included · charged at session end</div>
             </div>
           </div>}
           {selectedMembership && (
-            <div className="rounded-xl bg-[#0f0f0f] border border-green-800/50 px-3 py-2.5">
+            <div className="rounded-xl bg-[var(--surface-input)] border border-green-800/50 px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-2">
                 <span className="text-sm font-semibold text-green-400">{selectedMembership.plan} Membership</span>
-                <span className="text-[11px] text-gray-500">Expires {new Date(selectedMembership.expires_at).toLocaleDateString("en-IN")}</span>
+                <span className="text-[11px] text-theme-subtle">Expires {new Date(selectedMembership.expires_at).toLocaleDateString("en-IN")}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
-                  <div className="text-[10px] uppercase tracking-wide text-gray-500">Package left</div>
-                  <div className="text-sm font-semibold text-white">
+                  <div className="text-[10px] uppercase tracking-wide text-theme-subtle">Package left</div>
+                  <div className="text-sm font-semibold text-theme-primary">
                     {Math.floor((selectedMembership.remaining_total_seconds || 0) / 3600)}h {Math.floor(((selectedMembership.remaining_total_seconds || 0) % 3600) / 60)}m
                   </div>
-                  <div className="text-[10px] text-gray-500">of {selectedMembership.total_hours || 0}h</div>
+                  <div className="text-[10px] text-theme-subtle">of {selectedMembership.total_hours || 0}h</div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wide text-gray-500">Today left</div>
+                  <div className="text-[10px] uppercase tracking-wide text-theme-subtle">Today left</div>
                   <div className="text-sm font-semibold text-green-400">{Math.floor(selectedMembership.remaining_seconds_today / 60)} min</div>
-                  <div className="text-[10px] text-gray-500">of {Math.floor(Number(selectedMembership.daily_minutes || 0) / 60)}h {Number(selectedMembership.daily_minutes || 0) % 60}m daily limit</div>
+                  <div className="text-[10px] text-theme-subtle">of {Math.floor(Number(selectedMembership.daily_minutes || 0) / 60)}h {Number(selectedMembership.daily_minutes || 0) % 60}m daily limit</div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wide text-gray-500">Used today</div>
-                  <div className="text-sm font-semibold text-white">{Math.floor(selectedMembership.used_seconds_today / 60)} min</div>
+                  <div className="text-[10px] uppercase tracking-wide text-theme-subtle">Used today</div>
+                  <div className="text-sm font-semibold text-theme-primary">{Math.floor(selectedMembership.used_seconds_today / 60)} min</div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase tracking-wide text-gray-500">Daily limit</div>
-                  <div className="text-sm font-semibold text-white">{Math.floor(Number(selectedMembership.daily_minutes || 0) / 60)}h {Number(selectedMembership.daily_minutes || 0) % 60}m</div>
+                  <div className="text-[10px] uppercase tracking-wide text-theme-subtle">Daily limit</div>
+                  <div className="text-sm font-semibold text-theme-primary">{Math.floor(Number(selectedMembership.daily_minutes || 0) / 60)}h {Number(selectedMembership.daily_minutes || 0) % 60}m</div>
                 </div>
               </div>
             </div>
@@ -1215,17 +1273,36 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           {memberships.length === 0 && <p className="text-sm text-amber-400">No active memberships found. Add a member first.</p>}
         </div>
       )}
-      {!(membershipAvailable && f.billing_type === "membership") && (
-        <Field label="Customer Name (optional)">
-          <input
-            value={f.customer_name}
-            onChange={(e) => setF({ ...f, customer_name: e.target.value })}
-            data-testid="start-customer-name"
-            className="form-input"
-            placeholder="Walk-in"
-          />
-        </Field>
-      )}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <Field label="Player Names (optional)">
+            <span className="sr-only">Enter each player's name</span>
+          </Field>
+          <span className="text-[11px] text-theme-subtle">{f.player_count} {f.player_count === 1 ? "player" : "players"}</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {Array.from({ length: Number(f.player_count || 1) }, (_, index) => (
+            <Field key={index} label={`Player ${index + 1} Name`}>
+              <input
+                value={f.player_names?.[index] || ""}
+                onChange={(e) => setF((old) => ({
+                  ...old,
+                  player_names: Array.from(
+                    { length: Number(old.player_count || 1) },
+                    (_, nameIndex) => nameIndex === index
+                      ? e.target.value
+                      : (old.player_names?.[nameIndex] || "")
+                  ),
+                }))}
+                data-testid={`start-player-name-${index + 1}`}
+                className="form-input"
+                placeholder={`Enter player ${index + 1} name`}
+                autoComplete="off"
+              />
+            </Field>
+          ))}
+        </div>
+      </div>
       <button
         type="submit"
         disabled={(membershipAvailable && f.billing_type === "membership" && !f.membership_id) || (!(membershipAvailable && f.billing_type === "membership") && Boolean(managedGame) && (!f.billing_mode || !selectedPricingOption))}
@@ -1244,7 +1321,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
 function Field({ label, children }) {
   return (
     <div>
-      <div className="text-[11px] uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
+      <div className="text-[11px] uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
         {label}
       </div>
       {children}

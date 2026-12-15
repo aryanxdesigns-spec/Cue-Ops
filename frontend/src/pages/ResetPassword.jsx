@@ -155,7 +155,7 @@ export default function ResetPassword() {
                 {busy ? <><Loader2 className="w-5 h-5 animate-spin" /> Updating...</> : "Update password"}
               </button>
             </form>
-            <p className="text-xs text-gray-500 mt-6">Reset links expire after 1 hour and can only be used once.</p>
+            <p className="text-xs text-gray-500 mt-6">Reset links expire after 30 minutes and can only be used once.</p>
           </>
         )}
       </div>

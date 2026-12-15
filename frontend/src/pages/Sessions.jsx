@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import api, { inr, inrRounded, formatApiErrorDetail } from "@/lib/api";
@@ -42,7 +44,7 @@ function EndFrameModal({ current, onClose, onEnd }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm bg-[#141414] border border-[#262626] rounded-2xl p-5"
+        className="w-full max-w-sm bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-5"
       >
         <h3 className="text-lg font-bold mb-4 flex items-center gap-2">
           <Trophy className="w-4 h-4 text-amber-400" /> End Frame{" "}
@@ -50,32 +52,32 @@ function EndFrameModal({ current, onClose, onEnd }) {
         <div className="space-y-3">
           <div>
             <div>
-              <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
-                Player A
+              <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
+                {i18n.t("sessions.playerA")}
               </div>
 
               <input
                 value={playerA}
                 onChange={(e) => setPlayerA(e.target.value)}
                 placeholder="Player A"
-                className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-amber-500"
+                className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-amber-500"
               />
             </div>
 
             <div>
-              <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
-                Player B
+              <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
+                {i18n.t("sessions.playerB")}
               </div>
 
               <input
                 value={playerB}
                 onChange={(e) => setPlayerB(e.target.value)}
                 placeholder="Player B"
-                className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-amber-500"
+                className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-amber-500"
               />
             </div>
-            <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
-              Winner
+            <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
+              {i18n.t("sessions.winner")}
             </div>
             <div className="grid grid-cols-2 gap-2">
               {players.map((p) => (
@@ -84,7 +86,7 @@ function EndFrameModal({ current, onClose, onEnd }) {
                   type="button"
                   onClick={() => setWinner(p)}
                   data-testid={`winner-${p}`}
-                  className={`h-11 rounded-lg font-semibold text-sm border ${winner === p ? "bg-green-700 border-green-700 text-white" : "bg-[#0f0f0f] border-[#262626] text-gray-300 hover:border-green-700/40"}`}
+                  className={`h-11 rounded-lg font-semibold text-sm border ${winner === p ? "bg-green-700 border-green-700 text-white" : "bg-[var(--surface-input)] border-[var(--border-default)] text-theme-secondary hover:border-green-700/40"}`}
                 >
                   {p || "—"}
                 </button>
@@ -92,8 +94,8 @@ function EndFrameModal({ current, onClose, onEnd }) {
             </div>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
-              Who Pays?
+            <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
+              {i18n.t("sessions.whoPays")}
             </div>
             <div className="grid grid-cols-2 gap-2">
               {players.map((p) => (
@@ -102,7 +104,7 @@ function EndFrameModal({ current, onClose, onEnd }) {
                   type="button"
                   onClick={() => setPaidBy(p)}
                   data-testid={`paid-${p}`}
-                  className={`h-11 rounded-lg font-semibold text-sm border ${paidBy === p ? "bg-amber-600 border-amber-600 text-white" : "bg-[#0f0f0f] border-[#262626] text-gray-300 hover:border-amber-500/40"}`}
+                  className={`h-11 rounded-lg font-semibold text-sm border ${paidBy === p ? "bg-amber-600 border-amber-600 text-white" : "bg-[var(--surface-input)] border-[var(--border-default)] text-theme-secondary hover:border-amber-500/40"}`}
                 >
                   {p || "—"}
                 </button>
@@ -110,13 +112,13 @@ function EndFrameModal({ current, onClose, onEnd }) {
             </div>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">
-              Notes
+            <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-1.5">
+              {i18n.t("sessions.notes")}
             </div>
             <input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-amber-500"
+              className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-amber-500"
             />
           </div>
           <div className="flex gap-3 pt-2">
@@ -130,9 +132,9 @@ function EndFrameModal({ current, onClose, onEnd }) {
                 setNotes("");
                 onClose();
               }}
-              className="w-28 h-11 rounded-xl border border-[#303030] bg-[#1a1a1a] hover:bg-[#222] text-gray-300 font-semibold"
+              className="w-28 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] hover:bg-[var(--surface-hover)] text-theme-secondary font-semibold"
             >
-              Cancel
+              {i18n.t("sessions.cancel")}
             </button>
 
             <button
@@ -149,13 +151,38 @@ function EndFrameModal({ current, onClose, onEnd }) {
               className="flex-1 h-11 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold flex items-center justify-center gap-2"
             >
               <RotateCw className="w-4 h-4" />
-              End Frame
+              {i18n.t("sessions.endFrame")}
             </button>
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+function getLiveGameTimerAmount(session) {
+  const speed = Math.max(1, Number(session?.test_time_multiplier || 1));
+  const now = Date.now();
+  const segments = Array.isArray(session?.game_billing_segments)
+    ? session.game_billing_segments
+    : [];
+
+  const segmentAmount = segments.reduce((total, segment) => {
+    if (segment.kind === "fixed") {
+      return total + Number(segment.amount || 0);
+    }
+    if (segment.kind === "countup") {
+      let seconds = Number(segment.elapsed_seconds || 0);
+      if (segment.started_at && !session.is_paused) {
+        seconds += Math.max(0, (now - new Date(segment.started_at).getTime()) / 1000) * speed;
+      }
+      const rate = segment.rate_per_minute == null ? 5 : Number(segment.rate_per_minute || 0);
+      return total + Math.ceil(Math.max(0, seconds) / 60) * rate;
+    }
+    return total;
+  }, 0);
+
+  return Math.round((segmentAmount + Number(session?.rd_amount || 0)) * 100) / 100;
 }
 
 function countdownColor(session) {
@@ -186,6 +213,7 @@ function countdownColor(session) {
 
 
 export default function Sessions() {
+  useTranslation();
   const [sessions, setSessions] = useState([]);
   const { can, moduleEnabled } = useAuth();
   const membershipsEnabled = moduleEnabled("memberships");
@@ -508,32 +536,32 @@ export default function Sessions() {
   };
 
   return (
-    <div className="space-y-6" data-testid="sessions-page">
+    <div className="cueops-page space-y-6" data-testid="sessions-page">
       <div>
         <div className="text-xs uppercase tracking-[0.25em] text-green-500 font-bold mb-2">
-          Live Floor
+          {i18n.t("sessions.title")}
         </div>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
-          Active Sessions
+          {i18n.t("sessions.activeSessions")}
         </h1>
-        <p className="text-gray-400 mt-2 text-sm">
+        <p className="text-theme-muted mt-2 text-sm">
           {sessions.length} session{sessions.length !== 1 && "s"} running right
           now.
         </p>
       </div>
 
       {sessions.length === 0 && (
-        <div className="bg-[#141414] border border-dashed border-[#262626] rounded-2xl p-12 text-center">
-          <Clock className="w-10 h-10 mx-auto text-gray-600" />
-          <p className="text-gray-400 mt-4">
-            No active sessions. Start one from the Tables page.
+        <div className="bg-[var(--surface-card)] border border-dashed border-[var(--border-default)] rounded-2xl p-12 text-center">
+          <Clock className="w-10 h-10 mx-auto text-theme-subtle" />
+          <p className="text-theme-muted mt-4">
+            {i18n.t("sessions.noActive")}
           </p>
           <button
             onClick={() => navigate("/tables")}
             className="mt-5 h-11 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold"
             data-testid="goto-tables-btn"
           >
-            Go to Tables
+            {i18n.t("sessions.goTables")}
           </button>
         </div>
       )}
@@ -549,15 +577,22 @@ export default function Sessions() {
             s.pause_started_at,
             s.test_time_multiplier || 1,
           );
-          const tableAmount = s.billing_type === "membership" ? 0 : (s.game_timer_enabled ? Number(s.table_amount || 0) : e.tableAmount);
+          const serverTableAmount = Number(s.table_amount || 0);
+          const calculatedTimerAmount = s.game_timer_enabled ? getLiveGameTimerAmount(s) : 0;
+          const tableAmount = s.billing_type === "membership"
+            ? Number(s.membership_extra_player_charge || 0)
+            : s.game_timer_enabled
+              ? (serverTableAmount > 0 ? serverTableAmount : calculatedTimerAmount)
+              : e.tableAmount;
           const timerDisplay = s.game_timer_enabled ? formatGameTimer(s) : e.display;
           const timerColor = countdownColor(s);
           const snacksAmount = (s.snacks || []).reduce(
             (total, item) =>
               total +
               Number(
-                item.subtotal ??
-                  Number(item.price || 0) * Number(item.quantity || 0),
+                Number(item.subtotal || 0) > 0
+                  ? Number(item.subtotal)
+                  : Number(item.price || 0) * Number(item.quantity || 0),
               ),
             0,
           );
@@ -570,9 +605,9 @@ export default function Sessions() {
             <div
               key={s.id}
               data-testid={`active-session-${s.table_number}`}
-              className={`relative bg-[#141414] border ${timerColor?.border || "border-amber-500/30"} rounded-2xl overflow-hidden ${timerColor?.shadow || "shadow-[0_0_30px_rgba(245,158,11,0.05)]"}`}
+              className={`relative bg-[var(--surface-card)] border ${timerColor?.border || "border-amber-500/30"} rounded-2xl overflow-hidden ${timerColor?.shadow || "shadow-[0_0_30px_rgba(245,158,11,0.05)]"}`}
             >
-              <div className={`p-6 border-b border-[#262626] flex items-center justify-between gap-4 flex-wrap bg-gradient-to-r ${timerColor?.header || "from-amber-500/5"} to-transparent`}>
+              <div className={`p-6 border-b border-[var(--border-default)] flex items-center justify-between gap-4 flex-wrap bg-gradient-to-r ${timerColor?.header || "from-amber-500/5"} to-transparent`}>
                 <div>
                   <div className="text-xs uppercase tracking-[0.2em] text-amber-400 font-bold flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-400 pulse-dot inline-block" />{" "}
@@ -580,7 +615,7 @@ export default function Sessions() {
                   </div>
                   <div className="text-2xl font-bold mt-1">
                     Table {s.table_number}{" "}
-                    <span className="text-gray-500 text-base font-normal">
+                    <span className="text-theme-subtle text-base font-normal">
                       · {s.table?.table_name}
                     </span>
                   </div>
@@ -589,12 +624,12 @@ export default function Sessions() {
                       TEST MODE · {s.test_time_multiplier}x SPEED
                     </div>
                   )}
-                  <div className="text-sm text-gray-400 mt-1">
+                  <div className="text-sm text-theme-muted mt-1">
                     {s.customer_name || "Walk-in"} · {membershipsEnabled && s.billing_type === "membership" ? `${s.membership_state?.plan || "Membership"} · ${s.membership_state?.member_name || "Member"}` : s.game_timer_enabled ? `${(s.game_type || "snooker").replaceAll("_", " ")} · ${s.player_count ? `${s.player_count} players` : "Package"}${s.rd_selected ? " · R.D." : ""}` : `@${inr(s.rate_used)}/hr`}
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs uppercase tracking-wider text-gray-500">
+                  <div className="text-xs uppercase tracking-wider text-theme-subtle">
                     {membershipsEnabled && s.billing_type === "membership" ? "Daily time left" : s.game_timer_enabled ? (s.timer_mode === "countdown" ? "Time remaining" : s.timer_mode === "awaiting_decision" ? "Timer finished" : "Extra time") : "Elapsed"}
                   </div>
                   <div className={`text-3xl font-mono font-bold ${timerColor?.text || "text-amber-300"}`}>
@@ -603,7 +638,7 @@ export default function Sessions() {
                 </div>
               </div>
               {s.game_timer_enabled && (
-                <div className="px-6 pt-3 text-xs text-gray-400">
+                <div className="px-6 pt-3 text-xs text-theme-muted">
                   {s.managed_game_name
                     ? (s.timer_mode === "countdown"
                       ? `Fixed timing · ${s.player_count} player(s) · package price locked from Game Management`
@@ -612,8 +647,8 @@ export default function Sessions() {
                 </div>
               )}
               {membershipsEnabled && s.billing_type === "membership" && (
-                <div className="px-6 pt-4 text-sm text-gray-300">
-                  <span className="text-green-400 font-semibold">Membership play</span>
+                <div className="px-6 pt-4 text-sm text-theme-secondary">
+                  <span className="text-green-400 font-semibold">{i18n.t("sessions.membershipPlay")}</span>
                   <span className="mx-2">·</span>
                   {Math.floor((s.membership_state?.used_seconds_today || 0) / 60)} min used of {s.membership_state?.daily_minutes || 0} min today
                   <span className="mx-2">·</span>
@@ -672,29 +707,29 @@ export default function Sessions() {
                   </div>
                 )}
               <div className="px-6 pb-4">
-                <div className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-2">
+                <div className="text-xs uppercase tracking-wider text-theme-subtle font-bold mb-2">
                   Snacks ({s.snacks?.length || 0})
                 </div>
                 <div className="space-y-1.5 max-h-44 overflow-y-auto">
                   {(!s.snacks || s.snacks.length === 0) && (
-                    <div className="text-sm text-gray-600 italic">
-                      No snacks added.
+                    <div className="text-sm text-theme-subtle italic">
+                      {i18n.t("sessions.noSnacks")}
                     </div>
                   )}
                   {s.snacks?.map((it, i) => (
                     <div
                       key={i}
-                      className="flex items-center justify-between text-sm p-2 rounded-lg bg-[#0f0f0f] border border-[#1c1c1c]"
+                      className="flex items-center justify-between text-sm p-2 rounded-lg bg-[var(--surface-input)] border border-[var(--surface-hover)]"
                     >
                       <span>
                         {it.name}{" "}
-                        <span className="text-gray-500">× {it.quantity}</span>
+                        <span className="text-theme-subtle">× {it.quantity}</span>
                       </span>
                       <div className="flex items-center gap-3">
                         <span className="font-mono">{inr(it.subtotal)}</span>
                         {canRemoveSnacks && <button
                           onClick={() => removeSnack(s.id, i)}
-                          className="text-gray-500 hover:text-red-400"
+                          className="text-theme-subtle hover:text-red-400"
                           data-testid={`remove-snack-${i}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -708,10 +743,10 @@ export default function Sessions() {
                 {canAddSnacks && <button
                   onClick={() => setAddSnack(s)}
                   data-testid={`add-snack-${s.table_number}`}
-                  className="flex-1 h-11 rounded-xl bg-[#1c1c1c] hover:bg-[#262626] border border-[#262626] text-white font-semibold flex items-center justify-center gap-2"
+                  className="flex-1 h-11 rounded-xl bg-[var(--surface-hover)] hover:bg-[var(--border-default)] border border-[var(--border-default)] text-theme-primary font-semibold flex items-center justify-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
-                  Add Snack
+                  {i18n.t("sessions.addSnack")}
                 </button>}
 
                 {((s.is_paused && canResume) || (!s.is_paused && canPause)) && <button
@@ -722,7 +757,7 @@ export default function Sessions() {
                   {s.is_paused ? (
                     <>
                       <RotateCw className="w-4 h-4" />
-                      Resume
+                      {i18n.t("sessions.resume")}
                     </>
                   ) : (
                     <>
@@ -736,10 +771,10 @@ export default function Sessions() {
                   <button
                     onClick={() => setClearSessionTarget(s)}
                     data-testid={`clear-session-${s.table_number}`}
-                    className="flex-1 h-11 rounded-xl bg-gray-500/10 hover:bg-gray-500/20 border border-gray-500/30 text-gray-300 hover:text-white font-semibold flex items-center justify-center gap-2"
+                    className="flex-1 h-11 rounded-xl bg-gray-500/10 hover:bg-gray-500/20 border border-gray-500/30 text-theme-secondary hover:text-white font-semibold flex items-center justify-center gap-2"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Clear
+                    {i18n.t("sessions.clear")}
                   </button>
                 )}
 
@@ -757,7 +792,7 @@ export default function Sessions() {
                   className="flex-1 h-11 rounded-xl bg-red-900/40 hover:bg-red-900/60 border border-red-800 text-red-100 font-semibold flex items-center justify-center gap-2"
                 >
                   <Square className="w-4 h-4" />
-                  End & Bill
+                  {i18n.t("sessions.endBill")}
                 </button>}
               </div>
 
@@ -766,10 +801,10 @@ export default function Sessions() {
                   className="absolute inset-0 z-[75] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
                   data-testid={`timer-prompt-${s.table_number}`}
                 >
-                  <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#141414] p-6 space-y-4 shadow-2xl">
-                    <div className="text-xs uppercase tracking-[0.2em] text-amber-400 font-bold">Timer completed</div>
+                  <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[var(--surface-card)] p-6 space-y-4 shadow-2xl">
+                    <div className="text-xs uppercase tracking-[0.2em] text-amber-400 font-bold">{i18n.t("sessions.timerCompleted")}</div>
                     <h3 className="text-xl font-bold">Table {timerPromptTarget.table_number} · Continue playing?</h3>
-                    <p className="text-sm text-gray-300">
+                    <p className="text-sm text-theme-secondary">
                       The selected time has ended. Billing for this block is frozen. Ask the customer whether they want to stop or continue.
                     </p>
                     <div className="grid grid-cols-2 gap-3">
@@ -793,7 +828,7 @@ export default function Sessions() {
                       </button>
                     )}
                     {canEnd && <button onClick={() => endExpiredTimer(timerPromptTarget)} className="w-full h-11 rounded-xl bg-red-900/50 hover:bg-red-900/70 border border-red-800 text-red-100 font-semibold">
-                      Stop and generate bill
+                      {i18n.t("sessions.stopGenerateBill")}
                     </button>}
                   </div>
                 </div>
@@ -806,7 +841,7 @@ export default function Sessions() {
 
       {exhaustionTarget && (canResume || canEnd) && (
         <div className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#141414] p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[var(--surface-card)] p-6 space-y-4">
             <h3 className="text-xl font-bold text-amber-300">
               {exhaustionTarget.membership_state?.is_expired
                 ? "Membership expired"
@@ -814,7 +849,7 @@ export default function Sessions() {
                   ? "Membership credits finished"
                   : "Daily membership time finished"}
             </h3>
-            <p className="text-sm text-gray-300">
+            <p className="text-sm text-theme-secondary">
               {exhaustionTarget.membership_state?.member_name || exhaustionTarget.customer_name || "Member"}'s PS5 membership allowance is exhausted on Table {exhaustionTarget.table_number}. The session is paused. Choose a paid PS5 time block or stop and close.
             </p>
             <div className="flex gap-3">
@@ -822,7 +857,7 @@ export default function Sessions() {
                 <select
                   value={exhaustionDuration}
                   onChange={(e) => setExhaustionDuration(Number(e.target.value))}
-                  className="h-11 rounded-xl bg-[#222] border border-[#444] px-3 text-white"
+                  className="h-11 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-strong)] px-3 text-theme-primary"
                   aria-label="Paid PS5 time"
                 >
                   {[30, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
@@ -845,7 +880,7 @@ export default function Sessions() {
                 >Continue with paid PS5 time</button>
               </>}
               {canEnd && <button
-                className="flex-1 h-11 rounded-xl border border-[#444] bg-[#222] text-white font-semibold"
+                className="flex-1 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-hover)] text-theme-primary font-semibold"
                 onClick={async () => {
                   const target = exhaustionTarget;
                   dismissedExhaustionIdRef.current = target.id;
@@ -853,7 +888,7 @@ export default function Sessions() {
                   try { await openEndModal(target); }
                   catch (e) { toast.error(formatApiErrorDetail(e.response?.data?.detail)); }
                 }}
-              >Stop and close</button>}
+              >{i18n.t("sessions.stopClose")}</button>}
             </div>
           </div>
         </div>
@@ -949,11 +984,11 @@ export default function Sessions() {
           onClose={() => setClearSessionTarget(null)}
         >
           <div className="p-5">
-            <p className="text-white font-semibold text-base">
+            <p className="text-theme-primary font-semibold text-base">
               Clear Table {clearSessionTarget.table_number}?
             </p>
 
-            <p className="text-gray-400 text-sm mt-2 leading-6">
+            <p className="text-theme-muted text-sm mt-2 leading-6">
               This will permanently delete this active session. No bill will be
               generated and it will not appear in session history.
             </p>
@@ -966,7 +1001,7 @@ export default function Sessions() {
               <button
                 type="button"
                 onClick={() => setClearSessionTarget(null)}
-                className="flex-1 h-11 rounded-xl border border-[#303030] bg-[#1a1a1a] hover:bg-[#222] text-gray-300 font-semibold"
+                className="flex-1 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] hover:bg-[var(--surface-hover)] text-theme-secondary font-semibold"
               >
                 No
               </button>
@@ -1064,9 +1099,9 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
   );
 
   return (
-    <div className="mt-2 p-4 rounded-xl bg-[#0d0d0d] border border-[#262626]">
+    <div className="mt-2 p-4 rounded-xl bg-[var(--surface-sidebar)] border border-[var(--border-default)]">
       <div className="flex items-center justify-between mb-3">
-        <div className="text-xs uppercase tracking-wider text-gray-500 font-bold flex items-center gap-2">
+        <div className="text-xs uppercase tracking-wider text-theme-subtle font-bold flex items-center gap-2">
           <Trophy className="w-3.5 h-3.5 text-amber-400" /> Frames ·{" "}
           {frames.length} played
         </div>
@@ -1078,7 +1113,7 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
             className="text-xs h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold flex items-center gap-1"
           >
             <Trophy className="w-3 h-3" />
-            End Frame
+            {i18n.t("sessions.endFrame")}
           </button>
         ) : (
           <button
@@ -1087,7 +1122,7 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
             className="text-xs h-8 px-3 rounded-lg bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center gap-1"
           >
             <Flag className="w-3 h-3" />
-            Start Frame
+            {i18n.t("sessions.startFrame")}
           </button>
         )}
       </div>
@@ -1097,9 +1132,9 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
           <div className="text-xs text-amber-300 font-bold uppercase tracking-wider">
             Frame {current.frame_number} · running
           </div>
-          <div className="text-sm mt-1 text-gray-300">
+          <div className="text-sm mt-1 text-theme-secondary">
             {current.player_a || "Player A"}{" "}
-            <span className="text-gray-500 mx-2">vs</span>{" "}
+            <span className="text-theme-subtle mx-2">vs</span>{" "}
             {current.player_b || "Player B"}
           </div>
         </div>
@@ -1113,16 +1148,16 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
             .map((f) => (
               <div
                 key={f.id}
-                className="flex items-center justify-between p-2 rounded-lg bg-[#141414] border border-[#1c1c1c]"
+                className="flex items-center justify-between p-2 rounded-lg bg-[var(--surface-card)] border border-[var(--surface-hover)]"
               >
-                <span className="font-mono text-gray-500 w-8">
+                <span className="font-mono text-theme-subtle w-8">
                   #{f.frame_number}
                 </span>
-                <span className="flex-1 text-gray-300 truncate">
+                <span className="flex-1 text-theme-secondary truncate">
                   <Trophy className="w-3 h-3 inline text-amber-400 mr-1" />
                   <b>{f.winner}</b> beat {f.loser}
                 </span>
-                <span className="text-gray-600 font-mono mr-2">
+                <span className="text-theme-subtle font-mono mr-2">
                   {f.duration_minutes}m
                 </span>
                 <span className="font-bold text-green-400 font-mono">
@@ -1138,7 +1173,7 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
           {players.map((p) => (
             <span
               key={p}
-              className="text-[10px] px-2 py-1 rounded-full bg-[#141414] border border-[#262626]"
+              className="text-[10px] px-2 py-1 rounded-full bg-[var(--surface-card)] border border-[var(--border-default)]"
             >
               {p} · <span className="text-green-400">W{wins[p] || 0}</span> ·{" "}
               <span className="text-red-400">L{losses[p] || 0}</span> ·{" "}
@@ -1154,13 +1189,13 @@ function FramesSection({ session, onOpenEndFrame, onStartFrame }) {
 function Stat({ label, value, accent }) {
   return (
     <div
-      className={`p-3 rounded-xl bg-[#0f0f0f] border ${accent === "green" ? "border-green-700/30" : "border-[#262626]"}`}
+      className={`p-3 rounded-xl bg-[var(--surface-input)] border ${accent === "green" ? "border-green-700/30" : "border-[var(--border-default)]"}`}
     >
-      <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold">
+      <div className="text-[10px] uppercase tracking-wider text-theme-subtle font-bold">
         {label}
       </div>
       <div
-        className={`text-lg font-bold font-mono mt-1 ${accent === "green" ? "text-green-400" : "text-white"}`}
+        className={`text-lg font-bold font-mono mt-1 ${accent === "green" ? "text-green-700" : "text-theme-primary"}`}
       >
         {value}
       </div>
@@ -1178,14 +1213,14 @@ function Modal({ title, onClose, children }) {
       <div
         data-testid="session-modal-content"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg bg-[#141414] border border-[#262626] rounded-2xl flex flex-col max-h-[90vh] overflow-hidden"
+        className="w-full max-w-lg bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl flex flex-col max-h-[90vh] overflow-hidden"
       >
-        <div className="flex items-center justify-between p-5 border-b border-[#262626] shrink-0">
+        <div className="flex items-center justify-between p-5 border-b border-[var(--border-default)] shrink-0">
           <h3 className="text-lg font-bold">{title}</h3>
           <button
             data-testid="session-modal-close"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg hover:bg-[#1c1c1c] flex items-center justify-center"
+            className="w-8 h-8 rounded-lg hover:bg-[var(--surface-hover)] flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1215,7 +1250,7 @@ function SnackPicker({ snacks, onPick }) {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search snacks..."
-          className="w-full h-11 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700"
+          className="w-full h-11 px-4 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white placeholder:text-theme-subtle focus:outline-none focus:border-green-700"
         />
       </div>
 
@@ -1231,11 +1266,11 @@ function SnackPicker({ snacks, onPick }) {
           {list.map((s) => (
             <div
               key={s.id}
-              className="flex items-center justify-between p-3 rounded-xl bg-[#0f0f0f] border border-[#1c1c1c]"
+              className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--surface-hover)]"
             >
               <div>
                 <div className="font-semibold text-sm">{s.name}</div>
-                <div className="text-xs text-gray-500">
+                <div className="text-xs text-theme-subtle">
                   {s.category} · {inr(s.price)} · stock {s.stock_quantity}
                 </div>
               </div>
@@ -1251,7 +1286,7 @@ function SnackPicker({ snacks, onPick }) {
                       [s.id]: parseInt(e.target.value) || 1,
                     })
                   }
-                  className="w-16 h-10 px-2 rounded-lg bg-[#0a0a0a] border border-[#262626] text-center"
+                  className="w-16 h-10 px-2 rounded-lg bg-[var(--app-bg)] border border-[var(--border-default)] text-center"
                   data-testid={`qty-${s.name}`}
                 />
 
@@ -1429,7 +1464,13 @@ function EndForm({ session, snapshot, onSubmit }) {
   const frozenDisplay = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
   const tableAmount = Number(snapshot?.table_amount ?? 0);
   const snacksAmount = Number(snapshot?.snacks_amount ?? session.snacks_amount ?? 0);
-  const subtotal = tableAmount + snacksAmount - Number(discount || 0);
+  const happyHours = session.happy_hours || {};
+  const happyHoursDiscount = happyHours.applied
+    ? (happyHours.discount_type === "percent"
+      ? Math.round(tableAmount * Number(happyHours.discount_value || 0) / 100 * 100) / 100
+      : Math.min(tableAmount, Number(happyHours.discount_value || 0)))
+    : 0;
+  const subtotal = tableAmount + snacksAmount - happyHoursDiscount - Number(discount || 0);
   const taxAmount = (subtotal * Number(tax || 0)) / 100;
   const total = Math.round((subtotal + taxAmount) * 100) / 100;
   const METHODS = [
@@ -1486,13 +1527,13 @@ function EndForm({ session, snapshot, onSubmit }) {
     <div className="flex flex-col min-h-0 flex-1" data-testid="end-form-frozen">
       <div className="px-5 py-5 pr-7 space-y-4 overflow-y-auto flex-1">
         {!session.game_timer_enabled && (session.frames || []).length > 0 && (
-          <div className="p-3 rounded-xl bg-[#0f0f0f] border border-[#262626]">
-            <div className="text-[10px] uppercase tracking-wider text-gray-500 font-bold mb-2">Frame Breakdown</div>
+          <div className="p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border-default)]">
+            <div className="text-[10px] uppercase tracking-wider text-theme-subtle font-bold mb-2">{i18n.t("sessions.frameBreakdown")}</div>
             <div className="space-y-1 max-h-32 overflow-y-auto text-xs">
               {(session.frames || []).map((frame) => (
                 <div key={frame.id} className="flex items-center justify-between">
-                  <span className="text-gray-400">Frame {frame.frame_number} · {frame.duration_minutes}m</span>
-                  <span className="font-bold font-mono text-white">{inr(frame.amount || 0)}</span>
+                  <span className="text-theme-muted">Frame {frame.frame_number} · {frame.duration_minutes}m</span>
+                  <span className="font-bold font-mono text-theme-primary">{inr(frame.amount || 0)}</span>
                 </div>
               ))}
             </div>
@@ -1507,23 +1548,26 @@ function EndForm({ session, snapshot, onSubmit }) {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-2">Discount (₹)</div>
-            <input data-testid="end-discount" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-green-700" />
+            {happyHoursDiscount > 0 && (
+              <div className="mb-2 text-xs text-green-400">Happy Hours discount: -{inr(happyHoursDiscount)}</div>
+            )}
+            <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-2">{i18n.t("sessions.additionalDiscount")}</div>
+            <input data-testid="end-discount" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-green-700" />
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-2">Tax (%)</div>
-            <input data-testid="end-tax" type="number" min="0" value={tax} onChange={(e) => setTax(e.target.value)} className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-green-700" />
+            <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-2">{i18n.t("sessions.tax")}</div>
+            <input data-testid="end-tax" type="number" min="0" value={tax} onChange={(e) => setTax(e.target.value)} className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-green-700" />
           </div>
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs uppercase tracking-wider text-gray-400 font-semibold">Billing Type</div>
+          <div className="text-xs uppercase tracking-wider text-theme-muted font-semibold">{i18n.t("sessions.billingType")}</div>
           <div className={`grid ${creditEnabled ? "grid-cols-2" : "grid-cols-1"} gap-2`}>
-            <button type="button" data-testid="billing-normal" aria-pressed={billingType === "normal"} onClick={() => setBillingType("normal")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "normal" ? "border-green-600 bg-green-700/15 text-green-300" : "border-[#303030] bg-[#0f0f0f] text-gray-300"}`}>
-              <div className="font-semibold text-sm">Normal Billing</div><div className="text-[11px] mt-1 opacity-70">Receive full payment now</div>
+            <button type="button" data-testid="billing-normal" aria-pressed={billingType === "normal"} onClick={() => setBillingType("normal")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "normal" ? "border-green-600 bg-green-700/15 text-green-300" : "border-[var(--border-strong)] bg-[var(--surface-input)] text-theme-secondary"}`}>
+              <div className="font-semibold text-sm">{i18n.t("sessions.normalBilling")}</div><div className="text-[11px] mt-1 opacity-70">Receive full payment now</div>
             </button>
 {creditEnabled && (
-            <button type="button" data-testid="billing-credit" aria-pressed={billingType === "credit"} onClick={() => setBillingType("credit")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "credit" ? "border-amber-500 bg-amber-500/10 text-amber-300" : "border-[#303030] bg-[#0f0f0f] text-gray-300"}`}>
+            <button type="button" data-testid="billing-credit" aria-pressed={billingType === "credit"} onClick={() => setBillingType("credit")} className={`rounded-xl border p-3 text-left transition-colors ${billingType === "credit" ? "border-amber-500 bg-amber-500/10 text-amber-300" : "border-[var(--border-strong)] bg-[var(--surface-input)] text-theme-secondary"}`}>
               <div className="font-semibold text-sm">Add to Credit</div><div className="text-[11px] mt-1 opacity-70">Add unpaid amount to customer account</div>
             </button>
             )}
@@ -1534,70 +1578,70 @@ function EndForm({ session, snapshot, onSubmit }) {
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-3" data-testid="add-to-credit-panel">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Find credit customer</div>
             {selectedCustomer ? (
-              <div className="rounded-lg border border-[#303030] bg-[#101010] p-3 space-y-2">
+              <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-input)] p-3 space-y-2">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0"><div className="font-semibold text-white truncate">{selectedCustomer.name}</div><div className="text-xs text-gray-400">{selectedCustomer.mobile || "No phone number"}</div></div>
+                  <div className="min-w-0"><div className="font-semibold text-theme-primary truncate">{selectedCustomer.name}</div><div className="text-xs text-theme-muted">{selectedCustomer.mobile || "No phone number"}</div></div>
                   <button type="button" onClick={() => { setSelectedCustomer(null); setCustomerSearch(""); setPaymentNow(false); setPaymentReceived(""); }} className="text-xs text-amber-300">Change</button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Stat label="Current outstanding" value={inr(previousDue)} />
                   <Stat label="Current advance" value={inr(previousAdvance)} accent="green" />
                 </div>
-                <div className="rounded-lg bg-[#0b0b0b] border border-[#303030] p-3 text-xs space-y-1.5">
-                  <div className="flex justify-between text-gray-400"><span>Today's bill</span><span>{inr(total)}</span></div>
-                  <div className="flex justify-between text-gray-400"><span>Balance before payment</span><span>{inr(totalDueBeforePayment)}</span></div>
+                <div className="rounded-lg bg-[#0b0b0b] border border-[var(--border-strong)] p-3 text-xs space-y-1.5">
+                  <div className="flex justify-between text-theme-muted"><span>Today's bill</span><span>{inr(total)}</span></div>
+                  <div className="flex justify-between text-theme-muted"><span>Balance before payment</span><span>{inr(totalDueBeforePayment)}</span></div>
                 </div>
                 <div>
-                  <div className="text-xs font-semibold text-gray-200 mb-2">Is the customer making a payment now?</div>
+                  <div className="text-xs font-semibold text-theme-secondary mb-2">Is the customer making a payment now?</div>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" data-testid="credit-payment-no" aria-pressed={!paymentNow} onClick={() => { setPaymentNow(false); setPaymentReceived(""); }} className={`h-10 rounded-lg border text-sm font-semibold ${!paymentNow ? "border-amber-500 bg-amber-500/10 text-amber-200" : "border-[#303030] text-gray-400"}`}>No</button>
-                    <button type="button" data-testid="credit-payment-yes" aria-pressed={paymentNow} onClick={() => { setPaymentNow(true); setPaymentReceived((value) => value || String(total)); }} className={`h-10 rounded-lg border text-sm font-semibold ${paymentNow ? "border-green-600 bg-green-700/10 text-green-200" : "border-[#303030] text-gray-400"}`}>Yes</button>
+                    <button type="button" data-testid="credit-payment-no" aria-pressed={!paymentNow} onClick={() => { setPaymentNow(false); setPaymentReceived(""); }} className={`h-10 rounded-lg border text-sm font-semibold ${!paymentNow ? "border-amber-500 bg-amber-500/10 text-amber-200" : "border-[var(--border-strong)] text-theme-muted"}`}>No</button>
+                    <button type="button" data-testid="credit-payment-yes" aria-pressed={paymentNow} onClick={() => { setPaymentNow(true); setPaymentReceived((value) => value || String(total)); }} className={`h-10 rounded-lg border text-sm font-semibold ${paymentNow ? "border-green-600 bg-green-700/10 text-green-200" : "border-[var(--border-strong)] text-theme-muted"}`}>Yes</button>
                   </div>
                 </div>
                 {paymentNow && (
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="text-xs text-gray-400">Amount received (₹)<input data-testid="credit-payment-amount" type="number" min="0.01" step="0.01" value={paymentReceived} onChange={(e) => setPaymentReceived(e.target.value)} className="mt-1 w-full h-10 px-3 rounded-lg bg-[#0d0d0d] border border-[#303030] text-white" /></label>
-                    <label className="text-xs text-gray-400">Payment method<select data-testid="credit-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="mt-1 w-full h-10 px-3 rounded-lg bg-[#0d0d0d] border border-[#303030] text-white"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank">Bank</option></select></label>
+                    <label className="text-xs text-theme-muted">Amount received (₹)<input data-testid="credit-payment-amount" type="number" min="0.01" step="0.01" value={paymentReceived} onChange={(e) => setPaymentReceived(e.target.value)} className="mt-1 w-full h-10 px-3 rounded-lg bg-[var(--surface-sidebar)] border border-[var(--border-strong)] text-white" /></label>
+                    <label className="text-xs text-theme-muted">Payment method<select data-testid="credit-payment-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="mt-1 w-full h-10 px-3 rounded-lg bg-[var(--surface-sidebar)] border border-[var(--border-strong)] text-white"><option value="cash">{i18n.t("sessions.cash")}</option><option value="upi">UPI</option><option value="card">{i18n.t("sessions.card")}</option><option value="bank">{i18n.t("sessions.bank")}</option></select></label>
                   </div>
                 )}
-                <div className="rounded-lg bg-[#101010] border border-[#303030] p-3 text-xs space-y-2" data-testid="credit-live-summary">
-                  <div className="flex justify-between text-gray-400"><span>Payment received</span><span>{inr(received)}</span></div>
-                  <div className="flex justify-between font-semibold"><span className="text-gray-300">Remaining outstanding</span><span className="text-amber-300">{inr(dueAfterPayment)}</span></div>
-                  <div className="flex justify-between font-semibold"><span className="text-gray-300">Advance balance after payment</span><span className="text-green-300">{inr(advanceAfterPayment)}</span></div>
+                <div className="rounded-lg bg-[var(--surface-input)] border border-[var(--border-strong)] p-3 text-xs space-y-2" data-testid="credit-live-summary">
+                  <div className="flex justify-between text-theme-muted"><span>Payment received</span><span>{inr(received)}</span></div>
+                  <div className="flex justify-between font-semibold"><span className="text-theme-secondary">Remaining outstanding</span><span className="text-amber-300">{inr(dueAfterPayment)}</span></div>
+                  <div className="flex justify-between font-semibold"><span className="text-theme-secondary">Advance balance after payment</span><span className="text-green-300">{inr(advanceAfterPayment)}</span></div>
                   {changeDue > 0 && <div className="flex justify-between font-semibold text-blue-300"><span>Extra payment added to advance</span><span>{inr(changeDue)}</span></div>}
-                  <div className="text-[10px] text-gray-500">Payment first settles today's bill and previous outstanding. Any excess becomes customer advance.</div>
+                  <div className="text-[10px] text-theme-subtle">Payment first settles today's bill and previous outstanding. Any excess becomes customer advance.</div>
                 </div>
               </div>
             ) : (
               <>
-                <input data-testid="credit-customer-search" value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Search by customer name or phone number…" className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#303030] text-white placeholder-gray-600 outline-none focus:border-amber-500" />
-                {customerLoading && <div className="text-xs text-gray-500">Searching customers…</div>}
-                {customerResults.length > 0 && <div className="max-h-48 overflow-y-auto rounded-lg border border-[#303030] divide-y divide-[#262626]">{customerResults.map((customer) => <button key={customer.id} type="button" onClick={() => { setSelectedCustomer(customer); setCustomerResults([]); setPaymentNow(false); setPaymentReceived(""); }} className="w-full p-3 text-left hover:bg-[#202020]"><div className="text-sm font-semibold text-white">{customer.name}</div><div className="text-xs text-gray-500">{customer.mobile || "No phone"} · Outstanding {inr(customer.outstanding ?? customer.current_balance ?? customer.balance ?? 0)} · Advance {inr(customer.advance ?? customer.advance_balance ?? 0)}</div></button>)}</div>}
-                {customerSearch.trim().length >= 2 && !customerLoading && customerResults.length === 0 && <div className="text-xs text-gray-500">No customer found for that name or phone number.</div>}
-                {customerSearch.trim().length < 2 && <div className="text-[11px] text-gray-500">Type at least 2 characters or digits to search.</div>}
+                <input data-testid="credit-customer-search" value={customerSearch} onChange={(e) => setCustomerSearch(e.target.value)} placeholder="Search by customer name or phone number…" className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-strong)] text-white placeholder:text-theme-subtle outline-none focus:border-amber-500" />
+                {customerLoading && <div className="text-xs text-theme-subtle">{i18n.t("sessions.searching")}</div>}
+                {customerResults.length > 0 && <div className="max-h-48 overflow-y-auto rounded-lg border border-[var(--border-strong)] divide-y divide-[var(--border-default)]">{customerResults.map((customer) => <button key={customer.id} type="button" onClick={() => { setSelectedCustomer(customer); setCustomerResults([]); setPaymentNow(false); setPaymentReceived(""); }} className="w-full p-3 text-left hover:bg-[var(--surface-raised)]"><div className="text-sm font-semibold text-white">{customer.name}</div><div className="text-xs text-theme-subtle">{customer.mobile || "No phone"} · Outstanding {inr(customer.outstanding ?? customer.current_balance ?? customer.balance ?? 0)} · Advance {inr(customer.advance ?? customer.advance_balance ?? 0)}</div></button>)}</div>}
+                {customerSearch.trim().length >= 2 && !customerLoading && customerResults.length === 0 && <div className="text-xs text-theme-subtle">{i18n.t("sessions.noCustomer")}</div>}
+                {customerSearch.trim().length < 2 && <div className="text-[11px] text-theme-subtle">Type at least 2 characters or digits to search.</div>}
               </>
             )}
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-[#0f0f0f] border border-[#262626]">
-              <div><div className="text-xs uppercase tracking-wider text-gray-400 font-semibold">Split payment</div><div className="text-[11px] text-gray-500">Combine multiple methods for one bill</div></div>
-              <button type="button" data-testid="toggle-split" onClick={() => setSplit((value) => !value)} className={`w-11 h-6 rounded-full flex items-center transition-colors ${split ? "bg-green-600 justify-end" : "bg-[#262626] justify-start"}`}><div className="w-5 h-5 rounded-full bg-white mx-0.5" /></button>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface-input)] border border-[var(--border-default)]">
+              <div><div className="text-xs uppercase tracking-wider text-theme-muted font-semibold">{i18n.t("sessions.splitPayment")}</div><div className="text-[11px] text-theme-subtle">{i18n.t("sessions.splitDescription")}</div></div>
+              <button type="button" data-testid="toggle-split" onClick={() => setSplit((value) => !value)} className={`w-11 h-6 rounded-full flex items-center transition-colors ${split ? "bg-green-600 justify-end" : "bg-[var(--border-default)] justify-start"}`}><div className="w-5 h-5 rounded-full bg-white mx-0.5" /></button>
             </div>
             {!split ? (
-              <div><div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-2">Payment Method</div><div className="grid grid-cols-4 gap-1.5">{METHODS.map((method) => <button key={method.k} type="button" onClick={() => setSingleMethod(method.k)} data-testid={`method-${method.k}`} className={`h-11 rounded-lg text-xs font-bold uppercase tracking-wider border transition-all ${singleMethod === method.k ? "bg-green-700 border-green-700 text-white" : "bg-[#0f0f0f] border-[#262626] text-gray-400 hover:border-green-700/40"}`}>{method.label}</button>)}</div></div>
+              <div><div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-2">{i18n.t("sessions.paymentMethod")}</div><div className="grid grid-cols-4 gap-1.5">{METHODS.map((method) => <button key={method.k} type="button" onClick={() => setSingleMethod(method.k)} data-testid={`method-${method.k}`} className={`h-11 rounded-lg text-xs font-bold uppercase tracking-wider border transition-all ${singleMethod === method.k ? "bg-green-700 border-green-700 text-white" : "bg-[var(--surface-input)] border-[var(--border-default)] text-theme-muted hover:border-green-700/40"}`}>{method.label}</button>)}</div></div>
             ) : (
-              <div className="space-y-2"><div className="text-xs uppercase tracking-wider text-gray-400 font-semibold">Split Amounts</div>{METHODS.map((method) => <div key={method.k} className="flex items-center gap-3"><label className="w-20 text-xs font-bold uppercase tracking-wider text-gray-400">{method.label}</label><input type="number" min="0" step="0.01" value={amounts[method.k]} onChange={(e) => setAmounts({ ...amounts, [method.k]: e.target.value })} data-testid={`split-${method.k}`} className="flex-1 h-10 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-green-700 font-mono" /></div>)}<div className={`p-3 rounded-lg text-sm flex items-center justify-between border ${balanced ? "border-green-700/40 bg-green-700/10 text-green-300" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}><span>{balanced ? "Balanced ✓" : "Remaining"}</span><span className="font-mono font-bold">{inr(Math.abs(remaining))}</span></div></div>
+              <div className="space-y-2"><div className="text-xs uppercase tracking-wider text-theme-muted font-semibold">Split Amounts</div>{METHODS.map((method) => <div key={method.k} className="flex items-center gap-3"><label className="w-20 text-xs font-bold uppercase tracking-wider text-theme-muted">{method.label}</label><input type="number" min="0" step="0.01" value={amounts[method.k]} onChange={(e) => setAmounts({ ...amounts, [method.k]: e.target.value })} data-testid={`split-${method.k}`} className="flex-1 h-10 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-green-700 font-mono" /></div>)}<div className={`p-3 rounded-lg text-sm flex items-center justify-between border ${balanced ? "border-green-700/40 bg-green-700/10 text-green-300" : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}><span>{balanced ? "Balanced ✓" : "Remaining"}</span><span className="font-mono font-bold">{inr(Math.abs(remaining))}</span></div></div>
             )}
           </>
         )}
 
-        <div><div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-2">Notes (optional)</div><input data-testid="end-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ref no., customer note…" className="w-full h-11 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-green-700" /></div>
+        <div><div className="text-xs uppercase tracking-wider text-theme-muted font-semibold mb-2">Notes (optional)</div><input data-testid="end-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ref no., customer note…" className="w-full h-11 px-3 rounded-lg bg-[var(--surface-input)] border border-[var(--border-default)] text-white focus:outline-none focus:border-green-700" /></div>
       </div>
 
-      <div className="p-5 pt-4 border-t border-[#262626] bg-[#141414] shrink-0 space-y-3">
+      <div className="p-5 pt-4 border-t border-[var(--border-default)] bg-[var(--surface-card)] shrink-0 space-y-3">
         <div className="p-3 rounded-xl bg-green-700/10 border border-green-700/30 flex items-center justify-between">
-          <div><div className="text-[10px] uppercase tracking-wider text-green-300/80 font-bold">Grand Total</div><div className="text-2xl font-bold font-mono text-green-400" data-testid="frozen-total">{inr(total)}</div></div>
+          <div><div className="text-[10px] uppercase tracking-wider text-green-300/80 font-bold">{i18n.t("sessions.grandTotal")}</div><div className="text-2xl font-bold font-mono text-green-400" data-testid="frozen-total">{inr(total)}</div></div>
           <Receipt className="w-7 h-7 text-green-400" />
         </div>
         <button onClick={submit} disabled={creditSubmitting || (billingType === "credit" && !selectedCustomer)} data-testid="confirm-end-session" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-50 text-white font-semibold">

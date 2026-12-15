@@ -127,33 +127,33 @@ export default function Settings() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 pb-10">
+    <div className="cueops-page mx-auto max-w-5xl space-y-6 pb-10">
       <div>
         <div className="flex items-center gap-3">
           <Bell className="h-6 w-6 text-green-400" />
           <h1 className="text-2xl font-bold text-white">Timer Alerts</h1>
         </div>
-        <p className="mt-2 text-sm text-gray-400">Manage timer alerts, sound and desktop notifications.</p>
+        <p className="mt-2 text-sm text-theme-muted">Manage timer alerts, sound and desktop notifications.</p>
       </div>
 
-      <section className="space-y-4 rounded-2xl border border-[#292929] bg-[#141414] p-5">
+      <section className="space-y-4 rounded-2xl border border-theme bg-[var(--surface-card)] p-5">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-green-500/10">
             <Bell className="h-5 w-5 text-green-400" />
           </div>
           <div>
             <h2 className="text-lg font-bold text-white">Timer Alerts</h2>
-            <p className="text-xs text-gray-400">Manage timer alerts, sound and desktop notifications from here.</p>
+            <p className="text-xs text-theme-muted">Manage timer alerts, sound and desktop notifications from here.</p>
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-theme bg-[var(--surface-input)] p-4">
           <div className="flex min-w-0 items-start gap-3">
-            <Power className="mt-0.5 h-5 w-5 shrink-0 text-gray-400" />
+            <Power className="mt-0.5 h-5 w-5 shrink-0 text-theme-muted" />
             <div>
               <p className="text-sm font-semibold text-white">Timer Alerts</p>
-              <p className="mt-1 text-xs text-gray-400">Master switch. When off, Cue Ops will not fetch or deliver timer alerts.</p>
-              <p className={`mt-2 text-xs font-medium ${alertsEnabled ? "text-green-400" : "text-gray-500"}`}>
+              <p className="mt-1 text-xs text-theme-muted">Master switch. When off, Cue Ops will not fetch or deliver timer alerts.</p>
+              <p className={`mt-2 text-xs font-medium ${alertsEnabled ? "text-green-400" : "text-theme-subtle"}`}>
                 {alertsEnabled ? "Timer alerts are active" : "Timer alerts are turned off"}
               </p>
             </div>
@@ -161,35 +161,35 @@ export default function Settings() {
           <ToggleSwitch checked={alertsEnabled} onChange={toggleAlerts} label="Enable timer alerts" />
         </div>
 
-        <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4 ${!alertsEnabled ? "opacity-60" : ""}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-theme bg-[var(--surface-input)] p-4 ${!alertsEnabled ? "opacity-60" : ""}`}>
           <div className="flex items-start gap-3">
-            <Volume2 className="mt-0.5 h-5 w-5 shrink-0 text-gray-400" />
+            <Volume2 className="mt-0.5 h-5 w-5 shrink-0 text-theme-muted" />
             <div>
               <p className="text-sm font-semibold text-white">Alert Sound</p>
-              <p className="mt-1 text-xs text-gray-400">Play a sound when a timer alert is delivered.</p>
+              <p className="mt-1 text-xs text-theme-muted">Play a sound when a timer alert is delivered.</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button type="button" onClick={testSound} disabled={!alertsEnabled || !soundEnabled} className="h-9 rounded-lg border border-[#383838] px-3 text-xs font-semibold text-gray-300 hover:bg-[#202020] disabled:cursor-not-allowed disabled:opacity-40">Test sound</button>
+            <button type="button" onClick={testSound} disabled={!alertsEnabled || !soundEnabled} className="h-9 rounded-lg border border-theme px-3 text-xs font-semibold text-theme-secondary hover:bg-[var(--surface-raised)] disabled:cursor-not-allowed disabled:opacity-40">Test sound</button>
             <ToggleSwitch checked={soundEnabled} onChange={toggleSound} label="Enable alert sound" disabled={!alertsEnabled} />
           </div>
         </div>
 
-        <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4 ${!alertsEnabled ? "opacity-60" : ""}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border border-theme bg-[var(--surface-input)] p-4 ${!alertsEnabled ? "opacity-60" : ""}`}>
           <div className="flex min-w-0 items-start gap-3">
-            <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-gray-400" />
+            <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-theme-muted" />
             <div>
               <p className="text-sm font-semibold text-white">Desktop Notifications</p>
-              <p className="mt-1 text-xs text-gray-400">Show operating-system notifications when Cue Ops is open.</p>
+              <p className="mt-1 text-xs text-theme-muted">Show operating-system notifications when Cue Ops is open.</p>
               <p className="mt-2 text-xs">
-                {notificationPermission === "granted" ? <span className="text-green-400">Browser permission allowed</span> : notificationPermission === "denied" ? <span className="text-red-400">Blocked in browser settings</span> : notificationPermission === "unsupported" ? <span className="text-gray-500">Not supported by this browser</span> : <span className="text-amber-400">Browser permission not requested</span>}
+                {notificationPermission === "granted" ? <span className="text-green-400">Browser permission allowed</span> : notificationPermission === "denied" ? <span className="text-red-400">Blocked in browser settings</span> : notificationPermission === "unsupported" ? <span className="text-theme-subtle">Not supported by this browser</span> : <span className="text-amber-400">Browser permission not requested</span>}
               </p>
             </div>
           </div>
           <ToggleSwitch checked={desktopEnabled} onChange={toggleDesktop} label="Enable desktop notifications" disabled={!alertsEnabled || notificationPermission === "unsupported"} />
         </div>
 
-        <p className="text-xs text-gray-500">Preferences are saved on this browser. Turning desktop notifications off here stops Cue Ops from sending them; it does not revoke browser permission. If browser permission is blocked, change it in your browser's site settings.</p>
+        <p className="text-xs text-theme-subtle">Preferences are saved on this browser. Turning desktop notifications off here stops Cue Ops from sending them; it does not revoke browser permission. If browser permission is blocked, change it in your browser's site settings.</p>
       </section>
     </div>
   );

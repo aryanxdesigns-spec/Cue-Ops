@@ -8,6 +8,7 @@ import api, { formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import PageState from "@/components/states/PageState";
 import PageSkeleton from "@/components/states/PageSkeleton";
+import { useTranslation } from "react-i18next";
 
 const empty = {
   member_name: "",
@@ -84,6 +85,7 @@ const getMembershipStatus = (m) => {
 };
 
 export default function MembershipMembers() {
+  const { t } = useTranslation();
   const { can } = useAuth();
   const canCreate = can("memberships_create_member");
   const canEdit = can("memberships_edit_member");
@@ -254,17 +256,17 @@ export default function MembershipMembers() {
     });
 
   if (loading && !members.length) return <PageSkeleton />;
-  if (loadError && !members.length) return <PageState type="error" title="Members unavailable" description={loadError} onRetry={load} />;
+  if (loadError && !members.length) return <PageState type="error" title={t("membership.membersUnavailable")} description={loadError} onRetry={load} />;
 
   return (
-    <div className="space-y-6">
+    <div className="cueops-page space-y-6">
       <div className="flex flex-wrap justify-between items-end gap-3">
         <div>
           <p className="text-xs uppercase tracking-[.25em] text-green-500 font-bold mb-2">
             Directory
           </p>
-          <h2 className="text-3xl font-bold">Members</h2>
-          <p className="text-gray-400 mt-2">
+          <h2 className="text-3xl font-bold">{t("membership.members")}</h2>
+          <p className="text-theme-muted mt-2">
             Member profiles, package terms and validity.
           </p>
         </div>
@@ -281,11 +283,11 @@ export default function MembershipMembers() {
       {show && canCreate && (
         <form
           onSubmit={save}
-          className="rounded-2xl border border-[#303030] bg-[#141414] p-5 grid sm:grid-cols-2 gap-4"
+          className="rounded-2xl border border-theme-strong bg-theme-card p-5 grid sm:grid-cols-2 gap-4"
         >
-          <h3 className="sm:col-span-2 text-lg font-bold">New Membership</h3>
+          <h3 className="sm:col-span-2 text-lg font-bold">{t("membership.newMembership")}</h3>
 
-          <label className="text-sm text-gray-400">
+          <label className="text-sm text-theme-muted">
             Full name
             <input
               required
@@ -300,7 +302,7 @@ export default function MembershipMembers() {
             />
           </label>
 
-          <label className="text-sm text-gray-400">
+          <label className="text-sm text-theme-muted">
             Phone number
             <div className="mt-2">
               <PhoneNumberField
@@ -310,7 +312,7 @@ export default function MembershipMembers() {
             </div>
           </label>
 
-          <label className="text-sm text-gray-400">
+          <label className="text-sm text-theme-muted">
             Package
             <select
               required
@@ -323,7 +325,7 @@ export default function MembershipMembers() {
                 })
               }
             >
-              <option value="">Select package</option>
+              <option value="">{t("membership.selectPackage")}</option>
               {packages.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} · ₹{p.price} · {formatPackageTotal(p)} · {formatPackageDaily(p)}
@@ -332,7 +334,7 @@ export default function MembershipMembers() {
             </select>
           </label>
 
-          <label className="text-sm text-gray-400">
+          <label className="text-sm text-theme-muted">
             Payment method
             <select
               required
@@ -345,11 +347,11 @@ export default function MembershipMembers() {
                 })
               }
             >
-              <option value="cash">Cash</option>
+              <option value="cash">{t("membership.cash")}</option>
               <option value="upi">UPI</option>
-              <option value="card">Debit / Credit Card</option>
-              <option value="bank">Bank Transfer</option>
-              <option value="credit">Credit</option>
+              <option value="card">{t("membership.debitCredit")}</option>
+              <option value="bank">{t("membership.bankTransfer")}</option>
+              <option value="credit">{t("membership.credit")}</option>
             </select>
           </label>
 
@@ -358,7 +360,7 @@ export default function MembershipMembers() {
               disabled={saving || !packages.length}
               className="bg-green-700 rounded-lg px-5 py-2.5 font-semibold"
             >
-              {saving ? "Creating…" : "Create Membership"}
+              {saving ? t("membership.creating") : "Create Membership"}
             </button>
 
             <button
@@ -378,12 +380,12 @@ export default function MembershipMembers() {
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <form
             onSubmit={saveEdit}
-            className="w-full max-w-lg rounded-2xl border border-[#303030] bg-[#141414] p-6 space-y-4"
+            className="w-full max-w-lg rounded-2xl border border-theme-strong bg-theme-card p-6 space-y-4"
           >
             <div className="flex justify-between items-center">
               <div>
-                <h3 className="text-xl font-bold">Edit Member</h3>
-                <p className="text-sm text-gray-400 mt-1">
+                <h3 className="text-xl font-bold">{t("membership.editMember")}</h3>
+                <p className="text-sm text-theme-muted mt-1">
                   Member ID: {editing.member_id || editing.id}
                 </p>
               </div>
@@ -391,13 +393,13 @@ export default function MembershipMembers() {
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="text-gray-400 hover:text-white"
+                className="text-theme-muted hover:text-theme-primary"
               >
                 <X />
               </button>
             </div>
 
-            <label className="block text-sm text-gray-400">
+            <label className="block text-sm text-theme-muted">
               Full name
               <input
                 required
@@ -412,7 +414,7 @@ export default function MembershipMembers() {
               />
             </label>
 
-            <label className="block text-sm text-gray-400">
+            <label className="block text-sm text-theme-muted">
               Phone number
               <div className="mt-2">
                 <PhoneNumberField
@@ -424,7 +426,7 @@ export default function MembershipMembers() {
               </div>
             </label>
 
-            <label className="block text-sm text-gray-400">
+            <label className="block text-sm text-theme-muted">
               Package
               <select
                 required
@@ -437,7 +439,7 @@ export default function MembershipMembers() {
                   })
                 }
               >
-                <option value="">Select package</option>
+                <option value="">{t("membership.selectPackage")}</option>
 
                 {packages.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -468,12 +470,12 @@ export default function MembershipMembers() {
       )}
       {/* Search */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-subtle pointer-events-none" />
 
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search member ID, name, phone or package…"
+          placeholder={t("membership.searchMembers")}
           className="field w-full"
           style={{ paddingLeft: "40px" }}
         />
@@ -491,8 +493,8 @@ export default function MembershipMembers() {
                 onClick={() => setStatusFilter(f.id)}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold border transition-colors ${
                   selected
-                    ? "bg-green-700 border-green-700 text-white"
-                    : "bg-[#141414] border-[#303030] text-gray-400 hover:border-gray-500 hover:text-white"
+                    ? "bg-green-700 border-green-700 text-theme-primary"
+                    : "bg-theme-card border-theme-strong text-theme-muted hover:border-gray-500 hover:text-theme-primary"
                 }`}
               >
                 {f.label}
@@ -505,18 +507,18 @@ export default function MembershipMembers() {
         <select
           value={sortOrder}
           onChange={(e) => setSortOrder(e.target.value)}
-          aria-label="Sort members"
-          className="rounded-lg px-3 py-2 text-sm font-semibold bg-[#141414] border border-[#303030] text-gray-200 hover:border-gray-500 focus:border-green-700 outline-none cursor-pointer"
+          aria-label={t("membership.sortMembers")}
+          className="rounded-lg px-3 py-2 text-sm font-semibold bg-theme-card border border-theme-strong text-theme-secondary hover:border-gray-500 focus:border-green-700 outline-none cursor-pointer"
         >
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
+          <option value="newest">{t("membership.newest")}</option>
+          <option value="oldest">{t("membership.oldest")}</option>
         </select>
       </div>
 
       {/* Members Table */}
-      <div className="overflow-x-auto rounded-xl border border-[#262626]">
+      <div className="overflow-x-auto rounded-xl border border-theme">
         <table className="w-full text-sm min-w-[900px]">
-          <thead className="bg-[#171717] text-gray-400">
+          <thead className="bg-[#171717] text-theme-muted">
             <tr>
               {[
                 "Member ID",
@@ -542,7 +544,7 @@ export default function MembershipMembers() {
               const status = getMembershipStatus(m);
 
               return (
-                <tr key={m.id} className="border-t border-[#262626]">
+                <tr key={m.id} className="border-t border-theme">
                   <td className="p-3 font-mono text-xs">
                     {m.member_id || m.id}
                   </td>
@@ -600,7 +602,7 @@ export default function MembershipMembers() {
 
                       {canDelete && <button
                         onClick={() => deleteMember(m)}
-                        title="Remove member"
+                        title={t("membership.removeMember")}
                         className="p-2 rounded-lg bg-[#262626] hover:bg-red-900/40 text-red-400"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -614,7 +616,7 @@ export default function MembershipMembers() {
         </table>
 
         {!filtered.length && (
-          <p className="p-6 text-center text-gray-500">No members found.</p>
+          <p className="p-6 text-center text-theme-subtle">{t("membership.noMembersFound")}</p>
         )}
       </div>
 

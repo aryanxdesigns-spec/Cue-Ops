@@ -4,8 +4,10 @@ import { toast } from "sonner";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import PageState from "@/components/states/PageState";
 import PageSkeleton from "@/components/states/PageSkeleton";
+import { useTranslation } from "react-i18next";
 
 export default function MembershipGameRecords() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
   const [gameFilter, setGameFilter] = useState("all");
@@ -74,7 +76,7 @@ export default function MembershipGameRecords() {
     return (
       <PageState
         type="error"
-        title="Game records unavailable"
+        title={t("membership.gameRecordsUnavailable")}
         description={loadError}
         onRetry={load}
       />
@@ -95,16 +97,16 @@ export default function MembershipGameRecords() {
   ];
 
   return (
-    <div className="w-full min-w-0 space-y-6">
+    <div className="cueops-page w-full min-w-0 space-y-6">
       {/* Page Header */}
       <div>
         <p className="text-xs uppercase tracking-[.25em] text-green-500 font-bold mb-2">
           Usage History
         </p>
 
-        <h2 className="text-3xl font-bold tracking-tight">Game Records</h2>
+        <h2 className="text-3xl font-bold tracking-tight">{t("membership.gameRecords")}</h2>
 
-        <p className="text-gray-400 mt-2 text-sm">
+        <p className="text-theme-muted mt-2 text-sm">
           Membership sessions and table-play history.
         </p>
       </div>
@@ -112,14 +114,14 @@ export default function MembershipGameRecords() {
       {/* Search and filters */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_190px_190px] gap-3 w-full min-w-0">
         <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-subtle pointer-events-none" />
 
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search member, ID, game or table..."
-            className="!w-full !h-11 !pl-10 !pr-4 !bg-[#111111] !border !border-[#262626] !rounded-lg !text-sm !text-white placeholder:!text-gray-500 outline-none focus:!border-green-700 focus:!ring-1 focus:!ring-green-700/30 transition-colors"
+            placeholder={t("membership.searchGameRecords")}
+            className="!w-full !h-11 !pl-10 !pr-4 !bg-theme-input !border !border-theme !rounded-lg !text-sm !text-theme-primary placeholder:!text-theme-subtle outline-none focus:!border-green-700 focus:!ring-1 focus:!ring-green-700/30 transition-colors"
           />
         </div>
 
@@ -127,9 +129,9 @@ export default function MembershipGameRecords() {
           value={gameFilter}
           onChange={(e) => setGameFilter(e.target.value)}
           aria-label="Filter by game"
-          className="w-full h-11 px-3 rounded-lg bg-[#111111] border border-[#262626] text-sm text-gray-200 outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700/30"
+          className="w-full h-11 px-3 rounded-lg bg-theme-input border border-theme text-sm text-theme-secondary outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700/30"
         >
-          <option value="all">All games</option>
+          <option value="all">{t("membership.allGames")}</option>
           {gameOptions.map((game) => (
             <option key={game} value={game}>
               {game === "ps5" ? "PS5" : game.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())}
@@ -141,9 +143,9 @@ export default function MembershipGameRecords() {
           value={packageFilter}
           onChange={(e) => setPackageFilter(e.target.value)}
           aria-label="Filter by package"
-          className="w-full h-11 px-3 rounded-lg bg-[#111111] border border-[#262626] text-sm text-gray-200 outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700/30"
+          className="w-full h-11 px-3 rounded-lg bg-theme-input border border-theme text-sm text-theme-secondary outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700/30"
         >
-          <option value="all">All packages</option>
+          <option value="all">{t("membership.allPackages")}</option>
           {packageOptions.map((plan) => (
             <option key={plan} value={String(plan)}>
               {plan}
@@ -153,7 +155,7 @@ export default function MembershipGameRecords() {
       </div>
 
       {/* Records Table */}
-      <div className="w-full min-w-0 overflow-hidden rounded-xl border border-[#262626] bg-[#0d0d0d]">
+      <div className="w-full min-w-0 overflow-hidden rounded-xl border border-theme bg-theme-sidebar">
         <div className="w-full overflow-x-auto">
           <table className="w-full min-w-[1050px] table-fixed text-sm">
             <colgroup>
@@ -167,7 +169,7 @@ export default function MembershipGameRecords() {
                 {columns.map((col) => (
                   <th
                     key={col.label}
-                    className="px-3.5 py-4 text-left text-xs font-semibold text-gray-400 whitespace-nowrap border-b border-[#262626]"
+                    className="px-3.5 py-4 text-left text-xs font-semibold text-theme-muted whitespace-nowrap border-b border-theme"
                   >
                     {col.label}
                   </th>
@@ -181,45 +183,45 @@ export default function MembershipGameRecords() {
                   key={r.id}
                   className="border-b border-[#202020] last:border-0 hover:bg-[#151515] transition-colors"
                 >
-                  <td className="px-3.5 py-4 text-gray-400 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-muted whitespace-nowrap">
                     {r.start_time
                       ? new Date(r.start_time).toLocaleDateString("en-IN")
                       : "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 font-medium text-gray-200 truncate">
+                  <td className="px-3.5 py-4 font-medium text-theme-secondary truncate">
                     {r.member_name || "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 font-mono text-xs text-gray-400 truncate">
+                  <td className="px-3.5 py-4 font-mono text-xs text-theme-muted truncate">
                     {r.member_id || "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-300 truncate">
+                  <td className="px-3.5 py-4 text-theme-secondary truncate">
                     {r.plan || "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-300 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-secondary whitespace-nowrap">
                     {r.game_name || (r.game_type === "ps5" ? "PS5" : (r.game_type || "").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())) || "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-300 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-secondary whitespace-nowrap">
                     {r.table_number || "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-400 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-muted whitespace-nowrap">
                     {r.start_time
                       ? new Date(r.start_time).toLocaleTimeString("en-IN")
                       : "—"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-400 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-muted whitespace-nowrap">
                     {r.end_time
                       ? new Date(r.end_time).toLocaleTimeString("en-IN")
                       : "Active"}
                   </td>
 
-                  <td className="px-3.5 py-4 text-gray-300 whitespace-nowrap">
+                  <td className="px-3.5 py-4 text-theme-secondary whitespace-nowrap">
                     {r.duration_minutes || 0} min
                   </td>
 
@@ -228,7 +230,7 @@ export default function MembershipGameRecords() {
                       className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
                         r.status === "active"
                           ? "bg-green-500/10 text-green-400"
-                          : "bg-gray-500/10 text-gray-400"
+                          : "bg-gray-500/10 text-theme-muted"
                       }`}
                     >
                       {r.status || "—"}
@@ -247,7 +249,7 @@ export default function MembershipGameRecords() {
                 <tr>
                   <td
                     colSpan={10}
-                    className="px-4 py-12 text-center text-sm text-gray-500"
+                    className="px-4 py-12 text-center text-sm text-theme-subtle"
                   >
                     {search || gameFilter !== "all" || packageFilter !== "all"
                       ? "No matching membership game records found."
@@ -260,12 +262,12 @@ export default function MembershipGameRecords() {
         </div>
 
         {/* Table Footer */}
-        <div className="flex items-center justify-between px-4 py-3 border-t border-[#262626] bg-[#111111]">
-          <p className="text-xs text-gray-500">
+        <div className="flex items-center justify-between px-4 py-3 border-t border-theme bg-theme-input">
+          <p className="text-xs text-theme-subtle">
             Showing {filtered.length} of {rows.length} records
           </p>
 
-          <p className="text-xs text-gray-500">Game Records</p>
+          <p className="text-xs text-theme-subtle">{t("membership.gameRecords")}</p>
         </div>
       </div>
     </div>

@@ -8,6 +8,7 @@ import api, { formatApiErrorDetail } from "@/lib/api";
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [clubCode, setClubCode] = useState("");
+  const [showClubCode, setShowClubCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -79,8 +80,8 @@ export default function ForgotPassword() {
             <p className="text-sm text-gray-400 leading-relaxed mb-8">
               Enter the email address associated with your account.
               If an account exists, we'll send you a link to reset
-              your password. If your email is registered with multiple clubs,
-              enter the club code below.
+              your password. If this email is registered with multiple clubs,
+              you may need to provide your club code.
             </p>
 
             <form onSubmit={submit} className="space-y-5">
@@ -102,18 +103,24 @@ export default function ForgotPassword() {
               </div>
 
               <div>
-                <label className="text-xs uppercase tracking-wider text-gray-400 font-semibold">
-                  Club code <span className="normal-case text-gray-500">(if needed)</span>
-                </label>
-                <input
-                  type="text"
-                  value={clubCode}
-                  onChange={(e) => setClubCode(e.target.value)}
-                  autoComplete="off"
-                  maxLength={80}
-                  placeholder="Enter your club code if your email is used at multiple clubs"
-                  className="w-full h-12 mt-2 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowClubCode((value) => !value)}
+                  className="text-sm text-green-400 hover:text-green-300 transition-colors"
+                >
+                  {showClubCode ? "Hide club code" : "Email used with multiple clubs?"}
+                </button>
+                {showClubCode && (
+                  <input
+                    type="text"
+                    value={clubCode}
+                    onChange={(e) => setClubCode(e.target.value)}
+                    autoComplete="off"
+                    maxLength={80}
+                    placeholder="Enter your club code"
+                    className="w-full h-12 mt-3 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700 focus:ring-1 focus:ring-green-700"
+                  />
+                )}
               </div>
 
               <button

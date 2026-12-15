@@ -171,7 +171,7 @@ export default function FoodOrders() {
 
   return (
     <>
-    <div className="space-y-6" data-testid="food-orders-page">
+    <div className="cueops-page space-y-6" data-testid="food-orders-page">
 
       {/* Header */}
       <div className="flex items-end justify-between gap-4 flex-wrap">
@@ -184,7 +184,7 @@ export default function FoodOrders() {
             Pending Orders
           </h1>
 
-          <p className="text-gray-400 mt-2 text-sm">
+          <p className="text-theme-secondary mt-2 text-sm">
             Food orders waiting to be attached to a table.
           </p>
         </div>
@@ -199,7 +199,7 @@ export default function FoodOrders() {
           </button>
           <button
             onClick={loadOrders}
-            className="w-10 h-10 rounded-xl bg-[#141414] border border-[#262626] hover:bg-[#1c1c1c] flex items-center justify-center"
+            className="w-10 h-10 rounded-xl bg-theme-card border border-theme hover:bg-theme-raised flex items-center justify-center"
             title="Refresh"
           >
             <RefreshCw
@@ -214,8 +214,8 @@ export default function FoodOrders() {
       {/* Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
-        <div className="bg-[#141414] border border-[#262626] rounded-2xl p-5">
-          <div className="text-xs uppercase tracking-wider text-gray-500 font-bold">
+        <div className="bg-theme-card border border-theme rounded-2xl p-5">
+          <div className="text-xs uppercase tracking-wider text-theme-muted font-bold">
             Pending Orders
           </div>
 
@@ -224,8 +224,8 @@ export default function FoodOrders() {
           </div>
         </div>
 
-        <div className="bg-[#141414] border border-[#262626] rounded-2xl p-5">
-          <div className="text-xs uppercase tracking-wider text-gray-500 font-bold">
+        <div className="bg-theme-card border border-theme rounded-2xl p-5">
+          <div className="text-xs uppercase tracking-wider text-theme-muted font-bold">
             Pending Food Value
           </div>
 
@@ -242,14 +242,14 @@ export default function FoodOrders() {
       </div>
 
       {/* Orders */}
-      <div className="bg-[#141414] border border-[#262626] rounded-2xl overflow-hidden">
+      <div className="bg-theme-card border border-theme rounded-2xl overflow-hidden">
 
-        <div className="px-5 py-4 border-b border-[#262626] flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-theme flex items-center justify-between">
           <div className="font-semibold">
             Orders Waiting for a Table
           </div>
 
-          <div className="text-xs text-gray-500">
+          <div className="text-xs text-theme-muted">
             Auto-refreshes every 20 seconds
           </div>
         </div>
@@ -257,24 +257,24 @@ export default function FoodOrders() {
         {loading ? (
           <div className="p-5 space-y-4" aria-label="Loading food orders">
             {Array.from({ length: 3 }).map((_, index) => (
-              <div key={index} className="flex flex-col lg:flex-row gap-5 rounded-xl border border-[#262626] p-5 animate-pulse">
+              <div key={index} className="flex flex-col lg:flex-row gap-5 rounded-xl border border-theme p-5 animate-pulse">
                 <div className="space-y-2 lg:w-48">
-                  <div className="h-4 w-32 rounded bg-[#262626]" />
-                  <div className="h-3 w-20 rounded bg-[#202020]" />
+                  <div className="h-4 w-32 rounded bg-theme-raised" />
+                  <div className="h-3 w-20 rounded bg-theme-raised" />
                 </div>
                 <div className="flex-1 flex gap-2">
-                  <div className="h-12 w-24 rounded-lg bg-[#202020]" />
-                  <div className="h-12 w-24 rounded-lg bg-[#202020]" />
+                  <div className="h-12 w-24 rounded-lg bg-theme-raised" />
+                  <div className="h-12 w-24 rounded-lg bg-theme-raised" />
                 </div>
-                <div className="h-6 w-20 rounded bg-[#262626]" />
-                <div className="h-10 w-36 rounded-lg bg-[#202020]" />
+                <div className="h-6 w-20 rounded bg-theme-raised" />
+                <div className="h-10 w-36 rounded-lg bg-theme-raised" />
               </div>
             ))}
           </div>
         ) : error ? (
           <div className="p-14 text-center">
             <div className="font-semibold text-white">Unable to load food orders</div>
-            <div className="text-sm text-gray-400 mt-2">{error}</div>
+            <div className="text-sm text-theme-secondary mt-2">{error}</div>
             <button
               onClick={() => loadOrders()}
               className="mt-5 h-10 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-white text-sm font-semibold"
@@ -284,21 +284,21 @@ export default function FoodOrders() {
           </div>
         ) : orders.length === 0 ? (
           <div className="p-14 text-center">
-            <div className="text-gray-500">
+            <div className="text-theme-muted">
               No pending food orders
             </div>
 
-            <div className="text-sm text-gray-600 mt-1">
+            <div className="text-sm text-theme-subtle mt-1">
               New food orders will appear here.
             </div>
           </div>
         ) : (
-          <div className="divide-y divide-[#262626]">
+          <div className="divide-y divide-theme-y">
 
             {orders.map((order) => (
               <div
                 key={order.id}
-                className="px-5 py-5 hover:bg-[#181818] transition-colors"
+                className="px-5 py-5 hover:bg-theme-hover-static transition-colors"
               >
 
                 <div className="flex flex-col lg:flex-row lg:items-center gap-5">
@@ -310,12 +310,12 @@ export default function FoodOrders() {
                       {order.customer_name || "Walk-in Customer"}
                     </div>
 
-                    <div className="text-[11px] text-gray-600 font-mono mt-1">
+                    <div className="text-[11px] text-theme-subtle font-mono mt-1">
                       #{order.id.slice(0, 8)}
                     </div>
 
                     {order.created_at && (
-                      <div className="text-xs text-gray-600 mt-2">
+                      <div className="text-xs text-theme-subtle mt-2">
                         {new Date(
                           order.created_at
                         ).toLocaleTimeString([], {
@@ -333,13 +333,13 @@ export default function FoodOrders() {
                     {order.items?.map((item, index) => (
                       <div
                         key={`${order.id}-${index}`}
-                        className="px-3 py-2 rounded-lg bg-[#0f0f0f] border border-[#262626]"
+                        className="px-3 py-2 rounded-lg bg-theme-input border border-theme"
                       >
                         <div className="text-sm">
                           {item.name}
                         </div>
 
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-theme-muted">
                           × {item.quantity}
                         </div>
                       </div>
@@ -350,7 +350,7 @@ export default function FoodOrders() {
                   {/* Total */}
                   <div className="lg:w-24 shrink-0">
 
-                    <div className="text-xs text-gray-600 uppercase tracking-wider">
+                    <div className="text-xs text-theme-subtle uppercase tracking-wider">
                       Total
                     </div>
 
@@ -413,12 +413,12 @@ export default function FoodOrders() {
           onClick={() => !saving && setCheckoutOrder(null)}
         >
           <div
-            className="w-full max-w-md bg-[#141414] border border-[#292929] rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full max-w-md bg-theme-card border border-theme rounded-2xl shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
 
             {/* Header */}
-            <div className="px-5 py-4 border-b border-[#262626]">
+            <div className="px-5 py-4 border-b border-theme">
               <div className="text-xs uppercase tracking-[0.2em] text-green-500 font-bold">
                 Food Only
               </div>
@@ -427,7 +427,7 @@ export default function FoodOrders() {
                 Complete Sale
               </div>
 
-              <div className="text-sm text-gray-500 mt-1">
+              <div className="text-sm text-theme-muted mt-1">
                 {checkoutOrder.customer_name || "Walk-in Customer"}
               </div>
             </div>
@@ -437,7 +437,7 @@ export default function FoodOrders() {
 
               {/* Order Items */}
               <div>
-                <div className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-3">
+                <div className="text-xs uppercase tracking-wider text-theme-muted font-bold mb-3">
                   Order
                 </div>
 
@@ -447,11 +447,11 @@ export default function FoodOrders() {
                       key={`${checkoutOrder.id}-${index}`}
                       className="flex justify-between text-sm"
                     >
-                      <span className="text-gray-300">
+                      <span className="text-theme-secondary">
                         {item.name} × {item.quantity}
                       </span>
 
-                      <span className="text-gray-400">
+                      <span className="text-theme-secondary">
                         {inr(item.subtotal)}
                       </span>
                     </div>
@@ -460,10 +460,10 @@ export default function FoodOrders() {
               </div>
 
               {/* Amount */}
-              <div className="bg-[#0f0f0f] border border-[#262626] rounded-xl p-4 space-y-3">
+              <div className="bg-theme-input border border-theme rounded-xl p-4 space-y-3">
 
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-400">
+                  <span className="text-theme-secondary">
                     Subtotal
                   </span>
 
@@ -474,12 +474,12 @@ export default function FoodOrders() {
 
                 {/* Discount */}
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-400 text-sm">
+                  <span className="text-theme-secondary text-sm">
                     Discount
                   </span>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-gray-500">
+                    <span className="text-theme-muted">
                       ₹
                     </span>
 
@@ -498,13 +498,13 @@ export default function FoodOrders() {
                           )
                         );
                       }}
-                      className="w-24 h-9 px-3 rounded-lg bg-[#1a1a1a] border border-[#333] text-right text-sm text-white focus:outline-none focus:border-green-700"
+                      className="w-24 h-9 px-3 rounded-lg bg-theme-raised border border-theme-strong text-right text-sm text-white focus:outline-none focus:border-green-700"
                     />
                   </div>
                 </div>
 
                 {/* Final Total */}
-                <div className="border-t border-[#262626] pt-3 flex justify-between">
+                <div className="border-t border-theme pt-3 flex justify-between">
                   <span className="font-semibold">
                     Total
                   </span>
@@ -523,7 +523,7 @@ export default function FoodOrders() {
 
               {/* Payment Method */}
               <div>
-                <div className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-3">
+                <div className="text-xs uppercase tracking-wider text-theme-muted font-bold mb-3">
                   Payment Method
                 </div>
 
@@ -536,7 +536,7 @@ export default function FoodOrders() {
                       className={`h-11 rounded-xl border text-sm font-semibold ${
                         paymentMethod === method
                           ? "bg-green-700/15 border-green-700 text-green-400"
-                          : "bg-[#0f0f0f] border-[#262626] text-gray-400 hover:text-white"
+                          : "bg-theme-input border-theme text-theme-secondary hover:text-white"
                       }`}
                     >
                       {method}
@@ -545,12 +545,12 @@ export default function FoodOrders() {
                 </div>
                 {creditManagementEnabled && paymentMethod === "Credit" && (
                   <div className="mt-3">
-                    <label className="block text-xs text-gray-400 mb-2">Add food bill to customer credit</label>
+                    <label className="block text-xs text-theme-secondary mb-2">Add food bill to customer credit</label>
                     <select
                       value={creditCustomerId}
                       onChange={(e) => setCreditCustomerId(e.target.value)}
                       disabled={creditCustomersLoading}
-                      className="w-full h-11 px-3 rounded-xl bg-[#0f0f0f] border border-[#333] text-sm text-white focus:outline-none focus:border-green-700"
+                      className="w-full h-11 px-3 rounded-xl bg-theme-input border border-theme-strong text-sm text-white focus:outline-none focus:border-green-700"
                     >
                       <option value="">{creditCustomersLoading ? "Loading customers..." : "Select customer"}</option>
                       {creditCustomers.map((customer) => (
@@ -569,13 +569,13 @@ export default function FoodOrders() {
             </div>
 
             {/* Footer */}
-            <div className="px-5 py-4 border-t border-[#262626] flex gap-3">
+            <div className="px-5 py-4 border-t border-theme flex gap-3">
 
               <button
                 type="button"
                 onClick={() => setCheckoutOrder(null)}
                 disabled={saving}
-                className="flex-1 h-11 rounded-xl border border-[#333] text-sm font-semibold text-gray-300 hover:bg-[#1c1c1c]"
+                className="flex-1 h-11 rounded-xl border border-theme-strong text-sm font-semibold text-theme-secondary hover:bg-theme-raised"
               >
                 Back
               </button>

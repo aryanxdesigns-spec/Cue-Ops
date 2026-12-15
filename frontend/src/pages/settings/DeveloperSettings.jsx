@@ -46,16 +46,16 @@ export default function DeveloperSettings() {
   };
 
   if (loading) {
-    return <div className="min-h-[50vh] flex items-center justify-center text-gray-400"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading developer settings…</div>;
+    return <div className="min-h-[50vh] flex items-center justify-center text-theme-muted"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading developer settings…</div>;
   }
 
   if (!accessAllowed) {
     return (
-      <div className="max-w-3xl mx-auto mt-10 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-6">
+      <div className="cueops-page cueops-page max-w-3xl mx-auto mt-10 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-6">
         <div className="flex items-center gap-3 text-amber-300 font-semibold">
           <AlertTriangle className="w-5 h-5" /> Developer Mode access is disabled
         </div>
-        <p className="text-sm text-gray-300 mt-3">
+        <p className="text-sm text-theme-secondary mt-3">
           The platform administrator has disabled Developer Mode for this club.
           Contact your CueOps administrator if you need temporary testing access.
         </p>
@@ -70,14 +70,14 @@ export default function DeveloperSettings() {
           <Code2 className="w-4 h-4" /> Developer tools
         </div>
         <h1 className="text-3xl font-bold text-white">Developer Settings</h1>
-        <p className="text-sm text-gray-400 mt-2">Speed up table sessions so you can test expiry, continuation and billing without waiting in real time.</p>
+        <p className="text-sm text-theme-muted mt-2">Speed up table sessions so you can test expiry, continuation and billing without waiting in real time.</p>
       </div>
 
-      <section className="bg-[#141414] border border-[#292929] rounded-2xl p-5 sm:p-6 space-y-5">
+      <section className="bg-[var(--surface-card)] border border-theme rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-white">Accelerated session timing</h2>
-            <p className="text-sm text-gray-400 mt-1">Applies to new normal-billing sessions started after you save.</p>
+            <p className="text-sm text-theme-muted mt-1">Applies to new normal-billing sessions started after you save.</p>
           </div>
           <button
             type="button"
@@ -100,7 +100,7 @@ export default function DeveloperSettings() {
         </div>
 
         <div className={`space-y-3 ${enabled ? "" : "opacity-45 pointer-events-none"}`}>
-          <div className="flex items-center gap-2 text-sm font-semibold text-gray-200">
+          <div className="flex items-center gap-2 text-sm font-semibold text-theme-secondary">
             <Gauge className="w-4 h-4 text-green-400" /> Session speed
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
@@ -109,19 +109,19 @@ export default function DeveloperSettings() {
                 key={speed}
                 type="button"
                 onClick={() => setMultiplier(speed)}
-                className={`h-12 rounded-xl border text-sm font-semibold transition-colors ${multiplier === speed ? "bg-green-700/20 border-green-500 text-green-300" : "bg-[#0d0d0d] border-[#303030] text-gray-300 hover:border-gray-500"}`}
+                className={`h-12 rounded-xl border text-sm font-semibold transition-colors ${multiplier === speed ? "bg-green-700/20 border-green-500 text-green-300" : "bg-[var(--surface-input)] border-theme text-theme-secondary hover:border-gray-500"}`}
               >
                 {speed}x
               </button>
             ))}
           </div>
-          <div className="rounded-xl bg-[#0d0d0d] border border-[#262626] p-4">
-            <div className="text-xs text-gray-500 uppercase tracking-wider mb-2">Example at {multiplier}x</div>
+          <div className="rounded-xl bg-[var(--surface-input)] border border-theme p-4">
+            <div className="text-xs text-theme-subtle uppercase tracking-wider mb-2">Example at {multiplier}x</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[1, 3, 5, 10].map((minutes) => (
                 <div key={minutes}>
                   <div className="text-lg font-bold text-white">{minutes * multiplier} min</div>
-                  <div className="text-xs text-gray-500">{minutes} real minute{minutes === 1 ? "" : "s"}</div>
+                  <div className="text-xs text-theme-subtle">{minutes} real minute{minutes === 1 ? "" : "s"}</div>
                 </div>
               ))}
             </div>

@@ -45,7 +45,14 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
       player_options: (source.player_options || []).map(normalizePlayer),
     };
   });
+  const [bulkMinuteRate, setBulkMinuteRate] = useState("");
   const [bulkHourlyRate, setBulkHourlyRate] = useState("");
+  const [newTimePlayerCount, setNewTimePlayerCount] = useState("");
+  const [duplicateTimeSource, setDuplicateTimeSource] = useState("1");
+  const [duplicateTimeTarget, setDuplicateTimeTarget] = useState("");
+  const [newFixedPlayerCount, setNewFixedPlayerCount] = useState("");
+  const [duplicateFixedSource, setDuplicateFixedSource] = useState("1");
+  const [duplicateFixedTarget, setDuplicateFixedTarget] = useState("");
   const [newDuration, setNewDuration] = useState("30");
 
   const players = [...game.player_options].sort((a, b) => a.players - b.players);
@@ -64,14 +71,132 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
     old.map((player) => player.players === playerCount ? { ...player, ...patch } : player)
   );
 
-  const addPlayer = () => {
-    const used = game.player_options.map((item) => item.players);
-    let next = 1;
-    while (used.includes(next)) next += 1;
-    const pricing_options = [];
-    if (hasTimeBased) pricing_options.push({ type: "time_based", minute_rate: 0, hour_rate: 0, billing_unit: "per_hour", enabled: true });
-    if (hasFixed) fixedDurations.forEach((duration) => pricing_options.push({ type: "fixed_duration", duration_minutes: duration, price: 0, enabled: true }));
-    updatePlayers((old) => [...old, { players: next, pricing_options }].sort((a, b) => a.players - b.players));
+  const defaultOtherModeOptions = (type) => {
+    if (type === "time_based" && hasFixed) {
+      const durations = fixedDurations.length ? fixedDurations : [30];
+      return durations.map((duration) => ({
+        type: "fixed_duration",
+        duration_minutes: duration,
+        price: 0,
+        enabled: true,
+      }));
+    }
+    if (type === "fixed_duration" && hasTimeBased) {
+      return [{
+        type: "time_based",
+        minute_rate: 0,
+        hour_rate: 0,
+        billing_unit: "per_hour",
+        enabled: true,
+      }];
+    }
+    return [];
+  };
+
+  const validatePlayerCount = (rawValue) => {
+    const value = Number(rawValue);
+    if (!Number.isInteger(value) || value < 1 || value > 100) {
+      toast.error("Player count must be a whole number between 1 and 100.");
+      return null;
+    }
+    return value;
+  };
+
+  const addPlayerCountForMode = (type, rawCount) => {
+    const count = validatePlayerCount(rawCount);
+    if (count === null) return;
+
+    const current = game.player_options.find((player) => player.players === count);
+    const existingOptions = current?.pricing_options || [];
+
+    if (type === "time_based") {
+      if (existingOptions.some((option) => option.type === "time_based")) {
+        toast.error(`${count} player${count === 1 ? "" : "s"} already has time-based pricing.`);
+        return;
+      }
+      const nextOptions = [
+        ...existingOptions,
+        { type: "time_based", minute_rate: 0, hour_rate: 0, billing_unit: "per_hour", enabled: true },
+        ...(!current ? defaultOtherModeOptions("time_based") : []),
+      ];
+      updatePlayers((old) => current
+        ? old.map((player) => player.players === count ? { ...player, pricing_options: nextOptions } : player)
+        : [...old, { players: count, pricing_options: nextOptions }].sort((a, b) => a.players - b.players));
+      setNewTimePlayerCount("");
+      toast.success(`Added ${count}-player time-based pricing.`);
+      return;
+    }
+
+    const durations = fixedDurations.length ? fixedDurations : [30];
+    const missingDurations = durations.filter((duration) =>
+      !existingOptions.some((option) => option.type === "fixed_duration" && Number(option.duration_minutes) === duration)
+    );
+    if (!missingDurations.length) {
+      toast.error(`${count} players already has all fixed-duration packages.`);
+      return;
+    }
+    const nextOptions = [
+      ...existingOptions,
+      ...missingDurations.map((duration) => ({ type: "fixed_duration", duration_minutes: duration, price: 0, enabled: true })),
+      ...(!current ? defaultOtherModeOptions("fixed_duration") : []),
+    ];
+    updatePlayers((old) => current
+      ? old.map((player) => player.players === count ? { ...player, pricing_options: nextOptions } : player)
+      : [...old, { players: count, pricing_options: nextOptions }].sort((a, b) => a.players - b.players));
+    setNewFixedPlayerCount("");
+    toast.success(`Added ${count}-player fixed-duration pricing.`);
+  };
+
+  const duplicatePlayerPricing = (type, rawSource, rawTarget) => {
+    const sourceCount = validatePlayerCount(rawSource);
+    const targetCount = validatePlayerCount(rawTarget);
+    if (sourceCount === null || targetCount === null) return;
+    if (sourceCount === targetCount) {
+      toast.error("Choose a different target player count.");
+      return;
+    }
+
+    const source = game.player_options.find((player) => player.players === sourceCount);
+    if (!source) {
+      toast.error("Source player count was not found.");
+      return;
+    }
+
+    const copiedOptions = source.pricing_options
+      .filter((option) => option.type === type)
+      .map((option) => ({ ...option }));
+    if (!copiedOptions.length) {
+      toast.error(`No ${type === "time_based" ? "time-based rates" : "fixed-duration packages"} found for ${sourceCount} players.`);
+      return;
+    }
+
+    const existingTarget = game.player_options.find((player) => player.players === targetCount);
+    if (existingTarget?.pricing_options.some((option) => option.type === type)) {
+      const confirmed = window.confirm(
+        `${targetCount} players already has ${type === "time_based" ? "time-based rates" : "fixed-duration prices"}. Replace them with the values copied from ${sourceCount} players?`
+      );
+      if (!confirmed) return;
+    }
+
+    updatePlayers((old) => {
+      const target = old.find((player) => player.players === targetCount);
+      if (!target) {
+        return [...old, {
+          players: targetCount,
+          pricing_options: [...copiedOptions, ...defaultOtherModeOptions(type)],
+        }].sort((a, b) => a.players - b.players);
+      }
+      const preserved = target.pricing_options.filter((option) => option.type !== type);
+      const hasOtherMode = preserved.some((option) => option.type !== type);
+      const otherDefaults = hasOtherMode ? [] : defaultOtherModeOptions(type);
+      return old.map((player) => player.players === targetCount
+        ? { ...player, pricing_options: [...preserved, ...copiedOptions, ...otherDefaults] }
+        : player);
+    });
+
+    if (type === "time_based") setDuplicateTimeTarget("");
+    else setDuplicateFixedTarget("");
+    toast.success(`Copied ${type === "time_based" ? "time-based rates" : "fixed-duration prices"} from ${sourceCount} to ${targetCount} players.`);
   };
 
   const removePlayer = (playerCount) => updatePlayers((old) => old.filter((player) => player.players !== playerCount));
@@ -118,19 +243,36 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
     })));
   };
 
-  const applyBulkHourlyRate = () => {
-    if (bulkHourlyRate === "" || !Number.isFinite(Number(bulkHourlyRate)) || Number(bulkHourlyRate) < 0) {
-      toast.error("Enter a valid hourly rate.");
+  const applyBulkRate = (rateType, rawValue) => {
+    const label = rateType === "minute_rate" ? "per-minute" : "hourly";
+    if (rawValue === "" || !Number.isFinite(Number(rawValue)) || Number(rawValue) < 0) {
+      toast.error(`Enter a valid ${label} rate.`);
       return;
     }
+
+    const value = Number(rawValue);
     updatePlayers((old) => old.map((player) => {
       const existing = player.pricing_options.find((option) => option.type === "time_based");
       if (existing) {
-        return { ...player, pricing_options: player.pricing_options.map((option) => option.type === "time_based" ? { ...option, hour_rate: Number(bulkHourlyRate), billing_unit: "per_hour", enabled: true } : option) };
+        return {
+          ...player,
+          pricing_options: player.pricing_options.map((option) => option.type === "time_based"
+            ? { ...option, [rateType]: value, billing_unit: rateType === "minute_rate" ? "per_minute" : "per_hour", enabled: true }
+            : option),
+        };
       }
-      return { ...player, pricing_options: [...player.pricing_options, { type: "time_based", minute_rate: 0, hour_rate: Number(bulkHourlyRate), billing_unit: "per_hour", enabled: true }] };
+      return {
+        ...player,
+        pricing_options: [...player.pricing_options, {
+          type: "time_based",
+          minute_rate: rateType === "minute_rate" ? value : 0,
+          hour_rate: rateType === "hour_rate" ? value : 0,
+          billing_unit: rateType === "minute_rate" ? "per_minute" : "per_hour",
+          enabled: true,
+        }],
+      };
     }));
-    toast.success("Hourly rate applied to all player counts.");
+    toast.success(`${rateType === "minute_rate" ? "Per-minute" : "Hourly"} rate applied to all player counts.`);
   };
 
   const submit = (event) => {
@@ -188,8 +330,7 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
 
           <section className="space-y-3 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><h3 className="font-semibold text-white">Pricing modes</h3><p className="text-xs text-gray-500">Choose the ways customers can play this game.</p></div>
-              <button type="button" onClick={addPlayer} className="inline-flex items-center gap-2 rounded-lg border border-green-700/40 px-3 py-2 text-xs font-semibold text-green-400 hover:bg-green-500/10"><Plus className="h-4 w-4" /> Add player count</button>
+              <div><h3 className="font-semibold text-white">Pricing modes</h3><p className="text-xs text-gray-500">Choose the ways customers can play this game. Add player counts separately in each pricing section.</p></div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#292929] bg-[#141414] p-3"><span><span className="block text-sm font-medium text-white">Fixed duration packages</span><span className="text-xs text-gray-500">Predefined session durations and prices.</span></span><input type="checkbox" checked={hasFixed} onChange={(e) => setMode("fixed_duration", e.target.checked)} className="h-4 w-4 accent-green-600" /></label>
@@ -198,7 +339,27 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
           </section>
 
           {hasTimeBased && <section className="space-y-3 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
-            <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold text-white">Continue normally · Time-based rates</h3><p className="text-xs text-gray-500">Set the active billing unit and rates per player count.</p></div><div className="flex items-end gap-2"><label className="block"><span className={labelClass}>Bulk hourly rate (₹)</span><input type="number" min="0" step="0.01" value={bulkHourlyRate} onChange={(e) => setBulkHourlyRate(e.target.value)} placeholder="e.g. 300" className="h-9 w-32 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label><button type="button" onClick={applyBulkHourlyRate} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10">Apply to all</button></div></div>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div><h3 className="font-semibold text-white">Continue normally · Time-based rates</h3><p className="text-xs text-gray-500">Set per-minute and per-hour rates independently for every player count.</p></div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="flex items-end gap-2">
+                  <label className="block"><span className={labelClass}>Bulk per-minute rate (₹)</span><input type="number" min="0" step="0.01" value={bulkMinuteRate} onChange={(e) => setBulkMinuteRate(e.target.value)} placeholder="e.g. 6" className="h-9 w-32 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+                  <button type="button" onClick={() => applyBulkRate("minute_rate", bulkMinuteRate)} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10">Apply all</button>
+                </div>
+                <div className="flex items-end gap-2">
+                  <label className="block"><span className={labelClass}>Bulk hourly rate (₹)</span><input type="number" min="0" step="0.01" value={bulkHourlyRate} onChange={(e) => setBulkHourlyRate(e.target.value)} placeholder="e.g. 300" className="h-9 w-32 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+                  <button type="button" onClick={() => applyBulkRate("hour_rate", bulkHourlyRate)} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10">Apply all</button>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#292929] bg-[#111111] p-3">
+              <label className="block"><span className={labelClass}>Add player count</span><input type="number" min="1" max="100" step="1" value={newTimePlayerCount} onChange={(e) => setNewTimePlayerCount(e.target.value)} placeholder="e.g. 4" className="h-9 w-28 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+              <button type="button" onClick={() => addPlayerCountForMode("time_based", newTimePlayerCount)} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10"><Plus className="mr-1 inline h-3.5 w-3.5"/>Add</button>
+              <div className="hidden h-9 border-l border-[#303030] sm:block"/>
+              <label className="block"><span className={labelClass}>Duplicate rates from</span><select value={duplicateTimeSource} onChange={(e) => setDuplicateTimeSource(e.target.value)} className="h-9 w-32 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white">{players.map((player) => <option key={player.players} value={player.players}>{player.players} {player.players === 1 ? "player" : "players"}</option>)}</select></label>
+              <label className="block"><span className={labelClass}>New player count</span><input type="number" min="1" max="100" step="1" value={duplicateTimeTarget} onChange={(e) => setDuplicateTimeTarget(e.target.value)} placeholder="e.g. 4" className="h-9 w-28 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+              <button type="button" onClick={() => duplicatePlayerPricing("time_based", duplicateTimeSource, duplicateTimeTarget)} className="h-9 rounded-lg border border-blue-700/50 px-3 text-xs font-semibold text-blue-300 hover:bg-blue-500/10"><Copy className="mr-1 inline h-3.5 w-3.5"/>Duplicate rates</button>
+            </div>
             <div className="overflow-x-auto rounded-lg border border-[#292929]">
               <table className="w-full min-w-[650px] text-left text-sm">
                 <thead className="bg-[#171717] text-xs text-gray-500"><tr><th className="px-3 py-3">Players</th><th className="px-3 py-3">Per-minute rate (₹)</th><th className="px-3 py-3">Per-hour rate (₹)</th><th className="px-3 py-3">Active billing unit</th></tr></thead>
@@ -211,7 +372,15 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
           </section>}
 
           {hasFixed && <section className="space-y-3 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
-            <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold text-white">Fixed duration packages</h3><p className="text-xs text-gray-500">Edit all package prices in one matrix.</p></div><div className="flex items-end gap-2"><label className="block"><span className={labelClass}>New duration (minutes)</span><input type="number" min="1" max="10080" value={newDuration} onChange={(e) => setNewDuration(e.target.value)} placeholder="e.g. 120" className="h-9 w-36 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label><button type="button" onClick={() => { addDuration(newDuration); setNewDuration(""); }} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10">Add package</button></div></div>
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-semibold text-white">Fixed duration packages</h3><p className="text-xs text-gray-500">Edit all package prices in one matrix.</p></div><div className="flex flex-wrap items-end gap-2"><label className="block"><span className={labelClass}>New duration (minutes)</span><input type="number" min="1" max="10080" value={newDuration} onChange={(e) => setNewDuration(e.target.value)} placeholder="e.g. 120" className="h-9 w-36 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label><button type="button" onClick={() => { addDuration(newDuration); setNewDuration(""); }} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10">Add package</button></div></div>
+            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#292929] bg-[#111111] p-3">
+              <label className="block"><span className={labelClass}>Add player count</span><input type="number" min="1" max="100" step="1" value={newFixedPlayerCount} onChange={(e) => setNewFixedPlayerCount(e.target.value)} placeholder="e.g. 4" className="h-9 w-28 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+              <button type="button" onClick={() => addPlayerCountForMode("fixed_duration", newFixedPlayerCount)} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400 hover:bg-green-500/10"><Plus className="mr-1 inline h-3.5 w-3.5"/>Add</button>
+              <div className="hidden h-9 border-l border-[#303030] sm:block"/>
+              <label className="block"><span className={labelClass}>Duplicate prices from</span><select value={duplicateFixedSource} onChange={(e) => setDuplicateFixedSource(e.target.value)} className="h-9 w-32 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white">{players.map((player) => <option key={player.players} value={player.players}>{player.players} {player.players === 1 ? "player" : "players"}</option>)}</select></label>
+              <label className="block"><span className={labelClass}>New player count</span><input type="number" min="1" max="100" step="1" value={duplicateFixedTarget} onChange={(e) => setDuplicateFixedTarget(e.target.value)} placeholder="e.g. 4" className="h-9 w-28 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white" /></label>
+              <button type="button" onClick={() => duplicatePlayerPricing("fixed_duration", duplicateFixedSource, duplicateFixedTarget)} className="h-9 rounded-lg border border-blue-700/50 px-3 text-xs font-semibold text-blue-300 hover:bg-blue-500/10"><Copy className="mr-1 inline h-3.5 w-3.5"/>Duplicate prices</button>
+            </div>
             <div className="overflow-x-auto rounded-lg border border-[#292929]">
               <table className="w-full min-w-[520px] text-left text-sm">
                 <thead className="bg-[#171717] text-xs text-gray-500"><tr><th className="px-3 py-3">Players</th>{fixedDurations.map((duration) => <th key={duration} className="px-3 py-3"><div className="flex items-center justify-between gap-2"><span>{duration} min (₹)</span><button type="button" onClick={() => removeDuration(duration)} title={`Remove ${duration}-minute package`} className="text-gray-500 hover:text-red-400"><X className="h-3.5 w-3.5" /></button></div></th>)}</tr></thead>
@@ -224,7 +393,7 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
           </section>}
 
           <section className="rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
-            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-semibold text-white">Supported player counts</h3><p className="text-xs text-gray-500">Remove counts this game does not support.</p></div></div>
+            <div className="mb-3 flex items-center justify-between"><div><h3 className="font-semibold text-white">Supported player counts</h3><p className="text-xs text-gray-500">Player counts configured in either pricing mode appear here. Removing one deletes its pricing from both modes.</p></div></div>
             <div className="flex flex-wrap gap-2">{players.map((player) => <span key={player.players} className="inline-flex items-center gap-2 rounded-lg border border-[#303030] bg-[#171717] px-3 py-2 text-sm text-gray-200">{player.players} {player.players === 1 ? "player" : "players"}{players.length > 1 && <button type="button" onClick={() => removePlayer(player.players)} aria-label={`Remove ${player.players} players`} className="text-gray-500 hover:text-red-400"><X className="h-3.5 w-3.5" /></button>}</span>)}</div>
           </section>
         </div>

@@ -7,6 +7,39 @@
         <meta name="description" content="A product made by Aryan Singh" />
         <link rel="icon" type="image/png" href="%PUBLIC_URL%/favicon.png" />
 
+        <!-- Apply the saved theme before the app stylesheet paints the page. -->
+        <script>
+            (function () {
+                try {
+                    var savedTheme = localStorage.getItem("cueops_theme") || "dark";
+                    var resolvedTheme = savedTheme;
+
+                    if (savedTheme === "system") {
+                        resolvedTheme = window.matchMedia &&
+                            window.matchMedia("(prefers-color-scheme: light)").matches
+                            ? "light"
+                            : "dark";
+                    }
+
+                    if (resolvedTheme !== "light") resolvedTheme = "dark";
+
+                    document.documentElement.dataset.theme = resolvedTheme;
+                    document.documentElement.style.colorScheme = resolvedTheme;
+
+                    var themeColor = document.querySelector('meta[name="theme-color"]');
+                    if (themeColor) {
+                        themeColor.setAttribute(
+                            "content",
+                            resolvedTheme === "light" ? "#F3F5F8" : "#0A0A0A"
+                        );
+                    }
+                } catch (error) {
+                    document.documentElement.dataset.theme = "dark";
+                    document.documentElement.style.colorScheme = "dark";
+                }
+            })();
+        </script>
+
         <title>Cue Sports Management</title>
 
         <script>

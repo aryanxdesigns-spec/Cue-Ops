@@ -2,14 +2,14 @@
 function Skeleton({ className = "" }) {
   return (
     <div
-      className={`animate-pulse rounded-xl bg-[#1c1c1c] ${className}`}
+      className={`animate-pulse rounded-xl bg-theme-hover-static ${className}`}
     />
   );
 }
 
 export default function DashboardSkeleton() {
   return (
-    <div className="space-y-8" aria-label="Loading dashboard" role="status">
+    <div className="cueops-page space-y-8" aria-label="Loading dashboard" role="status">
       {/* Header */}
       <div className="flex justify-between items-start gap-4">
         <div className="space-y-3">

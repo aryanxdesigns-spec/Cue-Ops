@@ -95,15 +95,15 @@ export default function Transactions() {
   };
 
   return (
-    <div className="space-y-4" data-testid="credit-transactions">
+    <div className="cueops-page space-y-4" data-testid="credit-transactions">
 
       {/* Page heading */}
       <div className="flex flex-wrap justify-between items-start gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white">
+          <h2 className="text-xl font-bold text-theme-primary">
             Transaction History
           </h2>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-theme-subtle mt-1">
             All customer credit and payment activity.
           </p>
         </div>
@@ -111,9 +111,9 @@ export default function Transactions() {
         <button
           onClick={load}
           disabled={loading}
-          className="h-9 px-3 rounded-xl border border-[#303030]
-          text-sm text-gray-300 inline-flex items-center gap-2
-          hover:bg-[#1b1b1b] transition-colors disabled:opacity-50"
+          className="h-9 px-3 rounded-xl border border-theme-strong
+          text-sm text-theme-secondary inline-flex items-center gap-2
+          hover:bg-theme-hover transition-colors disabled:opacity-50"
         >
           <RefreshCw
             className={`w-4 h-4 ${loading ? "animate-spin" : ""}`}
@@ -123,18 +123,18 @@ export default function Transactions() {
       </div>
 
       {/* Search and filter */}
-      <div className="rounded-xl border border-[#292929] bg-[#111111] p-2 flex flex-col sm:flex-row gap-2">
+      <div className="rounded-xl border border-theme bg-theme-input p-2 flex flex-col sm:flex-row gap-2">
 
         <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-theme-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
 
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by customer, mobile or transaction ID"
             className="w-full h-10 pl-9 pr-3 rounded-lg
-            bg-[#191919] border border-transparent text-white
-            text-sm outline-none placeholder:text-gray-600
+            bg-theme-raised border border-transparent text-theme-primary
+            text-sm outline-none placeholder:text-theme-subtle
             focus:border-green-700/70 focus:bg-[#151515]"
           />
         </div>
@@ -144,8 +144,8 @@ export default function Transactions() {
             value={type}
             onChange={(e) => setType(e.target.value)}
             aria-label="Filter transaction type"
-            className="w-full h-10 px-3 rounded-lg bg-[#191919]
-            border border-[#303030] text-gray-200 text-sm
+            className="w-full h-10 px-3 rounded-lg bg-theme-raised
+            border border-theme-strong text-theme-secondary text-sm
             outline-none focus:border-green-700"
           >
             <option value="all">All transactions</option>
@@ -160,24 +160,24 @@ export default function Transactions() {
       </div>
 
       {/* Transaction history */}
-      <div className="rounded-2xl border border-[#262626] bg-[#141414] overflow-hidden">
+      <div className="rounded-2xl border border-theme bg-theme-card overflow-hidden">
 
         {/* List header */}
-        <div className="px-4 sm:px-5 py-3 border-b border-[#262626]
+        <div className="px-4 sm:px-5 py-3 border-b border-theme
         flex items-center justify-between">
-          <span className="text-xs font-semibold text-gray-300">
+          <span className="text-xs font-semibold text-theme-secondary">
             {type === "all" ? "All transactions" : labels[type]}
           </span>
 
-          <span className="text-[11px] text-gray-600">
+          <span className="text-[11px] text-theme-subtle">
             {filtered.length} records
           </span>
         </div>
 
         {/* Desktop column headings */}
         <div className="hidden md:grid grid-cols-[1.3fr_1fr_1fr_1fr]
-        px-5 py-3 border-b border-[#262626] text-[10px]
-        text-gray-500 uppercase tracking-wider font-bold">
+        px-5 py-3 border-b border-theme text-[10px]
+        text-theme-subtle uppercase tracking-wider font-bold">
           <span>Customer / Reference</span>
           <span>Transaction</span>
           <span>Date</span>
@@ -187,7 +187,7 @@ export default function Transactions() {
         {/* Loading */}
         {loading ? (
           <div
-            className="divide-y divide-[#222] animate-pulse"
+            className="divide-y divide-[var(--border-default)] animate-pulse"
             role="status"
             aria-label="Loading transactions"
           >
@@ -197,11 +197,11 @@ export default function Transactions() {
                 className="flex items-center justify-between px-4 sm:px-5 py-5"
               >
                 <div className="space-y-3">
-                  <div className="h-3 w-28 rounded bg-[#252525]" />
-                  <div className="h-2 w-24 rounded bg-[#202020]" />
-                  <div className="h-2 w-32 rounded bg-[#202020]" />
+                  <div className="h-3 w-28 rounded bg-theme-hover" />
+                  <div className="h-2 w-24 rounded bg-theme-raised" />
+                  <div className="h-2 w-32 rounded bg-theme-raised" />
                 </div>
-                <div className="h-4 w-20 rounded bg-[#252525]" />
+                <div className="h-4 w-20 rounded bg-theme-hover" />
               </div>
             ))}
           </div>
@@ -211,13 +211,13 @@ export default function Transactions() {
             <p className="font-semibold text-red-300">
               Unable to load transactions
             </p>
-            <p className="mt-2 text-sm text-gray-500">
+            <p className="mt-2 text-sm text-theme-subtle">
               {loadError}
             </p>
             <button
               onClick={load}
               className="mt-4 rounded-lg bg-green-700 px-4 py-2
-              text-sm font-semibold text-white"
+              text-sm font-semibold text-theme-primary"
             >
               Retry
             </button>
@@ -234,7 +234,7 @@ export default function Transactions() {
                 <div
                   key={t.id}
                   className="px-4 sm:px-5 py-4
-                  hover:bg-[#191919]/70 transition-colors"
+                  hover:bg-theme-raised/70 transition-colors"
                 >
 
                   {/* Mobile layout */}
@@ -246,7 +246,7 @@ export default function Transactions() {
                       <div className="min-w-0 flex-1">
                         <Link
                           to={`/credit/customers/${t.customer_id}`}
-                          className="font-semibold text-sm text-white
+                          className="font-semibold text-sm text-theme-primary
                           hover:text-green-400 truncate block"
                         >
                           {t.customer?.name || "Customer"}
@@ -255,14 +255,14 @@ export default function Transactions() {
 
                       <div className="flex items-center gap-2 shrink-0">
                         {style.icon}
-                        <span className="text-xs text-gray-400">
+                        <span className="text-xs text-theme-muted">
                           {labels[t.type] || t.type}
                         </span>
                       </div>
                     </div>
 
                     {/* Transaction ID */}
-                    <div className="text-[10px] font-mono text-gray-600
+                    <div className="text-[10px] font-mono text-theme-subtle
                     truncate mt-1">
                       {t.transaction_id || t.id}
                     </div>
@@ -270,7 +270,7 @@ export default function Transactions() {
                     {/* Date and amount */}
                     <div className="flex items-center justify-between
                     gap-3 mt-3">
-                      <span className="text-xs text-gray-500">
+                      <span className="text-xs text-theme-subtle">
                         {dateTime(t.created_at)}
                       </span>
 
@@ -290,25 +290,25 @@ export default function Transactions() {
                     <div className="min-w-0">
                       <Link
                         to={`/credit/customers/${t.customer_id}`}
-                        className="font-semibold text-sm text-white
+                        className="font-semibold text-sm text-theme-primary
                         hover:text-green-400 truncate block"
                       >
                         {t.customer?.name || "Customer"}
                       </Link>
 
                       <div className="text-[10px] font-mono
-                      text-gray-600 truncate mt-1">
+                      text-theme-subtle truncate mt-1">
                         {t.transaction_id || t.id}
                       </div>
                     </div>
 
-                    <div className="text-xs text-gray-400 flex
+                    <div className="text-xs text-theme-muted flex
                     items-center gap-2">
                       {style.icon}
                       {labels[t.type] || t.type}
                     </div>
 
-                    <div className="text-xs text-gray-500">
+                    <div className="text-xs text-theme-subtle">
                       {dateTime(t.created_at)}
                     </div>
 
@@ -327,7 +327,7 @@ export default function Transactions() {
           </div>
 
         ) : (
-          <div className="p-10 text-center text-gray-500 text-sm">
+          <div className="p-10 text-center text-theme-subtle text-sm">
             No matching transactions.
           </div>
         )}

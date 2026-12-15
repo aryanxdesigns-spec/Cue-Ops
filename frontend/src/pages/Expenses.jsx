@@ -19,19 +19,19 @@ export default function Expenses() {
   const [tab, setTab] = useState("list");
 
   return (
-    <div className="space-y-6" data-testid="expenses-page">
+    <div className="cueops-page space-y-6" data-testid="expenses-page">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-xs uppercase tracking-[0.25em] text-green-500 font-bold mb-2">Books</div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">Expenses</h1>
-          <p className="text-gray-400 mt-2 text-sm">Track every rupee going out with organized categories.</p>
+          <p className="text-theme-secondary mt-2 text-sm">Track every rupee going out with organized categories.</p>
         </div>
       </div>
 
-      <div className="flex gap-2 flex-wrap border-b border-[#262626]">
+      <div className="flex gap-2 flex-wrap border-b border-theme">
         {TABS.filter((t) => t.key === "list" || (t.permission === "create" && canCreate) || (t.permission === "setup" && canManageSetup)).map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} data-testid={`exp-tab-${t.key}`}
-            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 transition-all ${tab === t.key ? "border-green-600 text-white" : "border-transparent text-gray-500 hover:text-gray-300"}`}>{t.label}</button>
+            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg -mb-px border-b-2 transition-all ${tab === t.key ? "border-green-600 text-theme-primary" : "border-transparent text-theme-muted hover:text-theme-secondary"}`}>{t.label}</button>
         ))}
       </div>
 
@@ -93,10 +93,10 @@ function ExpenseList({ canEdit, canDelete }) {
     <div className="space-y-4" data-testid="expense-list">
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" data-testid="exp-search" className="w-full h-11 pl-10 pr-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white placeholder-gray-600 focus:outline-none focus:border-green-700" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-muted" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" data-testid="exp-search" className="w-full h-11 pl-10 pr-4 rounded-lg bg-theme-input border border-theme text-theme-primary placeholder-gray-600 focus:outline-none focus:border-green-700" />
         </div>
-        <select value={cat} onChange={(e) => setCat(e.target.value)} data-testid="exp-filter-cat" className="h-11 px-4 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white focus:outline-none focus:border-green-700">
+        <select value={cat} onChange={(e) => setCat(e.target.value)} data-testid="exp-filter-cat" className="h-11 px-4 rounded-lg bg-theme-input border border-theme text-theme-primary focus:outline-none focus:border-green-700">
           <option value="">All categories</option>
           {Object.keys(cats).map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
@@ -110,51 +110,51 @@ function ExpenseList({ canEdit, canDelete }) {
       </div>
 
       {loading ? (
-        <div className="rounded-2xl border border-[#262626] bg-[#141414] p-5 space-y-3" aria-label="Loading expenses">
-          <div className="grid grid-cols-6 gap-4 border-b border-[#262626] pb-3">
-            {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-3 rounded bg-[#262626] animate-pulse" />)}
+        <div className="rounded-2xl border border-theme bg-theme-card p-5 space-y-3" aria-label="Loading expenses">
+          <div className="grid grid-cols-6 gap-4 border-b border-theme pb-3">
+            {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-3 rounded bg-theme-hover-static animate-pulse" />)}
           </div>
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="grid grid-cols-6 gap-4 py-3 border-b border-[#1c1c1c]">
-              {Array.from({ length: 6 }).map((__, j) => <div key={j} className="h-4 rounded bg-[#202020] animate-pulse" />)}
+            <div key={i} className="grid grid-cols-6 gap-4 py-3 border-b border-theme">
+              {Array.from({ length: 6 }).map((__, j) => <div key={j} className="h-4 rounded bg-theme-raised animate-pulse" />)}
             </div>
           ))}
         </div>
       ) : error ? (
-        <div className="rounded-2xl border border-red-500/20 bg-[#141414] px-6 py-12 text-center">
-          <h3 className="text-lg font-semibold text-white">Unable to load expenses</h3>
-          <p className="mt-2 text-sm text-gray-400">{error}</p>
-          <button onClick={load} className="mt-5 h-10 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-white text-sm font-semibold">Retry</button>
+        <div className="rounded-2xl border border-red-500/20 bg-theme-card px-6 py-12 text-center">
+          <h3 className="text-lg font-semibold text-theme-primary">Unable to load expenses</h3>
+          <p className="mt-2 text-sm text-theme-secondary">{error}</p>
+          <button onClick={load} className="mt-5 h-10 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-theme-primary text-sm font-semibold">Retry</button>
         </div>
       ) : (
       <>
-      <div className="bg-[#141414] border border-[#262626] rounded-2xl overflow-hidden">
+      <div className="bg-theme-card border border-theme rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wider text-gray-500 font-bold border-b border-[#262626]">
+              <tr className="text-left text-xs uppercase tracking-wider text-theme-muted font-bold border-b border-theme">
                 <th className="py-3 px-4">Date</th><th className="py-3 px-4">Category</th><th className="py-3 px-4">Vendor</th><th className="py-3 px-4">Method</th><th className="py-3 px-4 text-right">Amount</th><th className="py-3 px-4"></th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((e) => (
-                <tr key={e.id} className="border-b border-[#1c1c1c] hover:bg-[#0f0f0f]">
-                  <td className="py-2.5 px-4 text-gray-400">{new Date(e.date).toLocaleDateString()}</td>
-                  <td className="py-2.5 px-4"><div className="font-semibold">{e.category}</div><div className="text-xs text-gray-500">{e.subcategory}</div></td>
-                  <td className="py-2.5 px-4 text-gray-400">{e.vendor_name || "—"}</td>
-                  <td className="py-2.5 px-4"><span className="text-xs uppercase px-2 py-0.5 rounded-full bg-[#1c1c1c] border border-[#262626] tracking-wider font-bold">{e.payment_method}</span></td>
+                <tr key={e.id} className="border-b border-theme hover:bg-theme-input">
+                  <td className="py-2.5 px-4 text-theme-secondary">{new Date(e.date).toLocaleDateString()}</td>
+                  <td className="py-2.5 px-4"><div className="font-semibold">{e.category}</div><div className="text-xs text-theme-muted">{e.subcategory}</div></td>
+                  <td className="py-2.5 px-4 text-theme-secondary">{e.vendor_name || "—"}</td>
+                  <td className="py-2.5 px-4"><span className="text-xs uppercase px-2 py-0.5 rounded-full bg-theme-raised border border-theme tracking-wider font-bold">{e.payment_method}</span></td>
                   <td className="py-2.5 px-4 text-right font-bold font-mono text-red-400">−{inr(e.amount)}</td>
                   <td className="py-2.5 px-4 text-right">
                     {(canEdit || canDelete) && (
                       <div className="flex gap-1 justify-end">
-                        {canEdit && <button onClick={() => setEdit(e)} data-testid={`edit-exp-${e.id}`} className="w-8 h-8 rounded-lg bg-[#1c1c1c] border border-[#262626] hover:text-white text-gray-400 flex items-center justify-center"><Pencil className="w-3.5 h-3.5" /></button>}
-                        {canDelete && <button onClick={() => remove(e.id)} data-testid={`del-exp-${e.id}`} className="w-8 h-8 rounded-lg bg-[#1c1c1c] border border-[#262626] hover:text-red-400 text-gray-400 flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>}
+                        {canEdit && <button onClick={() => setEdit(e)} data-testid={`edit-exp-${e.id}`} className="w-8 h-8 rounded-lg bg-theme-raised border border-theme cueops-hover-text-primary text-theme-secondary flex items-center justify-center"><Pencil className="w-3.5 h-3.5" /></button>}
+                        {canDelete && <button onClick={() => remove(e.id)} data-testid={`del-exp-${e.id}`} className="w-8 h-8 rounded-lg bg-theme-raised border border-theme hover:text-red-400 text-theme-secondary flex items-center justify-center"><Trash2 className="w-3.5 h-3.5" /></button>}
                       </div>
                     )}
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && <tr><td colSpan="6" className="text-center py-10 text-gray-500">No expenses recorded yet.</td></tr>}
+              {filtered.length === 0 && <tr><td colSpan="6" className="text-center py-10 text-theme-muted">No expenses recorded yet.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -215,7 +215,7 @@ function AddExpense({ canCreate, onSaved }) {
   };
 
   return (
-    <form onSubmit={submit} className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6" data-testid="add-expense-form">
+    <form onSubmit={submit} className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4 bg-theme-card border border-theme rounded-2xl p-4 sm:p-6" data-testid="add-expense-form">
       <Field label="Date"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className="form-input min-w-0" style={{ boxSizing: "border-box", minWidth: 0, width: "100%" }} data-testid="exp-date" required /></Field>
       <Field label="Amount (₹)"><input type="number" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} className="form-input" data-testid="exp-amount" required /></Field>
       <Field label="Category">
@@ -246,17 +246,17 @@ function AddExpense({ canCreate, onSaved }) {
       <Field label="Bill URL (optional)"><input type="url" value={f.bill_url} onChange={(e) => setF({ ...f, bill_url: e.target.value })} data-testid="exp-bill" className="form-input" placeholder="https://…" /></Field>
       <Field label="Notes"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} data-testid="exp-notes" className="form-input" /></Field>
       <div className="md:col-span-2 flex items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-gray-300">
+        <label className="flex items-center gap-2 text-sm text-theme-secondary">
           <input type="checkbox" checked={f.recurring} onChange={(e) => setF({ ...f, recurring: e.target.checked })} data-testid="exp-recurring" className="w-4 h-4 accent-green-600" /> Mark this as a recurring expense
         </label>
         {f.recurring && (
-          <select value={f.recurring_frequency} onChange={(e) => setF({ ...f, recurring_frequency: e.target.value })} className="h-10 px-3 rounded-lg bg-[#0f0f0f] border border-[#262626] text-white">
+          <select value={f.recurring_frequency} onChange={(e) => setF({ ...f, recurring_frequency: e.target.value })} className="h-10 px-3 rounded-lg bg-theme-input border border-theme text-theme-primary">
             <option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option>
           </select>
         )}
       </div>
       <div className="md:col-span-2">
-        <button type="submit" data-testid="save-expense" className="h-12 px-6 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold">Save Expense</button>
+        <button type="submit" data-testid="save-expense" className="h-12 px-6 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-theme-primary font-semibold">Save Expense</button>
       </div>
       <style>{`.form-input{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:44px;padding:0 14px;border-radius:10px;background:#0f0f0f;border:1px solid #262626;color:#fff;outline:none}.form-input:focus{border-color:#15803d}`}</style>
     </form>
@@ -493,11 +493,11 @@ function Categories({ canManageSetup }) {
     return (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Loading expense categories">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5 animate-pulse space-y-4">
-            <div className="h-5 w-2/5 rounded bg-slate-800" />
-            <div className="h-3 w-1/4 rounded bg-slate-800" />
-            <div className="h-10 rounded-xl bg-slate-900" />
-            <div className="h-10 rounded-xl bg-slate-900" />
+          <div key={index} className="rounded-2xl border border-slate-800 bg-theme-card/40 p-5 animate-pulse space-y-4">
+            <div className="h-5 w-2/5 rounded bg-theme-raised" />
+            <div className="h-3 w-1/4 rounded bg-theme-raised" />
+            <div className="h-10 rounded-xl bg-theme-card" />
+            <div className="h-10 rounded-xl bg-theme-card" />
           </div>
         ))}
       </div>
@@ -506,10 +506,10 @@ function Categories({ canManageSetup }) {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-red-500/20 bg-[#141414] px-6 py-12 text-center">
-        <h3 className="text-lg font-semibold text-white">Unable to load categories</h3>
-        <p className="mt-2 text-sm text-gray-400">{error}</p>
-        <button onClick={loadCategories} className="mt-5 h-10 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-white text-sm font-semibold">Retry</button>
+      <div className="rounded-2xl border border-red-500/20 bg-theme-card px-6 py-12 text-center">
+        <h3 className="text-lg font-semibold text-theme-primary">Unable to load categories</h3>
+        <p className="mt-2 text-sm text-theme-secondary">{error}</p>
+        <button onClick={loadCategories} className="mt-5 h-10 px-5 rounded-xl bg-green-700 hover:bg-green-800 text-theme-primary text-sm font-semibold">Retry</button>
       </div>
     );
   }
@@ -520,11 +520,11 @@ function Categories({ canManageSetup }) {
       {/* Header */}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-white">
+          <h2 className="text-lg font-semibold text-theme-primary">
             Categories
           </h2>
 
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-theme-secondary">
             Manage expense categories and sub-categories.
           </p>
         </div>
@@ -535,7 +535,7 @@ function Categories({ canManageSetup }) {
             setCategoryName("");
             setShowAddCategory(true);
           }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-500"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-theme-primary hover:bg-violet-500"
         >
           <Plus size={16} />
           Add Category
@@ -546,21 +546,21 @@ function Categories({ canManageSetup }) {
       <div className="relative">
         <Search
           size={17}
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-theme-muted"
         />
 
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search categories or sub-categories..."
-          className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2.5 pl-10 pr-4 text-sm text-white outline-none placeholder:text-slate-600 focus:border-violet-500"
+          className="w-full rounded-xl border border-slate-800 bg-theme-app/60 py-2.5 pl-10 pr-4 text-sm text-theme-primary outline-none placeholder:text-theme-subtle focus:border-violet-500"
         />
       </div>
 
       {/* Category grid */}
       {filteredCategories.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 py-16 text-center">
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-theme-muted">
             No categories found.
           </p>
         </div>
@@ -575,16 +575,16 @@ function Categories({ canManageSetup }) {
             return (
               <div
                 key={category.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5"
+                className="rounded-2xl border border-slate-800 bg-theme-card/40 p-5"
               >
                 {/* Category header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="truncate text-base font-semibold text-white">
+                    <h3 className="truncate text-base font-semibold text-theme-primary">
                       {category.name}
                     </h3>
 
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-theme-muted">
                       {activeSubs.length}{" "}
                       {activeSubs.length === 1
                         ? "sub-category"
@@ -602,19 +602,19 @@ function Categories({ canManageSetup }) {
                             : category.id
                         )
                       }
-                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-800 hover:text-white"
+                      className="rounded-lg p-2 text-theme-muted hover:bg-theme-raised cueops-hover-text-primary"
                     >
                       <MoreVertical size={17} />
                     </button>}
 
                     {canManageSetup && menuOpen === category.id && (
-                      <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-xl">
+                      <div className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-xl border border-slate-800 bg-theme-app shadow-xl">
                         <button
                           type="button"
                           onClick={() =>
                             openEditCategory(category)
                           }
-                          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-300 hover:bg-slate-900 hover:text-white"
+                          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
                         >
                           <Pencil size={15} />
                           Edit category
@@ -627,7 +627,7 @@ function Categories({ canManageSetup }) {
                             setSubcategoryName("");
                             setMenuOpen(null);
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-slate-300 hover:bg-slate-900 hover:text-white"
+                          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
                         >
                           <Plus size={15} />
                           Add sub-category
@@ -651,16 +651,16 @@ function Categories({ canManageSetup }) {
                 {/* Subcategories */}
                 <div className="mt-4 space-y-2">
                   {activeSubs.length === 0 ? (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-theme-subtle">
                       No sub-categories yet.
                     </p>
                   ) : (
                     activeSubs.map((subcategory) => (
                       <div
                         key={subcategory.id}
-                        className="group flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/40 px-3 py-2"
+                        className="group flex items-center justify-between rounded-xl border border-slate-800/80 bg-theme-app/40 px-3 py-2"
                       >
-                        <span className="text-sm text-slate-300">
+                        <span className="text-sm text-theme-secondary">
                           {subcategory.name}
                         </span>
 
@@ -673,7 +673,7 @@ function Categories({ canManageSetup }) {
                                 subcategory
                               )
                             }
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-white"
+                            className="rounded-lg p-1.5 text-theme-muted hover:bg-theme-raised cueops-hover-text-primary"
                             title="Edit"
                           >
                             <Pencil size={14} />
@@ -687,7 +687,7 @@ function Categories({ canManageSetup }) {
                                 subcategory
                               )
                             }
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400"
+                            className="rounded-lg p-1.5 text-theme-muted hover:bg-red-500/10 hover:text-red-400"
                             title="Archive"
                           >
                             <Trash2 size={14} />
@@ -719,12 +719,12 @@ function Categories({ canManageSetup }) {
       {/* Add Category Modal */}
       {showAddCategory && canManageSetup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl">
-            <h3 className="text-lg font-semibold text-white">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-theme-app p-5 shadow-2xl">
+            <h3 className="text-lg font-semibold text-theme-primary">
               Add Category
             </h3>
 
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-theme-muted">
               Create a new expense category.
             </p>
 
@@ -740,7 +740,7 @@ function Categories({ canManageSetup }) {
                 }
               }}
               placeholder="Category name"
-              className="mt-5 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-600 focus:border-violet-500"
+              className="mt-5 w-full rounded-xl border border-slate-800 bg-theme-card px-3 py-2.5 text-sm text-theme-primary outline-none placeholder:text-theme-subtle focus:border-violet-500"
             />
 
             <div className="mt-5 flex justify-end gap-2">
@@ -749,7 +749,7 @@ function Categories({ canManageSetup }) {
                 onClick={() =>
                   setShowAddCategory(false)
                 }
-                className="rounded-xl px-4 py-2.5 text-sm text-slate-400 hover:bg-slate-900 hover:text-white"
+                className="rounded-xl px-4 py-2.5 text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
               >
                 Cancel
               </button>
@@ -757,7 +757,7 @@ function Categories({ canManageSetup }) {
               <button
                 type="button"
                 onClick={addCategory}
-                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-500"
+                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-theme-primary hover:bg-violet-500"
               >
                 Add Category
               </button>
@@ -769,12 +769,12 @@ function Categories({ canManageSetup }) {
       {/* Edit Category Modal */}
       {editingCategory && canManageSetup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl">
-            <h3 className="text-lg font-semibold text-white">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-theme-app p-5 shadow-2xl">
+            <h3 className="text-lg font-semibold text-theme-primary">
               Edit Category
             </h3>
 
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-theme-muted">
               Renaming this category also updates existing
               expenses.
             </p>
@@ -790,7 +790,7 @@ function Categories({ canManageSetup }) {
                   updateCategory();
                 }
               }}
-              className="mt-5 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none focus:border-violet-500"
+              className="mt-5 w-full rounded-xl border border-slate-800 bg-theme-card px-3 py-2.5 text-sm text-theme-primary outline-none focus:border-violet-500"
             />
 
             <div className="mt-5 flex justify-end gap-2">
@@ -800,7 +800,7 @@ function Categories({ canManageSetup }) {
                   setEditingCategory(null);
                   setCategoryName("");
                 }}
-                className="rounded-xl px-4 py-2.5 text-sm text-slate-400 hover:bg-slate-900 hover:text-white"
+                className="rounded-xl px-4 py-2.5 text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
               >
                 Cancel
               </button>
@@ -808,7 +808,7 @@ function Categories({ canManageSetup }) {
               <button
                 type="button"
                 onClick={updateCategory}
-                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-500"
+                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-theme-primary hover:bg-violet-500"
               >
                 Save Changes
               </button>
@@ -820,14 +820,14 @@ function Categories({ canManageSetup }) {
       {/* Add Subcategory Modal */}
       {showAddSubcategory && canManageSetup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl">
-            <h3 className="text-lg font-semibold text-white">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-theme-app p-5 shadow-2xl">
+            <h3 className="text-lg font-semibold text-theme-primary">
               Add Sub-category
             </h3>
 
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-theme-muted">
               Add to{" "}
-              <span className="text-slate-300">
+              <span className="text-theme-secondary">
                 {showAddSubcategory.name}
               </span>
               .
@@ -845,7 +845,7 @@ function Categories({ canManageSetup }) {
                 }
               }}
               placeholder="Sub-category name"
-              className="mt-5 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-600 focus:border-violet-500"
+              className="mt-5 w-full rounded-xl border border-slate-800 bg-theme-card px-3 py-2.5 text-sm text-theme-primary outline-none placeholder:text-theme-subtle focus:border-violet-500"
             />
 
             <div className="mt-5 flex justify-end gap-2">
@@ -854,7 +854,7 @@ function Categories({ canManageSetup }) {
                 onClick={() =>
                   setShowAddSubcategory(null)
                 }
-                className="rounded-xl px-4 py-2.5 text-sm text-slate-400 hover:bg-slate-900 hover:text-white"
+                className="rounded-xl px-4 py-2.5 text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
               >
                 Cancel
               </button>
@@ -862,7 +862,7 @@ function Categories({ canManageSetup }) {
               <button
                 type="button"
                 onClick={addSubcategory}
-                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-500"
+                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-theme-primary hover:bg-violet-500"
               >
                 Add Sub-category
               </button>
@@ -874,12 +874,12 @@ function Categories({ canManageSetup }) {
       {/* Edit Subcategory Modal */}
       {editingSubcategory && canManageSetup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl">
-            <h3 className="text-lg font-semibold text-white">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-theme-app p-5 shadow-2xl">
+            <h3 className="text-lg font-semibold text-theme-primary">
               Edit Sub-category
             </h3>
 
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-theme-muted">
               Renaming this also updates existing expenses.
             </p>
 
@@ -894,7 +894,7 @@ function Categories({ canManageSetup }) {
                   updateSubcategory();
                 }
               }}
-              className="mt-5 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none focus:border-violet-500"
+              className="mt-5 w-full rounded-xl border border-slate-800 bg-theme-card px-3 py-2.5 text-sm text-theme-primary outline-none focus:border-violet-500"
             />
 
             <div className="mt-5 flex justify-end gap-2">
@@ -904,7 +904,7 @@ function Categories({ canManageSetup }) {
                   setEditingSubcategory(null);
                   setSubcategoryName("");
                 }}
-                className="rounded-xl px-4 py-2.5 text-sm text-slate-400 hover:bg-slate-900 hover:text-white"
+                className="rounded-xl px-4 py-2.5 text-sm text-theme-secondary hover:bg-theme-card cueops-hover-text-primary"
               >
                 Cancel
               </button>
@@ -912,7 +912,7 @@ function Categories({ canManageSetup }) {
               <button
                 type="button"
                 onClick={updateSubcategory}
-                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-violet-500"
+                className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-medium text-theme-primary hover:bg-violet-500"
               >
                 Save Changes
               </button>
@@ -925,10 +925,10 @@ function Categories({ canManageSetup }) {
 }
 
 function Field({ label, children, cls = "" }) {
-  return <div className={cls}><div className="text-xs uppercase tracking-wider text-gray-400 font-semibold mb-1.5">{label}</div>{children}</div>;
+  return <div className={cls}><div className="text-xs uppercase tracking-wider text-theme-secondary font-semibold mb-1.5">{label}</div>{children}</div>;
 }
 function StatBox({ label, value }) {
-  return <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4"><div className="text-xs uppercase tracking-wider text-gray-500 font-bold">{label}</div><div className="text-xl font-bold font-mono mt-1">{value}</div></div>;
+  return <div className="bg-theme-card border border-theme rounded-2xl p-4"><div className="text-xs uppercase tracking-wider text-theme-muted font-bold">{label}</div><div className="text-xl font-bold font-mono mt-1">{value}</div></div>;
 }
 
 function EditExpenseModal({ expense, categories, onClose, onSaved }) {
@@ -946,8 +946,8 @@ function EditExpenseModal({ expense, categories, onClose, onSaved }) {
   };
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg bg-[#141414] border border-[#262626] rounded-2xl">
-        <div className="flex items-center justify-between p-5 border-b border-[#262626]"><h3 className="text-lg font-bold flex items-center gap-2"><Wallet className="w-4 h-4 text-green-400" /> Edit Expense</h3><button onClick={onClose} className="w-8 h-8 rounded-lg hover:bg-[#1c1c1c] flex items-center justify-center"><X className="w-4 h-4" /></button></div>
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg bg-theme-card border border-theme rounded-2xl">
+        <div className="flex items-center justify-between p-5 border-b border-theme"><h3 className="text-lg font-bold flex items-center gap-2"><Wallet className="w-4 h-4 text-green-400" /> Edit Expense</h3><button onClick={onClose} className="w-8 h-8 rounded-lg cueops-hover-surface flex items-center justify-center"><X className="w-4 h-4" /></button></div>
         <form onSubmit={save} className="p-5 grid grid-cols-2 gap-3" data-testid="edit-expense-form">
           <Field label="Date"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className="form-input" /></Field>
           <Field label="Amount"><input type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} className="form-input" /></Field>
@@ -962,7 +962,7 @@ function EditExpenseModal({ expense, categories, onClose, onSaved }) {
           <Field label="Payment"><select value={f.payment_method} onChange={(e) => setF({ ...f, payment_method: e.target.value })} className="form-input">{["cash", "upi", "card", "bank", "credit"].map((m) => <option key={m}>{m}</option>)}</select></Field>
           <Field label="Vendor"><input value={f.vendor_name} onChange={(e) => setF({ ...f, vendor_name: e.target.value })} className="form-input" /></Field>
           <Field label="Notes" cls="col-span-2"><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} className="form-input" /></Field>
-          <div className="col-span-2"><button type="submit" data-testid="update-exp" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">Update</button></div>
+          <div className="col-span-2"><button type="submit" data-testid="update-exp" className="w-full h-12 rounded-xl bg-green-700 hover:bg-green-800 text-theme-primary font-semibold">Update</button></div>
           <style>{`.form-input{width:100%;height:44px;padding:0 12px;border-radius:10px;background:#0f0f0f;border:1px solid #262626;color:#fff;outline:none}.form-input:focus{border-color:#15803d}`}</style>
         </form>
       </div>

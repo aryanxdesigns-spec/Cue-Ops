@@ -34,7 +34,7 @@ export default function PageState({
       title: title || "Nothing here yet",
       description:
         description || "There is no data to display right now.",
-      iconClass: "text-gray-500",
+      iconClass: "text-theme-muted",
     },
   };
 
@@ -45,17 +45,17 @@ export default function PageState({
     <div
       role={type === "error" ? "alert" : "status"}
       aria-live={type === "error" ? "assertive" : "polite"}
-      className={`flex min-h-[220px] flex-col items-center justify-center text-center px-6 py-10 ${className}`}
+      className={`cueops-page flex min-h-[220px] flex-col items-center justify-center text-center px-6 py-10 ${className}`}
     >
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[#262626] bg-[#141414]">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-theme bg-theme-card">
         <Icon className={`h-6 w-6 ${state.iconClass}`} />
       </div>
 
-      <h3 className="text-base font-semibold text-white">
+      <h3 className="text-base font-semibold text-theme-primary">
         {state.title}
       </h3>
 
-      <p className="mt-2 max-w-md text-sm leading-relaxed text-gray-400">
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-theme-secondary">
         {state.description}
       </p>
 
@@ -63,7 +63,7 @@ export default function PageState({
         <Button
           type="button"
           variant="outline"
-          className="mt-5 border-[#333] text-white hover:bg-[#1c1c1c]"
+          className="mt-5 border-theme-strong text-theme-primary cueops-hover-surface"
           onClick={onRetry}
         >
           {actionLabel}

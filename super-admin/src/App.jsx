@@ -328,16 +328,16 @@ function App() {
 
   const stats = useMemo(() => {
     const active = clubs.filter(c => c.status === 'active').length;
-    const running = clubs.filter(c => c.subscription_status === 'trial' && daysRemaining(c.trial_ends_at) >= 0 && c.status !== 'suspended').length;
-    const attention = clubs.filter(c => c.status === 'suspended' || (c.subscription_status === 'trial' && daysRemaining(c.trial_ends_at) < 0)).length;
+    const running = clubs.filter(c => c.subscription_status_label === 'Active / Trial' && c.status !== 'suspended').length;
+    const attention = clubs.filter(c => c.status === 'suspended' || c.subscription_status_label === 'Expired').length;
     return [{ label: 'Total clubs', value: clubs.length, icon: Building2, tone: 'green', delta: 'All registered tenants' }, { label: 'Active access', value: active, icon: ShieldCheck, tone: 'blue', delta: 'Currently enabled' }, { label: 'Trials running', value: running, icon: Clock3, tone: 'violet', delta: 'Within trial period' }, { label: 'Expired / suspended', value: attention, icon: AlertCircle, tone: 'amber', delta: 'Require attention' }];
   }, [clubs]);
 
   const filteredClubs = useMemo(() => clubs.filter(c => {
     const q = search.trim().toLowerCase();
     const matches = !q || [c.club_name, c.club_code, c.owner_name, c.owner_email, c.club_id].some(v => String(v || '').toLowerCase().includes(q));
-    const remaining = daysRemaining(c.trial_ends_at);
-    const state = c.status === 'suspended' ? 'suspended' : c.subscription_status === 'lifetime' ? 'active' : remaining < 0 ? 'expired' : c.subscription_status === 'trial' ? 'trial' : c.status;
+    const remaining = Number(c.trial_days_remaining ?? -1);
+    const state = c.status === 'suspended' ? 'suspended' : c.subscription_status_label === 'Lifetime' ? 'active' : c.subscription_status_label === 'Expired' ? 'expired' : c.subscription_status_label === 'Active / Trial' ? 'trial' : c.status;
     return matches && (filter === 'all' || state === filter);
   }), [clubs, search, filter]);
 
@@ -469,7 +469,23 @@ function GlobalMaintenancePage({ state, setState, audit, onSave, busy }) {
 }
 
 function Login({ form, setForm, onSubmit, busy, error }) {
-  return <div className="login-screen"><div className="login-glow"/><div className="login-card"><div className="login-brand"><div className="brand-mark"><img src="/cueops-logo.webp" alt="CueOps logo" /></div><div><strong>CUEOPS</strong><span>PLATFORM CONTROL</span></div></div><div className="login-kicker">ADMINISTRATOR ACCESS</div><h1>Welcome back.</h1><p>Sign in to manage your CueOps platform.</p><form onSubmit={onSubmit} className="login-form"><label>Email address<input type="email" autoComplete="username" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="admin@cueops.com"/></label><label>Password<input type="password" autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Enter your password"/></label>{error && <div className="form-error"><AlertCircle size={15}/>{error}</div>}<button className="btn btn-primary login-submit" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : <ShieldCheck size={17}/>} {busy ? 'Signing in…' : 'Sign in securely'}</button></form><div className="login-foot"><ShieldCheck size={14}/> Protected platform administrator area</div></div></div>;
+  const [showPassword, setShowPassword] = useState(false);
+
+  return <>
+    <style>{`
+      .login-password-wrapper { position: relative; width: 100%; }
+      .login-password-wrapper input { width: 100%; padding-right: 44px; }
+      .login-password-toggle {
+        position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 5px; border: 0; border-radius: 6px; background: transparent;
+        color: #718078; cursor: pointer;
+      }
+      .login-password-toggle:hover { color: #218653; background: #f1f7f3; }
+      .login-password-toggle:focus-visible { outline: 2px solid #218653; outline-offset: 2px; }
+    `}</style>
+    <div className="login-screen"><div className="login-glow"/><div className="login-card"><div className="login-brand"><div className="brand-mark"><img src="/cueops-logo.webp" alt="CueOps logo" /></div><div><strong>CUEOPS</strong><span>PLATFORM CONTROL</span></div></div><div className="login-kicker">ADMINISTRATOR ACCESS</div><h1>Welcome back.</h1><p>Sign in to manage your CueOps platform.</p><form onSubmit={onSubmit} className="login-form"><label>Email address<input type="email" autoComplete="username" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="admin@cueops.com"/></label><label>Password<div className="login-password-wrapper"><input type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Enter your password"/><button type="button" className="login-password-toggle" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div></label>{error && <div className="form-error"><AlertCircle size={15}/>{error}</div>}<button className="btn btn-primary login-submit" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17}/> : <ShieldCheck size={17}/>} {busy ? 'Signing in…' : 'Sign in securely'}</button></form><div className="login-foot"><ShieldCheck size={14}/> Protected platform administrator area</div></div></div>
+  </>;
 }
 
 function Overview({ stats, clubs, loading, onNavigate, onSelect }) {
@@ -541,12 +557,12 @@ function ClubList({ clubs, allCount, search, setSearch, filter, setFilter, loadi
 
 function ClubRow({ club, onSelect, onEdit, onAction, actionBusy }) {
   const isLifetime = club.subscription_status === 'lifetime' || club.access_type === 'lifetime';
-  const remaining = daysRemaining(club.trial_ends_at); const active = club.status === 'active';
-  return <tr><td><button className="club-name-button" onClick={()=>onSelect(club)}><span className="club-avatar small">{initials(club.club_name)}</span><span><strong>{club.club_name}</strong><small>{club.club_code || club.club_id}</small></span></button></td><td><strong className="owner-name">{club.owner_name || '—'}</strong><small className="cell-sub">{club.owner_email || '—'}</small></td><td><StatusPill club={club}/></td><td>{isLifetime ? 'Lifetime' : formatDate(club.trial_starts_at || club.created_at)}</td><td>{isLifetime ? 'No expiry' : formatDate(club.trial_ends_at)}</td><td><span className={`remaining ${!isLifetime && remaining < 0 ? 'expired' : !isLifetime && remaining <= 3 ? 'warning' : ''}`}>{isLifetime ? 'Lifetime' : remaining < 0 ? 'Expired' : `${remaining} days`}</span></td><td><span className="device-count active-count">{Number(club.currently_using_devices || 0)}</span></td><td><span className="device-count">{Number(club.logged_in_devices || 0)}</span></td><td><div className="row-actions"><button className="mini-btn" title="View details" onClick={()=>onSelect(club)}><Eye size={15}/></button><button className="mini-btn" title="Edit club and owner details" onClick={()=>onEdit(club)}><Pencil size={14}/></button>{club.subscription_status === 'trial' && <button className="mini-btn" title="Extend trial" disabled={!!actionBusy} onClick={()=>onAction(club,'extend')}>+7d</button>}{club.subscription_status === 'trial' && remaining > 0 && <button className="mini-btn" title="Reduce trial" disabled={!!actionBusy} onClick={()=>onAction(club,'reduce')}>−d</button>}<button className={`mini-btn ${active ? 'danger-mini' : 'success-mini'}`} disabled={!!actionBusy} onClick={()=>onAction(club,active?'suspend':'activate')}>{active ? <Ban size={14}/> : <RotateCcw size={14}/>}</button></div></td></tr>;
+  const remaining = Number(club.trial_days_remaining ?? -1); const active = club.status === 'active';
+  return <tr><td><button className="club-name-button" onClick={()=>onSelect(club)}><span className="club-avatar small">{initials(club.club_name)}</span><span><strong>{club.club_name}</strong><small>{club.club_code || club.club_id}</small></span></button></td><td><strong className="owner-name">{club.owner_name || '—'}</strong><small className="cell-sub">{club.owner_email || '—'}</small></td><td><StatusPill club={club}/></td><td>{isLifetime ? 'Lifetime' : (club.trial_starts_at_display || '—')}</td><td>{isLifetime ? 'No expiry' : (club.trial_ends_at_display || '—')}</td><td><span className={`remaining ${!isLifetime && remaining < 0 ? 'expired' : !isLifetime && remaining <= 3 ? 'warning' : ''}`}>{isLifetime ? 'Lifetime' : remaining < 0 ? 'Expired' : `${remaining} days`}</span></td><td><span className="device-count active-count">{Number(club.currently_using_devices || 0)}</span></td><td><span className="device-count">{Number(club.logged_in_devices || 0)}</span></td><td><div className="row-actions"><button className="mini-btn" title="View details" onClick={()=>onSelect(club)}><Eye size={15}/></button><button className="mini-btn" title="Edit club and owner details" onClick={()=>onEdit(club)}><Pencil size={14}/></button>{club.subscription_status === 'trial' && <button className="mini-btn" title="Extend trial" disabled={!!actionBusy} onClick={()=>onAction(club,'extend')}>+7d</button>}{club.subscription_status === 'trial' && remaining > 0 && <button className="mini-btn" title="Reduce trial" disabled={!!actionBusy} onClick={()=>onAction(club,'reduce')}>−d</button>}<button className={`mini-btn ${active ? 'danger-mini' : 'success-mini'}`} disabled={!!actionBusy} onClick={()=>onAction(club,active?'suspend':'activate')}>{active ? <Ban size={14}/> : <RotateCcw size={14}/>}</button></div></td></tr>;
 }
 
 function TrialList({ clubs, search, setSearch, onSelect, onExtend, onReduce, actionBusy }) {
-  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>Trial management</h2><p>Review trial timelines and extend access when needed.</p></div><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search trial clubs…"/></div></div><div className="trial-cards">{clubs.map(c=>{const days=daysRemaining(c.trial_ends_at);const total=Math.max(1,Math.ceil((new Date(c.trial_ends_at)-new Date(c.trial_starts_at||c.created_at))/(86400000)));const used=Math.max(0,total-days);const pct=Math.max(0,Math.min(100,used/total*100));return <div className="trial-card" key={c.club_id}><div className="trial-card-top"><div className="club-avatar">{initials(c.club_name)}</div><StatusPill club={c}/></div><h3>{c.club_name}</h3><p>{c.owner_email}</p><div className="trial-progress-label"><span>Trial period</span><strong>{days < 0 ? 'Expired' : `${days} days left`}</strong></div><div className="progress-track"><div style={{width:`${pct}%`}}/></div><div className="trial-dates"><span>Started<strong>{formatDate(c.trial_starts_at||c.created_at,false)}</strong></span><span>Ends<strong>{formatDate(c.trial_ends_at,false)}</strong></span></div><div className="trial-card-actions"><button className="btn btn-quiet" onClick={()=>onSelect(c)}>View details</button><button className="btn btn-quiet" disabled={!!actionBusy || days <= 0} onClick={()=>onReduce(c)}>Reduce</button><button className="btn btn-primary" disabled={!!actionBusy} onClick={()=>onExtend(c)}>Extend trial</button></div></div>})}{!clubs.length&&<EmptyState text="No trial subscriptions found."/>}</div></section>;
+  return <section className="panel table-panel"><div className="table-toolbar"><div><h2>Trial management</h2><p>Review trial timelines and extend access when needed.</p></div><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search trial clubs…"/></div></div><div className="trial-cards">{clubs.map(c=>{const days=Number(c.trial_days_remaining ?? -1);const pct=Number(c.trial_progress_percent ?? 0);return <div className="trial-card" key={c.club_id}><div className="trial-card-top"><div className="club-avatar">{initials(c.club_name)}</div><StatusPill club={c}/></div><h3>{c.club_name}</h3><p>{c.owner_email}</p><div className="trial-progress-label"><span>Trial period</span><strong>{days < 0 ? 'Expired' : `${days} days left`}</strong></div><div className="progress-track"><div style={{width:`${pct}%`}}/></div><div className="trial-dates"><span>Started<strong>{(c.trial_starts_at_display || '—')}</strong></span><span>Ends<strong>{(c.trial_ends_at_display || '—')}</strong></span></div><div className="trial-card-actions"><button className="btn btn-quiet" onClick={()=>onSelect(c)}>View details</button><button className="btn btn-quiet" disabled={!!actionBusy || days <= 0} onClick={()=>onReduce(c)}>Reduce</button><button className="btn btn-primary" disabled={!!actionBusy} onClick={()=>onExtend(c)}>Extend trial</button></div></div>})}{!clubs.length&&<EmptyState text="No trial subscriptions found."/>}</div></section>;
 }
 
 function EditClubModal({ club, form, setForm, onSubmit, onClose, busy }) {
@@ -566,7 +582,7 @@ function EditClubModal({ club, form, setForm, onSubmit, onClose, busy }) {
 
 function ClubDetailsPage({ club, onBack, onAction, onSaveModules, onSetMaintenance, onDelete, actionBusy }) {
   const isLifetime = club.subscription_status === 'lifetime' || club.access_type === 'lifetime';
-  const remaining = daysRemaining(club.trial_ends_at);
+  const remaining = Number(club.trial_days_remaining ?? -1);
   const active = club.status === 'active';
   const [tab, setTab] = useState('overview');
 
@@ -646,7 +662,7 @@ function ClubDetailsPage({ club, onBack, onAction, onSaveModules, onSetMaintenan
             <div className="club-health-grid">
               <div className="club-health-card"><span>Platform access</span><strong className={active ? 'positive' : 'negative'}>{club.status || 'Unknown'}</strong><small>{active ? 'Tenant can sign in, subject to subscription rules.' : 'Tenant access is currently restricted.'}</small></div>
               <div className="club-health-card"><span>Subscription</span><strong>{club.subscription_status || 'Not set'}</strong><small>{club.plan ? `Current plan: ${club.plan}` : 'No plan assigned in current record.'}</small></div>
-              <div className="club-health-card"><span>{isLifetime ? 'Access duration' : 'Trial remaining'}</span><strong>{isLifetime ? 'Lifetime' : remaining < 0 ? 'Expired' : `${remaining} days`}</strong><small>{isLifetime ? 'No expiry date or renewal.' : club.trial_ends_at ? `Ends ${formatDate(club.trial_ends_at, false)}` : 'No trial end date recorded.'}</small></div>
+              <div className="club-health-card"><span>{isLifetime ? 'Access duration' : 'Trial remaining'}</span><strong>{isLifetime ? 'Lifetime' : remaining < 0 ? 'Expired' : `${remaining} days`}</strong><small>{isLifetime ? 'No expiry date or renewal.' : club.trial_ends_at ? `Ends ${(club.trial_ends_at_display || '—')}` : 'No trial end date recorded.'}</small></div>
               <div className="club-health-card"><span>Developer mode</span><strong>{club.developer_mode_enabled ? 'Enabled' : 'Disabled'}</strong><small>Accelerated session timing for testing.</small></div>
             </div>
 
@@ -711,7 +727,7 @@ function ClubDetailsPage({ club, onBack, onAction, onSaveModules, onSetMaintenan
                 <Detail label="Billing cycle" value={club.billing_cycle}/>
                 <Detail label="Next billing date" value={club.next_billing_at ? formatDate(club.next_billing_at, false) : ''}/>
                 <Detail label="Subscription started" value={club.subscription_started_at ? formatDate(club.subscription_started_at, false) : ''}/>
-                <Detail label="Trial ends" value={club.trial_ends_at ? formatDate(club.trial_ends_at, false) : ''}/>
+                <Detail label="Trial ends" value={club.trial_ends_at ? (club.trial_ends_at_display || '—') : ''}/>
                 <Detail label="Monthly price" value={club.monthly_price != null ? `₹${club.monthly_price}` : ''}/>
                 <Detail label="Payment status" value={club.payment_status}/>
               </div>
@@ -741,12 +757,11 @@ function ClubDetailsPage({ club, onBack, onAction, onSaveModules, onSetMaintenan
   );
 }
 function Detail({label,value}){return <div className="detail-item"><span>{label}</span><strong>{value||'—'}</strong></div>}
-function StatusPill({club}){const rem=daysRemaining(club.trial_ends_at);let cls='status-active',text='Active';if(club.status==='suspended'){cls='status-suspended';text='Suspended';}else if(club.subscription_status==='lifetime'||club.access_type==='lifetime'){cls='status-active';text='Lifetime';}else if(club.subscription_status==='trial'&&rem<0){cls='status-expired';text='Expired';}else if(club.subscription_status==='trial'){cls='status-trial';text='Active / Trial';}return <span className={`status-pill ${cls}`}><i/>{text}</span>}
+function StatusPill({club}){const label=club.subscription_status_label||'Active';let cls='status-active';if(label==='Suspended')cls='status-suspended';else if(label==='Expired')cls='status-expired';else if(label==='Active / Trial')cls='status-trial';return <span className={`status-pill ${cls}`}><i/>{label}</span>}
 function EmptyState({text}){return <div className="empty-state"><Building2 size={23}/><span>{text}</span></div>}
 function pageTitle(page){return ({overview:'Club overview',clubs:'Club directory',trials:'Trial management',create:'Create a club',maintenance:'Global maintenance'})[page]||'Club overview'}
 function pageDescription(page){return ({overview:'Monitor your platform and registered clubs.',clubs:'View and manage every registered CueOps club.',trials:'Track trial periods and manage expiry dates.',create:'Provision a club, configure its trial and choose its modules.',maintenance:'Control platform-wide and individual-club maintenance windows.'})[page]||''}
 function initials(name=''){return String(name).split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'CL'}
-function daysRemaining(value){if(!value)return -1;return Math.ceil((new Date(value).getTime()-Date.now())/86400000)}
 function formatDate(value,withTime=true){if(!value)return '—';const date=new Date(value);if(Number.isNaN(date.getTime()))return '—';return new Intl.DateTimeFormat(undefined,withTime?{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}:{day:'2-digit',month:'short',year:'numeric'}).format(date)}
 
 export default App;

@@ -1,5 +1,8 @@
+import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import api, { inr } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import DashboardSkeleton from "@/components/states/DashboardSkeleton";
@@ -66,9 +69,13 @@ function StatCard({ icon: Icon, label, value, hint, accent = "green", className 
   const isAvailability = label === "Available Tables" || label === "Available PS5";
 
   return (
-    <div
+    <motion.div
       data-testid={`stat-${label.toLowerCase().replace(/\s+/g, "-")}`}
-      className={`relative min-w-0 overflow-hidden rounded-xl border border-[#292929] bg-[#151515] p-3.5 sm:p-4 transition-all duration-200 hover:border-[#3a3a3a] hover:bg-[#181818] fade-up flex flex-col justify-between h-full min-h-[116px] ${className}`}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.22, ease: "easeOut" }}
+      className={`relative min-w-0 overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-3.5 sm:p-4 transition-colors duration-200 hover:border-[#3a3a3a] hover:bg-[var(--surface-raised)] flex flex-col justify-between h-full min-h-[116px] ${className}`}
     >
       <div className={`absolute -top-10 -right-10 h-28 w-28 rounded-full blur-2xl pointer-events-none ${tone.glow}`} />
 
@@ -78,17 +85,17 @@ function StatCard({ icon: Icon, label, value, hint, accent = "green", className 
             <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${tone.tile}`}>
               <Icon className={`w-[17px] h-[17px] ${tone.icon}`} />
             </div>
-            <span className="text-[11px] sm:text-xs font-semibold text-gray-200 leading-tight truncate">
+            <span className="text-[11px] sm:text-xs font-semibold text-theme-secondary leading-tight truncate">
               {label}
             </span>
           </div>
 
           <div className="relative flex items-baseline gap-1.5 pl-0.5 mt-2">
-            <span className="text-[27px] sm:text-[30px] font-semibold tracking-tight font-mono leading-none text-white tabular-nums">
+            <span className="text-[27px] sm:text-[30px] font-semibold tracking-tight font-mono leading-none text-theme-primary tabular-nums">
               {value}
             </span>
             {hint && (
-              <span className="text-[10px] sm:text-[11px] text-gray-500 leading-tight">
+              <span className="text-[10px] sm:text-[11px] text-theme-subtle leading-tight">
                 {hint}
               </span>
             )}
@@ -101,31 +108,35 @@ function StatCard({ icon: Icon, label, value, hint, accent = "green", className 
               <Icon className={`w-[17px] h-[17px] ${tone.icon}`} />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] sm:text-[11px] uppercase tracking-[0.12em] text-gray-300 font-bold leading-tight truncate">
+              <div className="text-[10px] sm:text-[11px] uppercase tracking-[0.12em] text-theme-secondary font-bold leading-tight truncate">
                 {label}
               </div>
               {hint && (
-                <div className="mt-0.5 text-[10px] text-gray-500 leading-tight truncate">
+                <div className="mt-0.5 text-[10px] text-theme-subtle leading-tight truncate">
                   {hint}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="relative min-w-0 mt-3 text-[23px] sm:text-[26px] xl:text-[27px] font-bold tracking-tight font-mono leading-tight text-white tabular-nums break-words">
+          <div className="relative min-w-0 mt-3 text-[23px] sm:text-[26px] xl:text-[27px] font-bold tracking-tight font-mono leading-tight text-theme-primary tabular-nums break-words">
             {value}
           </div>
         </>
       )}
-    </div>
+    </motion.div>
   );
 }
 
 function RevenueHeroCard({ total }) {
   return (
-    <div
+    <motion.div
       data-testid="stat-todays-revenue"
-      className="relative min-w-0 overflow-hidden bg-gradient-to-br from-[#0f1f14] via-[#141414] to-[#141414] border border-green-700/30 rounded-2xl p-5 sm:p-6 lg:p-7 hover:border-green-700/50 transition-colors fade-up flex flex-col justify-between h-full min-h-[230px] xl:min-h-0"
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      whileHover={{ y: -2 }}
+      transition={{ duration: 0.28, ease: "easeOut" }}
+      className="dashboard-revenue-hero relative min-w-0 overflow-hidden bg-gradient-to-br from-[#0f1f14] via-[#141414] to-[#141414] border border-green-700/30 rounded-2xl p-5 sm:p-6 lg:p-7 hover:border-green-700/50 transition-colors flex flex-col justify-between h-full min-h-[230px] xl:min-h-0"
     >
       <div className="absolute -top-24 -right-20 w-96 h-96 rounded-full bg-gradient-to-br from-green-600/25 to-transparent opacity-40 blur-3xl pointer-events-none" />
 
@@ -138,11 +149,11 @@ function RevenueHeroCard({ total }) {
 
         <div className="min-w-0">
           <div className="text-xs sm:text-sm uppercase tracking-[0.16em] sm:tracking-[0.22em] text-green-400 font-bold">
-            Today's Revenue
+            {i18n.t("dashboard.todaysRevenue")}
           </div>
 
-          <div className="text-[10px] sm:text-xs text-gray-500 uppercase tracking-wider mt-0.5">
-            Total Revenue Today
+          <div className="text-[10px] sm:text-xs text-theme-subtle uppercase tracking-wider mt-0.5">
+            {i18n.t("dashboard.totalRevenueToday")}
           </div>
         </div>
       </div>
@@ -152,15 +163,16 @@ function RevenueHeroCard({ total }) {
           {inr(total)}
         </div>
 
-        <div className="mt-3 text-[10px] sm:text-xs text-gray-500 uppercase tracking-[0.14em] sm:tracking-[0.18em] font-bold">
-          Total sales value, including customer credit
+        <div className="mt-3 text-[10px] sm:text-xs text-theme-subtle uppercase tracking-[0.14em] sm:tracking-[0.18em] font-bold">
+          {i18n.t("dashboard.salesCredit")}
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
 export default function Dashboard() {
+  useTranslation();
   const { can, moduleEnabled } = useAuth();
 
   const [stats, setStats] = useState(null);
@@ -233,18 +245,18 @@ export default function Dashboard() {
 
   return (
     <div
-      className="w-full min-w-0 space-y-6 sm:space-y-8 overflow-x-hidden"
+      className="cueops-page w-full min-w-0 space-y-6 sm:space-y-8 overflow-x-hidden"
       data-testid="dashboard-page"
     >
       {/* Header and Quick Actions */}
       <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4 min-w-0">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight">
-            Today's Performance
+            {i18n.t("dashboard.title")}
           </h1>
 
-          <p className="text-sm sm:text-base text-gray-400 mt-2">
-            Live snapshot of your club. Auto-refreshes every 30s.
+          <p className="text-sm sm:text-base text-theme-muted mt-2">
+            {i18n.t("dashboard.subtitle")}
           </p>
         </div>
 
@@ -252,11 +264,11 @@ export default function Dashboard() {
         <div className="flex flex-wrap justify-end gap-2 sm:gap-3 w-full xl:w-auto xl:shrink-0">
           {canCreateFoodOrder && <button
             onClick={() => setShowAddFood(true)}
-            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="add-food-btn"
           >
             <UtensilsCrossed className="w-4 h-4 shrink-0" />
-            <span>Add Food</span>
+            <span>{i18n.t("dashboard.addFood")}</span>
           </button>}
 
           {canViewTables && canStartSession && <Link
@@ -265,16 +277,16 @@ export default function Dashboard() {
             data-testid="quick-start-table-btn"
           >
             <Play className="w-4 h-4 shrink-0" />
-            <span>Start Sessions</span>
+            <span>{i18n.t("dashboard.startSessions")}</span>
           </Link>}
 
           {canViewSessions && <Link
             to="/sessions"
-            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[#333] bg-[#141414] hover:bg-[#1c1c1c] text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="view-sessions-btn"
           >
             <Activity className="w-4 h-4 shrink-0" />
-            <span>View Sessions</span>
+            <span>{i18n.t("dashboard.viewSessions")}</span>
           </Link>}
         </div>
       </div>
@@ -364,14 +376,14 @@ export default function Dashboard() {
       {/* Revenue Chart and Top Snacks */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 min-w-0">
         {showRevenue && (
-          <div className="min-w-0 lg:col-span-2 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6">
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay: 0.08 }} className="min-w-0 lg:col-span-2 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-4 sm:p-6">
             <div className="flex items-center justify-between mb-6 gap-3">
               <div className="min-w-0">
                 <h3 className="text-lg font-bold">
-                  Daily Revenue · 7-day
+                  {i18n.t("dashboard.dailyRevenue")}
                 </h3>
-                <p className="text-sm text-gray-500">
-                  Revenue trajectory in ₹
+                <p className="text-sm text-theme-subtle">
+                  {i18n.t("dashboard.revenueTrajectory")}
                 </p>
               </div>
 
@@ -398,28 +410,28 @@ export default function Dashboard() {
 
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke="#262626"
+                    stroke="var(--chart-grid)"
                   />
 
                   <XAxis
                     dataKey="date"
-                    stroke="#737373"
+                    stroke="var(--chart-axis)"
                     fontSize={12}
                   />
 
                   <YAxis
-                    stroke="#737373"
+                    stroke="var(--chart-axis)"
                     fontSize={12}
                     width={45}
                   />
 
                   <Tooltip
                     contentStyle={{
-                      background: "#0a0a0a",
-                      border: "1px solid #262626",
+                      background: "var(--chart-tooltip-bg)",
+                      border: "1px solid var(--chart-tooltip-border)",
                       borderRadius: 12,
                     }}
-                    labelStyle={{ color: "#fff" }}
+                    labelStyle={{ color: "var(--text-primary)" }}
                   />
 
                   <Area
@@ -433,20 +445,20 @@ export default function Dashboard() {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </motion.div>
         )}
 
-        <div
-          className={`min-w-0 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6 ${
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay: 0.12 }}
+          className={`min-w-0 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-4 sm:p-6 ${
             showRevenue ? "" : "lg:col-span-3"
           }`}
         >
           <h3 className="text-lg font-bold mb-2">
-            Top Snacks
+            {i18n.t("dashboard.topSnacks")}
           </h3>
 
-          <p className="text-sm text-gray-500 mb-4">
-            Best sellers all-time
+          <p className="text-sm text-theme-subtle mb-4">
+            {i18n.t("dashboard.bestSellers")}
           </p>
 
           <div className="h-56 min-w-0">
@@ -471,8 +483,8 @@ export default function Dashboard() {
 
                 <Tooltip
                   contentStyle={{
-                    background: "#0a0a0a",
-                    border: "1px solid #262626",
+                    background: "var(--chart-tooltip-bg)",
+                    border: "1px solid var(--chart-tooltip-border)",
                     borderRadius: 12,
                   }}
                 />
@@ -480,23 +492,23 @@ export default function Dashboard() {
                 <Legend
                   wrapperStyle={{
                     fontSize: 11,
-                    color: "#a3a3a3",
+                    color: "var(--text-muted)",
                   }}
                 />
               </PieChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* Peak Hours */}
-      <div className="min-w-0 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6">
+      <div className="min-w-0 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-4 sm:p-6">
         <h3 className="text-lg font-bold mb-2">
-          Peak Hours
+          {i18n.t("dashboard.peakHours")}
         </h3>
 
-        <p className="text-sm text-gray-500 mb-4">
-          Sessions started by hour
+        <p className="text-sm text-theme-subtle mb-4">
+          {i18n.t("dashboard.sessionsByHour")}
         </p>
 
         <div className="h-52 sm:h-56 min-w-0">
@@ -504,24 +516,24 @@ export default function Dashboard() {
             <BarChart data={charts?.peak_hours || []}>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="#262626"
+                stroke="var(--chart-grid)"
               />
 
               <XAxis
                 dataKey="hour"
-                stroke="#737373"
+                stroke="var(--chart-axis)"
                 fontSize={11}
               />
 
               <YAxis
-                stroke="#737373"
+                stroke="var(--chart-axis)"
                 fontSize={11}
               />
 
               <Tooltip
                 contentStyle={{
-                  background: "#0a0a0a",
-                  border: "1px solid #262626",
+                  background: "var(--chart-tooltip-bg)",
+                  border: "1px solid var(--chart-tooltip-border)",
                   borderRadius: 12,
                 }}
               />
@@ -539,34 +551,34 @@ export default function Dashboard() {
 
       {/* Recent Sessions and Bills */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 min-w-0">
-        <div className="min-w-0 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6">
+        <div className="min-w-0 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-4 sm:p-6">
           <h3 className="text-lg font-bold mb-4">
-            Recent Sessions
+            {i18n.t("dashboard.recentSessions")}
           </h3>
 
           <div className="space-y-2">
             {recent.sessions.length === 0 && (
-              <div className="text-gray-500 text-sm">
-                No sessions yet.
+              <div className="text-theme-subtle text-sm">
+                {i18n.t("dashboard.noSessions")}
               </div>
             )}
 
             {recent.sessions.map((s) => (
               <div
                 key={s.id}
-                className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#0f0f0f] border border-[#1c1c1c]"
+                className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[var(--surface-input)] border border-[var(--surface-hover)]"
               >
                 <div className="min-w-0">
                   <div className="font-semibold text-sm break-words">
                     Table {s.table_number}{" "}
                     {s.customer_name && (
-                      <span className="text-gray-500">
+                      <span className="text-theme-subtle">
                         · {s.customer_name}
                       </span>
                     )}
                   </div>
 
-                  <div className="text-xs text-gray-500 mt-1">
+                  <div className="text-xs text-theme-subtle mt-1">
                     {new Date(s.start_time).toLocaleString()}
                   </div>
                 </div>
@@ -585,22 +597,22 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="min-w-0 bg-[#141414] border border-[#262626] rounded-2xl p-4 sm:p-6">
+        <div className="min-w-0 bg-[var(--surface-card)] border border-[var(--border-default)] rounded-2xl p-4 sm:p-6">
           <h3 className="text-lg font-bold mb-4">
-            Recent Bills
+            {i18n.t("dashboard.recentBills")}
           </h3>
 
           <div className="space-y-2">
             {!showRevenue && (
-              <div className="text-gray-500 text-sm">
+              <div className="text-theme-subtle text-sm">
                 Financial info hidden. Ask an admin for the "View Revenue"
                 permission.
               </div>
             )}
 
             {showRevenue && recent.bills.length === 0 && (
-              <div className="text-gray-500 text-sm">
-                No bills yet.
+              <div className="text-theme-subtle text-sm">
+                {i18n.t("dashboard.noBills")}
               </div>
             )}
 
@@ -609,14 +621,14 @@ export default function Dashboard() {
                 <Link
                   to={`/bill/${s.id}`}
                   key={s.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#0f0f0f] border border-[#1c1c1c] hover:border-green-700/40 transition-colors"
+                  className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[var(--surface-input)] border border-[var(--surface-hover)] hover:border-green-700/40 transition-colors"
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-sm font-mono">
                       {s.invoice_no}
                     </div>
 
-                    <div className="text-xs text-gray-500 mt-1">
+                    <div className="text-xs text-theme-subtle mt-1">
                       Table {s.table_number} · {s.duration_minutes} min
                     </div>
                   </div>

@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { toast } from "sonner";
@@ -101,11 +100,11 @@ export default function TableManagement() {
   };
 
   return (
-    <div className="space-y-6" data-testid="table-management-page">
+    <div className="cueops-page space-y-6" data-testid="table-management-page">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">Table Management</h1>
-          <p className="mt-2 text-sm text-gray-400">
+          <p className="mt-2 text-sm text-theme-muted">
             Configure reusable physical table and station types.
           </p>
         </div>
@@ -127,9 +126,9 @@ export default function TableManagement() {
       </div>
 
       {loading ? (
-        <p className="text-gray-400">Loading table types…</p>
+        <p className="text-theme-muted">Loading table types…</p>
       ) : types.length === 0 ? (
-        <div className="rounded-xl border border-[#262626] bg-[#141414] p-8 text-center text-gray-400">
+        <div className="rounded-xl border border-theme bg-[var(--surface-card)] p-8 text-center text-theme-muted">
           No table types configured yet.
         </div>
       ) : (
@@ -137,14 +136,14 @@ export default function TableManagement() {
           {types.map((t) => (
             <div
               key={t.id}
-              className="rounded-xl border border-[#262626] bg-[#141414] p-4"
+              className="rounded-xl border border-theme bg-[var(--surface-card)] p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-white">
                     {t.name}
                   </h2>
-                  <p className="mt-1 text-xs uppercase tracking-wider text-gray-500">
+                  <p className="mt-1 text-xs uppercase tracking-wider text-theme-subtle">
                     {t.size} · {t.status}
                   </p>
                 </div>
@@ -158,7 +157,7 @@ export default function TableManagement() {
                         supported_games: t.supported_games || [],
                       })
                     }
-                    className="rounded-lg border border-[#303030] p-2 text-gray-300 hover:text-white"
+                    className="rounded-lg border border-theme p-2 text-theme-secondary hover:text-white"
                   >
                     <Pencil className="w-4 h-4" />
                   </button>
@@ -166,7 +165,7 @@ export default function TableManagement() {
                   <button
                     aria-label={`Deactivate ${t.name}`}
                     onClick={() => remove(t)}
-                    className="rounded-lg border border-[#303030] p-2 text-gray-300 hover:text-red-400"
+                    className="rounded-lg border border-theme p-2 text-theme-secondary hover:text-red-400"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -177,7 +176,7 @@ export default function TableManagement() {
                 {(t.supported_games || []).map((g) => (
                   <span
                     key={g}
-                    className="rounded-full bg-[#202020] px-3 py-1 text-xs text-gray-300"
+                    className="rounded-full bg-[var(--surface-raised)] px-3 py-1 text-xs text-theme-secondary"
                   >
                     {games.find(
                       (game) =>
@@ -199,7 +198,7 @@ export default function TableManagement() {
           <form
             onSubmit={save}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg space-y-4 rounded-2xl border border-[#303030] bg-[#141414] p-5"
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-theme bg-[var(--surface-card)] p-5"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold">
@@ -214,7 +213,7 @@ export default function TableManagement() {
               </button>
             </div>
 
-            <label className="block text-sm text-gray-300">
+            <label className="block text-sm text-theme-secondary">
               Type Name
               <input
                 required
@@ -222,19 +221,19 @@ export default function TableManagement() {
                 onChange={(e) =>
                   setForm({ ...form, name: e.target.value })
                 }
-                className="mt-2 h-11 w-full rounded-lg border border-[#303030] bg-[#0d0d0d] px-3 text-white"
+                className="mt-2 h-11 w-full rounded-lg border border-theme bg-[var(--surface-input)] px-3 text-white"
                 placeholder="e.g. Professional Snooker Table"
               />
             </label>
 
-            <label className="block text-sm text-gray-300">
+            <label className="block text-sm text-theme-secondary">
               Physical Size / Category
               <select
                 value={form.size}
                 onChange={(e) =>
                   setForm({ ...form, size: e.target.value })
                 }
-                className="mt-2 h-11 w-full rounded-lg border border-[#303030] bg-[#0d0d0d] px-3 text-white"
+                className="mt-2 h-11 w-full rounded-lg border border-theme bg-[var(--surface-input)] px-3 text-white"
               >
                 {SIZE_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
@@ -245,12 +244,12 @@ export default function TableManagement() {
             </label>
 
             <div>
-              <p className="mb-2 text-sm text-gray-300">
+              <p className="mb-2 text-sm text-theme-secondary">
                 Supported Games
               </p>
 
               {games.length === 0 ? (
-                <p className="rounded-lg border border-[#303030] p-3 text-sm text-gray-500">
+                <p className="rounded-lg border border-theme p-3 text-sm text-theme-subtle">
                   No active games found. Create games in Game
                   Management first.
                 </p>
@@ -264,7 +263,7 @@ export default function TableManagement() {
                     return (
                       <label
                         key={game.id}
-                        className="flex items-center gap-2 rounded-lg border border-[#303030] p-3 text-sm text-gray-200"
+                        className="flex items-center gap-2 rounded-lg border border-theme p-3 text-sm text-theme-secondary"
                       >
                         <input
                           type="checkbox"
@@ -293,14 +292,14 @@ export default function TableManagement() {
               )}
             </div>
 
-            <label className="block text-sm text-gray-300">
+            <label className="block text-sm text-theme-secondary">
               Status
               <select
                 value={form.status || "active"}
                 onChange={(e) =>
                   setForm({ ...form, status: e.target.value })
                 }
-                className="mt-2 h-11 w-full rounded-lg border border-[#303030] bg-[#0d0d0d] px-3 text-white"
+                className="mt-2 h-11 w-full rounded-lg border border-theme bg-[var(--surface-input)] px-3 text-white"
               >
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
