@@ -564,7 +564,23 @@ export default function Tables() {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-2 border-b border-[var(--border-default)] pb-3">
+        <button type="button" onClick={() => setGameFilter("all")} className={`px-4 py-2 rounded-lg text-sm font-semibold ${gameFilter !== "qr" ? "bg-green-700 text-white" : "text-theme-secondary hover:bg-[var(--surface-hover)]"}`}>Tables & Stations</button>
+        <button type="button" data-testid="tables-qr-tab" onClick={() => setGameFilter("qr")} className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 ${gameFilter === "qr" ? "bg-green-700 text-white" : "text-theme-secondary hover:bg-[var(--surface-hover)]"}`}><QrCode className="w-4 h-4" /> QR Codes</button>
+      </div>
+      {gameFilter === "qr" ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {tables.filter((t) => t.qr_public_token).map((t) => (
+            <div key={t.id} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 flex items-center gap-3">
+              <div className="w-16 h-16 rounded-lg bg-white p-1 shrink-0"><img src={`${API}/public/table-qr/${encodeURIComponent(t.qr_public_token)}/qr.svg`} alt={`QR for ${t.table_name}`} className="w-full h-full" /></div>
+              <div className="min-w-0 flex-1"><div className="font-semibold text-theme-primary">{t.table_name}</div><div className="text-xs text-theme-muted">{t.game_type === "ps5" ? "PS5 Station" : "Table"} · {t.table_number}</div><div className={`text-xs mt-1 ${t.qr_enabled === false ? "text-red-400" : "text-green-400"}`}>{t.qr_enabled === false ? "Disabled" : "Enabled"}</div></div>
+              <button type="button" onClick={() => setQrTable(t)} className="h-9 px-3 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-sm font-semibold">Manage</button>
+            </div>
+          ))}
+          {!tables.some((t) => t.qr_public_token) && <div className="col-span-full py-10 text-center text-sm text-theme-muted">No table QR codes found.</div>}
+        </div>
+      ) : null}
+      {gameFilter !== "qr" && <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-subtle" />
           <input
@@ -609,7 +625,6 @@ export default function Tables() {
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-subtle" />
           </label>
         </div>
-      </div>
 
       {filtered.length === 0 ? (
         <div className="min-h-[280px] flex flex-col items-center justify-center text-center">
@@ -636,7 +651,7 @@ export default function Tables() {
           {renderTableSection("Other Status", otherTables, "other-status-tables-section")}
         </div>
       )}
-
+      </div>}
       {modal && (modal.edit ? canEditTable : canCreateTable) && (
         <Modal
           title={modal.edit ? "Edit Table" : "Add Table"}
@@ -688,6 +703,16 @@ export default function Tables() {
                 Print QR
               </button>
             </div>
+            {canEditTable && <button type="button" onClick={async () => {
+              if (!window.confirm("Regenerate this QR code? The old printed/shared QR will stop working immediately.")) return;
+              try {
+                const { data } = await api.post(`/tables/${qrTable.id}/qr/regenerate`);
+                const updated = { ...qrTable, qr_public_token: data.qr_public_token, qr_enabled: true };
+                setQrTable(updated);
+                setTables((old) => old.map((item) => item.id === qrTable.id ? updated : item));
+                toast.success("QR code regenerated. The old QR is now invalid.");
+              } catch (error) { toast.error(formatApiErrorDetail(error.response?.data?.detail)); }
+            }} className="w-full h-10 rounded-lg border border-amber-500/40 text-amber-300 text-sm font-semibold">Regenerate QR · Invalidate old code</button>}
             <label className="flex items-center justify-between gap-3 text-sm text-theme-primary border-t border-[var(--border-default)] pt-3">
               <span>Enable customer QR access</span>
               <input

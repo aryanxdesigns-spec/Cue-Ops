@@ -720,6 +720,15 @@ export default function Sessions() {
                   </div>
                 </div>
               </div>
+              {s.qr_access_pin && (
+                <div className="mx-6 mt-4 rounded-xl border border-green-500/30 bg-green-500/5 px-4 py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-theme-muted font-semibold">Customer QR PIN</div>
+                    <div className="text-2xl font-mono font-bold tracking-[0.25em] text-green-300">{s.qr_access_pin}</div>
+                  </div>
+                  <button type="button" onClick={() => { navigator.clipboard.writeText(s.qr_access_pin); toast.success("QR PIN copied"); }} className="h-9 px-3 rounded-lg border border-green-500/30 text-green-300 text-xs font-semibold">Copy PIN</button>
+                </div>
+              )}
               {s.game_timer_enabled && (
                 <div className="px-6 pt-3 text-xs text-theme-muted">
                   {s.managed_game_name

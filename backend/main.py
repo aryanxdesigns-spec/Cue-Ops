@@ -27,6 +27,7 @@ from typing import List, Optional, Dict
 
 import bcrypt
 import jwt
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Query, WebSocket, WebSocketDisconnect, Body
 from fastapi.responses import Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -75,6 +76,30 @@ def get_club_timezone():
 
 app = FastAPI(title="CueOps API")
 api = APIRouter(prefix="/api")
+
+
+def _qr_pin_cipher():
+    key = os.getenv("CUEOPS_QR_PIN_ENCRYPTION_KEY", "").strip()
+    if not key:
+        raise HTTPException(status_code=503, detail="QR PIN encryption is not configured. Set CUEOPS_QR_PIN_ENCRYPTION_KEY.")
+    try:
+        return Fernet(key.encode("ascii"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="CUEOPS_QR_PIN_ENCRYPTION_KEY is invalid. Use a Fernet-generated key.")
+
+
+def _encrypt_qr_pin(pin: str) -> str:
+    return _qr_pin_cipher().encrypt(pin.encode("utf-8")).decode("ascii")
+
+
+def _decrypt_qr_pin(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return _qr_pin_cipher().decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError, UnicodeError):
+        logging.error("Unable to decrypt stored QR PIN")
+        return None
 security = HTTPBearer(auto_error=False)
 
 import logging
@@ -3047,6 +3072,33 @@ async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=D
     return {"ok": True, "enabled": enabled}
 
 
+@api.post("/tables/{table_id}/qr/regenerate")
+async def regenerate_table_qr(table_id: str, user=Depends(require_permission("tables_edit"))):
+    table = await db.tables.find_one({"id": table_id}, {"_id": 0, "qr_public_token": 1})
+    if not table:
+        raise HTTPException(status_code=404, detail="Table not found")
+    new_token = secrets.token_urlsafe(32)
+    new_hash = hashlib.sha256(new_token.encode("utf-8")).hexdigest()
+    if SAAS_MODE:
+        platform = get_platform_db()
+        club_id = str(user.get("club_id") or "")
+        if not club_id:
+            raise HTTPException(status_code=403, detail="Club identity is unavailable")
+        old_token = table.get("qr_public_token")
+        if old_token:
+            old_hash = hashlib.sha256(old_token.encode("utf-8")).hexdigest()
+            await platform.table_qr_tokens.update_one(
+                {"token_hash": old_hash, "club_id": club_id, "table_id": table_id},
+                {"$set": {"status": "revoked", "revoked_at": now_utc()}},
+            )
+        await platform.table_qr_tokens.insert_one({
+            "token_hash": new_hash, "club_id": club_id, "table_id": table_id,
+            "status": "active", "created_at": now_utc(),
+        })
+    await db.tables.update_one({"id": table_id}, {"$set": {"qr_public_token": new_token, "qr_enabled": True}})
+    return {"ok": True, "qr_public_token": new_token, "qr_enabled": True}
+
+
 @api.post("/ps5-stations")
 async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission("ps5_stations_create"))):
     table_number = body.table_number.strip()
@@ -5699,7 +5751,8 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             "timer_mode": 1,
             "timer_remaining_seconds": 1,
             "timer_started_at": 1,
-            "timer_expired_at": 1
+            "timer_expired_at": 1,
+            "qr_pin_encrypted": 1
         }
     ).to_list(1000)
 
@@ -5723,6 +5776,7 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
     }
     
     for r in rows:
+        r["qr_access_pin"] = _decrypt_qr_pin(r.pop("qr_pin_encrypted", None))
         if r.get("game_timer_enabled"):
             r = await _sync_game_timer(r, now_utc())
         if r.get("billing_type") == "membership" and not r.get("is_paused"):
@@ -5771,6 +5825,10 @@ async def get_session(session_id: str, user=Depends(require_permission("view_ses
     # invoice reads the same persisted credit ledger as the membership module.
     if s.get("billing_type") == "membership" and s.get("status") == "active" and not s.get("is_paused"):
         s = await _settle_membership_usage(s, now_utc())
+
+    encrypted_pin = s.pop("qr_pin_encrypted", None)
+    if s.get("status") == "active":
+        s["qr_access_pin"] = _decrypt_qr_pin(encrypted_pin)
 
     await _session_with_details(s)
 
@@ -6131,6 +6189,7 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     session = {
         "id": session_id_for_pin,
         "qr_pin_hash": hashlib.sha256(f"{session_id_for_pin}:{table_qr_pin}".encode("utf-8")).hexdigest(),
+        "qr_pin_encrypted": _encrypt_qr_pin(table_qr_pin),
         "qr_pin_attempts": 0,
         "qr_pin_locked_until": None,
         "test_time_multiplier": test_time_multiplier,
