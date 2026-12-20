@@ -732,6 +732,62 @@ export default function Tables() {
               />
             </label>
           </div>
+          <div id="cueops-table-qr-print" aria-hidden="true">
+            <div className="cueops-qr-print-content">
+              <img
+                src={`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`}
+                alt={`QR code for ${qrTable.table_name}`}
+                className="cueops-qr-print-image"
+              />
+              <h1>{qrTable.table_number}</h1>
+              <h2>{qrTable.table_name}</h2>
+              <p>
+                {(Array.isArray(qrTable.supported_games) && qrTable.supported_games.length
+                  ? qrTable.supported_games
+                  : (Array.isArray(qrTable.games) && qrTable.games.length
+                    ? qrTable.games
+                    : [qrTable.game_type || (qrTable.table_size === "ps5" ? "ps5" : "snooker")]))
+                  .map((game) => String(game).replaceAll("_", " ").replace(/\\b\\w/g, (c) => c.toUpperCase()))
+                  .join(" · ")}
+              </p>
+            </div>
+          </div>
+          <style>{`
+            #cueops-table-qr-print { display: none; }
+            @media print {
+              @page { margin: 0; size: auto; }
+              body * { visibility: hidden !important; }
+              #cueops-table-qr-print,
+              #cueops-table-qr-print * { visibility: visible !important; }
+              #cueops-table-qr-print {
+                display: flex !important;
+                position: fixed !important;
+                inset: 0 !important;
+                width: 100% !important;
+                height: 100% !important;
+                align-items: center !important;
+                justify-content: center !important;
+                background: #fff !important;
+                color: #000 !important;
+                z-index: 2147483647 !important;
+              }
+              .cueops-qr-print-content {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                width: 100%;
+                text-align: center;
+                font-family: Arial, sans-serif;
+                color: #000;
+              }
+              .cueops-qr-print-image { width: 260px; height: 260px; object-fit: contain; }
+              .cueops-qr-print-content h1 { margin: 4px 0 0; font-size: 28pt; font-weight: 700; }
+              .cueops-qr-print-content h2 { margin: 0; font-size: 20pt; font-weight: 600; }
+              .cueops-qr-print-content p { margin: 0; font-size: 13pt; }
+            }
+          `}</style>
         </Modal>
       )}
       {startModal && canStartSession && (

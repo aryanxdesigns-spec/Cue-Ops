@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { API } from "@/lib/api";
-import { LockKeyhole, RefreshCw, ShoppingBag, Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import { LockKeyhole, RefreshCw, ShoppingBag, Plus, X, Search, Users } from "lucide-react";
 
 const fmt = (seconds) => {
   if (seconds == null) return "—";
@@ -37,6 +38,7 @@ export default function PublicTableQR() {
   const [showSnackMenu, setShowSnackMenu] = useState(false);
   const [notice, setNotice] = useState("");
   const [addingSnackId, setAddingSnackId] = useState("");
+  const [snackSearch, setSnackSearch] = useState("");
 
   const loadStatus = useCallback(async () => {
     try {
@@ -186,7 +188,11 @@ export default function PublicTableQR() {
       window.sessionStorage.setItem(storageKey, data.access_token);
       setCustomerToken(data.access_token);
     } catch (e) {
-      setNotice(e.message || "PIN verification failed");
+      setNotice("");
+      toast.error(e.message || "Incorrect PIN. Please try again.", {
+        description: "Check the six-digit PIN shared by the staff.",
+        duration: 4500,
+      });
     } finally {
       setBusy(false);
     }
@@ -209,6 +215,18 @@ export default function PublicTableQR() {
       setAddingSnackId("");
     }
   };
+
+  const playerNames = Array.isArray(customer?.player_names)
+    ? customer.player_names.map((name) => String(name || "").trim()).filter(Boolean)
+    : [];
+  const playerCount = Number(customer?.player_count || playerNames.length || (customer?.customer_name ? 1 : 0));
+  const displayedPlayerName = playerNames.length
+    ? playerNames.join(", ")
+    : (customer?.customer_name || "Not provided");
+  const normalizedSnackSearch = snackSearch.trim().toLowerCase();
+  const filteredMenu = menu.filter((item) =>
+    !normalizedSnackSearch || String(item.name || "").toLowerCase().includes(normalizedSnackSearch)
+  );
 
   if (error) return <main className="min-h-screen bg-[#0b0b0b] text-white flex items-center justify-center p-6"><div className="max-w-sm text-center"><h1 className="text-xl font-bold">Table QR unavailable</h1><p className="mt-2 text-sm text-zinc-400">{error}</p></div></main>;
   if (!table || restoringAccess) return <main className="min-h-screen bg-[#0b0b0b] text-white flex items-center justify-center"><RefreshCw className="animate-spin" /></main>;
@@ -256,15 +274,38 @@ export default function PublicTableQR() {
               <div className="mt-3 flex justify-between text-sm text-zinc-400"><span>Table</span><span>₹{Number(customer.table_amount || 0).toFixed(2)}</span></div>
               <div className="mt-1 flex justify-between text-sm text-zinc-400"><span>Snacks</span><span>₹{Number(customer.snacks_amount || 0).toFixed(2)}</span></div>
             </section>
+            <section className="rounded-xl border border-white/10 bg-[#151515] p-4">
+              <div className="flex items-center gap-2 font-semibold"><Users className="h-4 w-4 text-emerald-400" /> Players</div>
+              <div className="mt-2 flex items-center justify-between gap-3 text-sm">
+                <span className="text-zinc-400">Player name</span>
+                <span className="text-right font-medium">{displayedPlayerName}</span>
+              </div>
+              <div className="mt-1 flex items-center justify-between text-sm">
+                <span className="text-zinc-400">Number of players</span>
+                <span className="font-semibold">{playerCount || "—"}</span>
+              </div>
+            </section>
             <section className="space-y-3">
               <button type="button" onClick={() => setShowSnackMenu((value) => !value)}
-                className="flex w-full items-center justify-between rounded-xl border border-emerald-500/30 bg-[#151515] p-4 font-semibold">
-                <span className="flex items-center gap-2"><Plus className="h-4 w-4 text-emerald-400" /> Add Snacks</span>
-                {showSnackMenu ? <X className="h-4 w-4 text-zinc-400" /> : <span className="text-xs text-zinc-400">{menu.length} available</span>}
+
+                className="flex w-full items-center justify-between rounded-xl border border-green-600 bg-green-700 hover:bg-green-800 p-4 font-semibold text-white transition-colors">
+                <span className="flex items-center gap-2"><Plus className="h-4 w-4 text-white" /> Add Snacks</span>
+                {showSnackMenu ? <X className="h-4 w-4 text-white" /> : <span className="text-xs text-green-100">{menu.length} available</span>}
               </button>
               {showSnackMenu && (
                 <div className="space-y-2 rounded-xl border border-white/10 bg-[#151515] p-3">
-                  {menu.map((item) => (
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+                    <input
+                      type="search"
+                      value={snackSearch}
+                      onChange={(event) => setSnackSearch(event.target.value)}
+                      placeholder="Search snacks..."
+                      aria-label="Search snacks"
+                      className="h-10 w-full rounded-lg border border-white/10 bg-black pl-9 pr-3 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-green-600"
+                    />
+                  </div>
+                  {filteredMenu.map((item) => (
                     <div key={item.id} className="flex items-center justify-between gap-3 border-b border-white/5 py-2 last:border-0">
                       <div><div className="font-medium">{item.name}</div><div className="text-sm text-zinc-400">₹{Number(item.price || 0).toFixed(2)}</div></div>
                       <button disabled={!!addingSnackId} onClick={() => addSnack(item)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold disabled:opacity-50">
@@ -273,6 +314,7 @@ export default function PublicTableQR() {
                     </div>
                   ))}
                   {menu.length === 0 && <p className="py-2 text-sm text-zinc-500">No snacks are currently available.</p>}
+                  {menu.length > 0 && filteredMenu.length === 0 && <p className="py-2 text-sm text-zinc-500">No snacks match your search.</p>}
                 </div>
               )}
             </section>

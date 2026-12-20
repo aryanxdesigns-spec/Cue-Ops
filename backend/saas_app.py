@@ -1340,8 +1340,7 @@ async def public_table_qr_status(raw_token: str):
         {"_id": 0, "id": 1, "start_time": 1, "duration_minutes": 1,
          "game_timer_enabled": 1, "timer_mode": 1, "timer_remaining_seconds": 1,
          "timer_started_at": 1, "is_paused": 1, "paused_seconds": 1,
-         "pause_started_at": 1, "test_time_multiplier": 1,
-         "game_billing_segments": 1},
+         "pause_started_at": 1},
         sort=[("start_time", -1)],
     )
     now = datetime.now(timezone.utc)
@@ -1351,32 +1350,31 @@ async def public_table_qr_status(raw_token: str):
         "status": ("paused" if session and session.get("is_paused") else "running") if session else ("maintenance" if table.get("status") == "maintenance" else "available"),
         "session_duration_seconds": None,
         "time_left_seconds": None,
-        "timer_rate": 1,
     }
     if session:
         try:
             started = datetime.fromisoformat(str(session.get("start_time")).replace("Z", "+00:00"))
             if started.tzinfo is None:
                 started = started.replace(tzinfo=timezone.utc)
-            multiplier = float(session.get("test_time_multiplier", 1) or 1)
-            payload["timer_rate"] = multiplier if session.get("game_timer_enabled") else 1
             if session.get("game_timer_enabled"):
-                # Use the same segment-based timer calculation as the main app.
                 elapsed = int(legacy_club_api._game_timer_segment_summary(session, now).get("duration_seconds") or 0)
             else:
                 elapsed = max(0, int((now - started).total_seconds()))
-                elapsed -= int(session.get("paused_seconds") or 0)
-                if session.get("is_paused") and session.get("pause_started_at"):
-                    paused_at = datetime.fromisoformat(str(session["pause_started_at"]).replace("Z", "+00:00"))
-                    if paused_at.tzinfo is None:
-                        paused_at = paused_at.replace(tzinfo=timezone.utc)
-                    elapsed -= max(0, int(legacy_club_api._dt_seconds_since(paused_at, now, multiplier)))
-                elapsed = max(0, int(elapsed))
+            if not session.get("game_timer_enabled") and session.get("is_paused") and session.get("pause_started_at"):
+                paused_at = datetime.fromisoformat(str(session["pause_started_at"]).replace("Z", "+00:00"))
+                if paused_at.tzinfo is None:
+                    paused_at = paused_at.replace(tzinfo=timezone.utc)
+                elapsed -= max(0, int((now - paused_at).total_seconds()))
+            if not session.get("game_timer_enabled"):
+                elapsed = max(0, elapsed - int(session.get("paused_seconds") or 0))
             payload["session_duration_seconds"] = elapsed
             if session.get("game_timer_enabled") and session.get("timer_mode") == "countdown":
                 remaining = max(0, int(session.get("timer_remaining_seconds") or 0))
                 if session.get("timer_started_at") and not session.get("is_paused"):
-                    remaining = max(0, remaining - int(legacy_club_api._dt_seconds_since(session["timer_started_at"], now, multiplier)))
+                    timer_started = datetime.fromisoformat(str(session["timer_started_at"]).replace("Z", "+00:00"))
+                    if timer_started.tzinfo is None:
+                        timer_started = timer_started.replace(tzinfo=timezone.utc)
+                    remaining = max(0, remaining - int((now - timer_started).total_seconds()))
                 payload["time_left_seconds"] = remaining
             elif int(session.get("duration_minutes") or 0) > 0:
                 payload["time_left_seconds"] = max(0, int(session["duration_minutes"]) * 60 - elapsed)
@@ -1489,6 +1487,9 @@ async def table_customer_session(authorization: str | None = Header(default=None
         "table_name": table.get("table_name"),
         "session_id": session["id"],
         "status": "running",
+        "customer_name": session.get("customer_name") or "",
+        "player_names": session.get("player_names") or [],
+        "player_count": int(session.get("player_count") or len(session.get("player_names") or []) or 0),
         "table_amount": round(table_amount, 2),
         "snacks_amount": round(snacks_amount, 2),
         "current_subtotal": round(current_total, 2),
