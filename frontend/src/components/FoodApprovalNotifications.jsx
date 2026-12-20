@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BellRing, Check, X, Clock3, ClipboardList, Eye } from "lucide-react";
 import api, { inr } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -20,6 +20,8 @@ export default function FoodApprovalNotifications() {
     }
   });
   const [listOpen, setListOpen] = useState(false);
+  // null means the first response is a baseline, not a new arrival.
+  const previousPendingKeysRef = useRef(null);
 
   // Restore the logged-in user's dismissed requests when the account changes.
   useEffect(() => {
@@ -45,6 +47,18 @@ export default function FoodApprovalNotifications() {
     try {
       const { data } = await api.get("/sessions/food-approvals/pending");
       const rows = Array.isArray(data) ? data : [];
+      const currentKeys = new Set(rows.map((item) => `${item.session_id}:${item.line_id}`));
+      const previousKeys = previousPendingKeysRef.current;
+
+      // Play once only for genuinely new pending food items. The initial fetch,
+      // focus refreshes and the 4-second polling refresh do not replay old orders.
+      if (previousKeys !== null) {
+        const newKeys = [...currentKeys].filter((key) => !previousKeys.has(key));
+        newKeys.forEach(() => {
+          window.dispatchEvent(new Event("cueops:play-kitchen-bell"));
+        });
+      }
+      previousPendingKeysRef.current = currentKeys;
       setPending(rows);
       // Remove stale dismissals after a request is accepted/rejected or otherwise disappears.
       const activeKeys = new Set(rows.map((item) => `${item.session_id}:${item.line_id}`));

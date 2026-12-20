@@ -139,6 +139,49 @@ export default function AppLayout() {
     return () => window.removeEventListener("cueops-unlock-timer-audio", unlockAudio);
   }, []);
 
+  // One-shot restaurant service bell for newly received kitchen food approvals.
+  // Shares the existing Timer Alerts enable/sound preferences.
+  const playKitchenBellSound = () => {
+    if (localStorage.getItem("cueops_timer_alerts_enabled") === "false") return;
+    if (localStorage.getItem("cueops_timer_alert_sound") === "false") return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    try {
+      if (!audioContextRef.current || audioContextRef.current.state === "closed") {
+        audioContextRef.current = new AudioContextClass();
+      }
+      const ctx = audioContextRef.current;
+      if (ctx.state !== "running") {
+        ctx.resume().catch(() => {});
+        return;
+      }
+
+      const startAt = ctx.currentTime;
+      // Short, bright bell tone with decaying harmonic partials.
+      [880, 1320, 1760].forEach((frequency, index) => {
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, startAt);
+        gain.gain.setValueAtTime(0.0001, startAt);
+        gain.gain.exponentialRampToValueAtTime(index === 0 ? 0.20 : 0.075, startAt + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.85);
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+        oscillator.start(startAt);
+        oscillator.stop(startAt + 0.9);
+      });
+    } catch (error) {
+      console.warn("Kitchen order bell could not play", error);
+    }
+  };
+
+  useEffect(() => {
+    const handleKitchenBell = () => playKitchenBellSound();
+    window.addEventListener("cueops:play-kitchen-bell", handleKitchenBell);
+    return () => window.removeEventListener("cueops:play-kitchen-bell", handleKitchenBell);
+  }, []);
+
   const playTimerAlertSound = () => {
     if (localStorage.getItem("cueops_timer_alerts_enabled") === "false") return;
     if (localStorage.getItem("cueops_timer_alert_sound") === "false") return;
