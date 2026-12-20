@@ -244,19 +244,17 @@ export default function Sessions() {
   const dismissedExhaustionIdRef = useRef(null);
   const navigate = useNavigate();
 
-  const load = async () => {
-    const [s, sn] = await Promise.all([
-      api.get("/sessions/active"),
-      api.get("/snacks"),
-    ]);
-    setSessions(s.data);
-    setSnacks(sn.data);
+  const activeSessionsRequestRef = useRef(null);
+
+  const applySessions = (rows) => {
+    const nextSessions = Array.isArray(rows) ? rows : [];
+    setSessions(nextSessions);
     setPendingTimerPrompts(
-      (s.data || []).filter(
+      nextSessions.filter(
         (x) => x.game_timer_enabled && x.timer_mode === "awaiting_decision",
       ),
     );
-    const exhausted = (s.data || []).find((x) =>
+    const exhausted = nextSessions.find((x) =>
       membershipsEnabled &&
       x.billing_type === "membership" &&
       x.game_type === "ps5" &&
@@ -271,18 +269,63 @@ export default function Sessions() {
     if (exhausted) setExhaustionTarget(exhausted);
     else {
       setExhaustionTarget(null);
-      if (!(s.data || []).some((x) => x.membership_exhausted)) {
+      if (!nextSessions.some((x) => x.membership_exhausted)) {
         dismissedExhaustionIdRef.current = null;
       }
     }
+    return nextSessions;
   };
+
+  const loadActiveSessions = () => {
+    if (activeSessionsRequestRef.current) return activeSessionsRequestRef.current;
+    const request = api.get("/sessions/active")
+      .then(({ data }) => applySessions(data))
+      .finally(() => {
+        if (activeSessionsRequestRef.current === request) {
+          activeSessionsRequestRef.current = null;
+        }
+      });
+    activeSessionsRequestRef.current = request;
+    return request;
+  };
+
+  // Full refresh is reserved for initial load and actions that can change
+  // snack stock. The background timer refreshes sessions only.
+  const load = async () => {
+    const [rows] = await Promise.all([
+      loadActiveSessions(),
+      api.get("/snacks").then(({ data }) => setSnacks(Array.isArray(data) ? data : [])),
+    ]);
+    return rows;
+  };
+
   useEffect(() => {
-    load();
-    const t1 = setInterval(load, 5000);
-    const t2 = setInterval(() => setTick((x) => x + 1), 1000);
+    let mounted = true;
+    const initialLoad = () => load().catch((error) => {
+      console.error("Sessions load failed:", error);
+    });
+    const refresh = () => {
+      if (!mounted || document.visibilityState !== "visible") return;
+      loadActiveSessions().catch((error) => {
+        console.error("Active sessions refresh failed:", error);
+      });
+    };
+
+    initialLoad();
+    const timer = window.setInterval(refresh, 10000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const tickTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setTick((x) => x + 1);
+    }, 1000);
+
     return () => {
-      clearInterval(t1);
-      clearInterval(t2);
+      mounted = false;
+      window.clearInterval(timer);
+      window.clearInterval(tickTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
 

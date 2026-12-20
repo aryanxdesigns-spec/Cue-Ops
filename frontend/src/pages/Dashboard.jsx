@@ -261,10 +261,10 @@ export default function Dashboard() {
         </div>
 
         {/* Quick actions share the header row on wide screens */}
-        <div className="flex flex-wrap justify-end gap-2 sm:gap-3 w-full xl:w-auto xl:shrink-0">
+        <div className="grid grid-cols-2 items-stretch gap-2 sm:gap-3 w-full xl:flex xl:flex-wrap xl:justify-end xl:w-auto xl:shrink-0">
           {canCreateFoodOrder && <button
             onClick={() => setShowAddFood(true)}
-            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="add-food-btn"
           >
             <UtensilsCrossed className="w-4 h-4 shrink-0" />
@@ -273,7 +273,7 @@ export default function Dashboard() {
 
           {canViewTables && canStartSession && <Link
             to="/tables?type=tables"
-            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="quick-start-table-btn"
           >
             <Play className="w-4 h-4 shrink-0" />
@@ -282,7 +282,7 @@ export default function Dashboard() {
 
           {canViewSessions && <Link
             to="/sessions"
-            className="w-auto min-w-[150px] sm:min-w-[170px] min-h-12 px-4 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
             data-testid="view-sessions-btn"
           >
             <Activity className="w-4 h-4 shrink-0" />

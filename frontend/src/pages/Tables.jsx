@@ -126,6 +126,7 @@ export default function Tables() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const hasLoadedRef = useRef(false);
+  const liveRefreshRef = useRef(false);
   const [pricing, setPricing] = useState(null);
   const [managedGames, setManagedGames] = useState([]);
   const [tableTypes, setTableTypes] = useState([]);
@@ -180,17 +181,41 @@ export default function Tables() {
     }
   };
 
+  const refreshLiveData = async () => {
+    if (liveRefreshRef.current || document.visibilityState !== "visible") return;
+    liveRefreshRef.current = true;
+    try {
+      const [t, s] = await Promise.all([
+        api.get("/tables"),
+        api.get("/sessions/active"),
+      ]);
+      setTables(Array.isArray(t.data) ? t.data : []);
+      setSessions(Array.isArray(s.data) ? s.data : []);
+    } catch (error) {
+      // Keep the last successful data during transient background failures.
+      console.warn("Tables live refresh failed:", error);
+    } finally {
+      liveRefreshRef.current = false;
+    }
+  };
+
   const retryLoad = async () => {
     if (!hasLoadedRef.current) setIsLoading(true);
     await load();
   };
 
   useEffect(() => {
-    load();
-    const tm = setInterval(() => {
-      load();
-    }, 10000);
-    return () => clearInterval(tm);
+    load().catch((error) => console.error("Tables initial load failed:", error));
+    const refresh = () => refreshLiveData();
+    const timer = window.setInterval(refresh, 10000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
 
   const sessionFor = (tableId) => sessions.find((s) => s.table_id === tableId);
@@ -324,7 +349,7 @@ export default function Tables() {
             rd_selected: Boolean(form.rd_selected),
             duration_minutes: Number(form.duration_minutes || 30),
             game_type: form.game_type,
-            billing_mode: form.billing_mode,
+            billing_mode: membershipsEnabled && form.billing_type === "membership" ? null : (form.billing_mode || null),
             billing_type: membershipsEnabled && form.billing_type === "membership" ? "membership" : "normal",
             membership_id: membershipsEnabled && form.billing_type === "membership" ? form.membership_id : null,
             happy_hours_decision: happyHoursDecision,
@@ -345,7 +370,7 @@ export default function Tables() {
           customer_name: form.customer_name,
           player_names: form.player_names || [],
           game_type: form.game_type,
-          billing_mode: form.billing_mode,
+          billing_mode: membershipsEnabled && form.billing_type === "membership" ? null : (form.billing_mode || null),
           billing_type: membershipsEnabled && form.billing_type === "membership" ? "membership" : "normal",
           membership_id: membershipsEnabled && form.billing_type === "membership" ? form.membership_id : null,
           player_count: Number(form.player_count || (form.billing_type === "membership" ? 1 : 2)),

@@ -6,11 +6,11 @@ import { lazy, Suspense } from "react";
 import AppLoadingScreen from "@/components/states/AppLoadingScreen";
 import PageState from "@/components/states/PageState";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Wrench, ShieldCheck, Clock3, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import api, { getStoredToken } from "@/lib/api";
+import api, { BACKEND_URL, getStoredToken } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import AppLayout from "@/components/AppLayout";
 import Login from "@/pages/Login";
@@ -29,6 +29,7 @@ const Reports = lazy(() => import("@/pages/Reports"));
 const ReportsLayout = lazy(() => import("@/pages/ReportsLayout"));
 const Expenses = lazy(() => import("@/pages/Expenses"));
 const Staff = lazy(() => import("@/pages/Staff"));
+const ActivityLog = lazy(() => import("@/pages/ActivityLog"));
 
 const Settings = lazy(() => import("@/pages/settings/Settings"));
 const ProfileSettings = lazy(() => import("@/pages/settings/ProfileSettings"));
@@ -75,6 +76,199 @@ const PS5Overview = lazy(() => import("@/pages/ps5/PS5Overview"));
 const PS5BookingPage = lazy(() => import("@/pages/ps5/PS5BookingPage"));
 const PS5Reservations = lazy(() => import("@/pages/ps5/PS5Reservations"));
 const PS5LiveSessions = lazy(() => import("@/pages/ps5/PS5LiveSessions"));
+
+function GlobalTimerAlerts() {
+  const { user, can } = useAuth();
+  const audioContextRef = useRef(null);
+
+  useEffect(() => {
+    const unlockAudio = async () => {
+      try {
+        const AudioContextClass =
+          window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (
+          !audioContextRef.current ||
+          audioContextRef.current.state === "closed"
+        ) {
+          audioContextRef.current = new AudioContextClass();
+        }
+        if (audioContextRef.current.state !== "running")
+          await audioContextRef.current.resume();
+      } catch (error) {
+        console.warn("Could not unlock timer alert audio", error);
+      }
+    };
+    window.addEventListener("cueops-unlock-timer-audio", unlockAudio);
+    return () =>
+      window.removeEventListener("cueops-unlock-timer-audio", unlockAudio);
+  }, []);
+
+  const playTimerAlertSound = () => {
+    if (localStorage.getItem("cueops_timer_alerts_enabled") === "false") return;
+    if (localStorage.getItem("cueops_timer_alert_sound") === "false") return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    try {
+      if (
+        !audioContextRef.current ||
+        audioContextRef.current.state === "closed"
+      ) {
+        audioContextRef.current = new AudioContextClass();
+      }
+      const ctx = audioContextRef.current;
+      if (ctx.state !== "running") {
+        ctx.resume().catch(() => {});
+        return;
+      }
+      const startAt = ctx.currentTime;
+      [0, 0.22, 0.44].forEach((offset) => {
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, startAt + offset);
+        gain.gain.exponentialRampToValueAtTime(0.18, startAt + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, startAt + offset + 0.17);
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+        oscillator.start(startAt + offset);
+        oscillator.stop(startAt + offset + 0.18);
+      });
+    } catch (error) {
+      console.warn("Timer alert sound could not play", error);
+    }
+  };
+
+  // Realtime listener: timer warnings and session-ended alerts are pushed by
+  // the backend to every authorized device. No periodic HTTP polling is used.
+  useEffect(() => {
+    if (!user?.id || !can("view_sessions")) return undefined;
+
+    let alive = true;
+    let socket = null;
+    let reconnectTimer = null;
+    let reconnectDelay = 1000;
+
+    const showDesktopNotification = (title, body, tag) => {
+      if (
+        localStorage.getItem("cueops_timer_alert_desktop") === "true" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          const notification = new Notification(title, {
+            body,
+            tag,
+            renotify: false,
+            requireInteraction: true,
+          });
+          notification.onclick = () => {
+            window.focus();
+            notification.close();
+          };
+        } catch (error) {
+          console.warn("Desktop alert could not be shown", error);
+        }
+      }
+    };
+
+    const handleAlert = (message) => {
+      const alert = message?.alert;
+      if (!alert) return;
+
+      if (message.type === "timer_warning") {
+        if (localStorage.getItem("cueops_timer_alerts_enabled") === "false")
+          return;
+        const stableId = alert.timer_block_id || alert.id;
+        const seenKey = `cueops_seen_timer_alert_${stableId}`;
+        if (stableId && localStorage.getItem(seenKey) === "true") return;
+        if (stableId) localStorage.setItem(seenKey, "true");
+
+        const title = `Timer Alert – ${alert.remaining_display} remaining`;
+        const body = [
+          `Game: ${alert.game_type}`,
+          `Table: ${alert.table_number}`,
+          `Frame: ${alert.frame_number || "—"}`,
+          `Remaining: ${alert.remaining_display}`,
+          "",
+          "Please inform the customer.",
+        ].join("\n");
+        toast.warning(title, { description: body, duration: 15000 });
+        showDesktopNotification(title, body, `cueops-timer-${stableId}`);
+        playTimerAlertSound();
+        return;
+      }
+
+      if (message.type === "session_ended") {
+        const stableId = alert.session_id || alert.id;
+        const seenKey = `cueops_seen_session_end_${stableId}`;
+        if (stableId && localStorage.getItem(seenKey) === "true") return;
+        if (stableId) localStorage.setItem(seenKey, "true");
+
+        const title = `Session Ended – ${alert.game_type || "Session"}`;
+        const body = [
+          `Table: ${alert.table_number}`,
+          `Customer: ${alert.customer_name}`,
+          `Total: ₹${Number(alert.grand_total || 0).toLocaleString("en-IN")}`,
+        ].join("\n");
+        toast.success(title, { description: body, duration: 15000 });
+        showDesktopNotification(
+          title,
+          body,
+          `cueops-session-ended-${stableId}`,
+        );
+      }
+    };
+
+    const connect = () => {
+      if (!alive) return;
+      const token = getStoredToken();
+      if (!token) return;
+
+      const wsUrl = new URL("/api/ws/alerts", BACKEND_URL);
+      wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+
+      socket = new WebSocket(wsUrl.toString());
+      socket.onopen = () => {
+        reconnectDelay = 1000;
+        socket?.send(JSON.stringify({ type: "authenticate", token }));
+      };
+      socket.onmessage = (event) => {
+        try {
+          handleAlert(JSON.parse(event.data));
+        } catch (error) {
+          console.warn("Invalid realtime alert payload", error);
+        }
+      };
+      socket.onerror = () => socket?.close();
+      socket.onclose = (event) => {
+        if (!alive || event.code === 4401 || event.code === 4403) return;
+        reconnectTimer = window.setTimeout(connect, reconnectDelay);
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+      };
+    };
+
+    const handleOnline = () => {
+      if (socket?.readyState === WebSocket.CLOSED) {
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        connect();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    connect();
+
+    return () => {
+      alive = false;
+      window.removeEventListener("online", handleOnline);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
+    };
+  }, [user?.id, can]);
+
+  return null;
+}
 
 function CafeDefaultRedirect() {
   const { can } = useAuth();
@@ -397,6 +591,7 @@ export default function App() {
         <Toaster theme={toastTheme} position="top-right" richColors closeButton />
         <SpeedInsights />
         <MaintenanceGate>
+          <GlobalTimerAlerts />
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
             <Route path="/login" element={<Login />} />
@@ -488,6 +683,15 @@ export default function App() {
                 element={
                   <Protected perm="view_staff">
                     <Staff />
+                  </Protected>
+                }
+              />
+
+              <Route
+                path="/activity-log"
+                element={
+                  <Protected perm="view_activity_log">
+                    <ActivityLog />
                   </Protected>
                 }
               />

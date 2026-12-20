@@ -127,6 +127,7 @@ const PERMISSION_KEYS = [
   "view_settings",
   "view_credit",
   "view_staff",
+  "view_activity_log",
 
   "tables_create",
   "tables_edit",

@@ -21,6 +21,7 @@ const BACKEND_URL = isLocal
     : process.env.REACT_APP_BACKEND_URL || "https://cueops.up.railway.app";
 
 export const API = `${BACKEND_URL}/api`;
+export { BACKEND_URL };
 
 const DEVICE_ID_KEY = "cueops_device_id";
 
@@ -48,6 +49,37 @@ const api = axios.create({ baseURL: API });
 export const getStoredToken = () =>
   localStorage.getItem("snk_token") ||
   sessionStorage.getItem("snk_token");
+
+// Share identical GET requests while they are in flight. This prevents two
+// mounted components from issuing duplicate reads for the same resource.
+// Completed responses are not cached: callers always get fresh data next time.
+const inFlightGetRequests = new Map();
+const axiosGet = api.get.bind(api);
+api.get = (url, config = {}) => {
+  // Requests with cancellation are intentionally left untouched because they
+  // have caller-specific cancellation lifecycles.
+  if (config.signal || config.cancelToken) return axiosGet(url, config);
+
+  let paramsKey = "";
+  try {
+    paramsKey = JSON.stringify(config.params || {});
+  } catch {
+    return axiosGet(url, config);
+  }
+
+  const token = getStoredToken() || "";
+  const key = `${String(url)}|${paramsKey}|${token}`;
+  const existing = inFlightGetRequests.get(key);
+  if (existing) return existing;
+
+  const request = axiosGet(url, config).finally(() => {
+    if (inFlightGetRequests.get(key) === request) {
+      inFlightGetRequests.delete(key);
+    }
+  });
+  inFlightGetRequests.set(key, request);
+  return request;
+};
 
 export const clearStoredToken = () => {
   localStorage.removeItem("snk_token");

@@ -405,6 +405,13 @@ async def _sync_game_timer(session, now=None):
             }
             await db.sessions.update_one({"id": session["id"], "status": "active"}, {"$set": updates})
             session.update(updates)
+            table_label = session.get("table_number") or session.get("table_name") or session.get("table_id") or "Unknown table"
+            await record_activity(
+                {"id": "system-timer", "name": "System", "role": "system"},
+                "session.timer_expired", "sessions",
+                f"Game timer expired on {table_label}",
+                {"record_type": "session", "record_id": session.get("id"), "table_id": session.get("table_id"), "table_name": table_label, "new": {"timer_mode": "awaiting_decision", "timer_remaining_seconds": 0}},
+            )
         # Keep the persisted remaining value paired with the original timer_started_at.
         # The client and server both derive the live remainder from that same anchor.
     return session
@@ -1125,6 +1132,7 @@ DEFAULT_STAFF_PERMISSIONS = {
     "view_settings": True,
     "view_credit": True,
     "view_staff": False,  # Staff management remains admin-only.
+    "view_activity_log": False,
 
     # Tables
     "tables_create": False,
@@ -1383,6 +1391,7 @@ async def update_developer_timing(body: DeveloperTimingUpdate, user=Depends(requ
         {"$set": {"key": "developer_timing", "value": value, "updated_at": iso(now_utc()), "updated_by": user.get("id")}},
         upsert=True,
     )
+    await _record_endpoint_activity(user, "settings.developer_timing_updated", "settings", "Updated developer timing settings", locals())
     return {"ok": True, **value}
 
 
@@ -1413,6 +1422,7 @@ async def update_game_pricing(body: GamePricingUpdate, user=Depends(require_perm
         "rd_price": float(p["rd_price"]),
     }
     await db.settings.update_one({"key": "game_pricing"}, {"$set": {"key": "game_pricing", "value": normalized, "updated_at": iso(now_utc()), "updated_by": user["id"]}}, upsert=True)
+    await _record_endpoint_activity(user, "settings.game_pricing_updated", "settings", "Updated game pricing", locals())
     return normalized
 
 
@@ -1582,6 +1592,7 @@ async def create_happy_hours(
         "updated_by": user["id"],
     })
     await db.happy_hours.insert_one(package.copy())
+    await _record_endpoint_activity(user, "happy_hours.created", "settings", "Created Happy Hours package", locals())
     return package
 
 
@@ -1608,6 +1619,7 @@ async def update_happy_hours(
         "updated_by": user["id"],
     })
     await db.happy_hours.update_one({"id": package_id}, {"$set": updates})
+    await _record_endpoint_activity(user, "happy_hours.updated", "settings", "Updated Happy Hours package", locals())
     return {**existing, **updates, "id": package_id}
 
 
@@ -1619,6 +1631,7 @@ async def delete_happy_hours(
     result = await db.happy_hours.delete_one({"id": package_id})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Happy Hours package not found")
+    await _record_endpoint_activity(user, "happy_hours.deleted", "settings", "Deleted Happy Hours package", locals())
     return {"message": "Happy Hours package deleted", "id": package_id}
 
 
@@ -1654,6 +1667,7 @@ async def create_game(
     # to the response document.
     await db.games.insert_one(game.copy())
 
+    await _record_endpoint_activity(user, "game.created", "settings", "Created game", locals())
     return game
 
 
@@ -1668,6 +1682,7 @@ async def update_game(game_id: str, payload: dict = Body(...), user=Depends(requ
         raise HTTPException(status_code=409, detail="A game with this name already exists")
     game.update({"updated_at": iso(now_utc()), "updated_by": user["id"]})
     await db.games.update_one({"id": game_id}, {"$set": game})
+    await _record_endpoint_activity(user, "game.updated", "settings", "Updated game", locals())
     return {**existing, **game, "id": game_id}
 
 
@@ -1723,6 +1738,7 @@ async def delete_or_deactivate_game(game_id: str, user=Depends(require_permissio
         }
 
     await db.games.delete_one({"id": game_id})
+    await _record_endpoint_activity(user, "game.deleted_or_deactivated", "settings", "Deleted or deactivated game", locals())
     return {"ok": True, "id": game_id, "action": "deleted", "status": "deleted"}
 
 
@@ -1780,6 +1796,7 @@ async def login(req: LoginReq, request: Request):
         user["email"],
         user["role"]
     )
+    await record_activity(user, "auth.login", "staff", f'{user.get("name") or user.get("email")} logged in')
 
     return {
         "access_token": token,
@@ -1925,6 +1942,7 @@ async def forgot_password(req: ForgotPasswordReq, request: Request):
     except Exception:
         logger.exception("Mailjet password reset email failed")
 
+    await record_activity({"id": "system", "name": "System", "role": "system"}, "auth.password_reset_requested", "staff", "Password reset requested", {"email": email})
     return generic_response
 
 
@@ -1966,8 +1984,145 @@ async def reset_password(req: ResetPasswordReq):
 
     await db.password_reset_tokens.delete_one({"_id": reset_record["_id"]})
     USER_CACHE.pop(reset_record["user_id"], None)
+    await record_activity({"id": "system", "name": "System", "role": "system"}, "auth.password_reset_completed", "staff", "Password reset completed", {"target_user_id": reset_record["user_id"]})
 
     return {"message": "Password updated successfully."}
+
+
+# ---- Activity Log (tenant-scoped, append-only records) ----
+async def record_activity(user: dict, action: str, category: str, description: str, details: dict | None = None):
+    """Write an audit event using the authenticated actor, never client-supplied identity."""
+    event = {
+        "id": str(uuid.uuid4()),
+        "actor_id": str((user or {}).get("id") or ""),
+        "actor_name": str((user or {}).get("name") or (user or {}).get("email") or "Unknown user"),
+        "actor_role": str((user or {}).get("role") or "staff"),
+        "action": str(action)[:100],
+        "category": str(category)[:60],
+        "description": str(description)[:500],
+        "details": details if isinstance(details, dict) else {},
+        "created_at": now_utc(),
+    }
+    await db.activity_logs.insert_one(event)
+    return event
+
+
+def _audit_safe_value(value, depth=0):
+    """Convert audit details to bounded, JSON/BSON-safe values and remove secrets."""
+    if depth > 5:
+        return "[truncated]"
+    secret_words = ("password", "token", "secret", "pin", "otp", "authorization", "credential", "hash", "api_key", "encryption_key")
+    if isinstance(value, dict):
+        cleaned = {}
+        for key, item in list(value.items())[:80]:
+            key_text = str(key)
+            if any(word in key_text.casefold() for word in secret_words):
+                cleaned[key_text] = "[redacted]"
+            elif key_text in {"_id"}:
+                continue
+            else:
+                cleaned[key_text] = _audit_safe_value(item, depth + 1)
+        return cleaned
+    if isinstance(value, (list, tuple)):
+        return [_audit_safe_value(item, depth + 1) for item in value[:100]]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value[:500] if isinstance(value, str) else value
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return str(value)[:200]
+
+
+async def _record_endpoint_activity(user, action, category, description, context):
+    """Fallback event for successful mutation endpoints; explicit domain events take precedence."""
+    context = context if isinstance(context, dict) else {}
+    details = {}
+    for key in ("body", "payload", "booking", "order", "updated", "game", "package", "customer", "member", "membership", "table", "station", "expense", "doc", "target", "update", "value", "result"):
+        if key in context:
+            value = context[key]
+            if hasattr(value, "model_dump"):
+                value = value.model_dump(exclude_unset=True)
+            elif hasattr(value, "dict") and callable(value.dict):
+                value = value.dict(exclude_unset=True)
+            details[key] = _audit_safe_value(value)
+    for key in ("booking_id", "order_id", "session_id", "table_id", "game_id", "package_id", "customer_id", "user_id", "tv_id", "type_id", "alert_id", "rec_id"):
+        if context.get(key) is not None:
+            details[key] = str(context[key])[:120]
+    await record_activity(user or {"id": "system", "name": "System", "role": "system"}, action, category, description, details)
+
+
+@api.get("/activity-log")
+async def list_activity_log(
+    page: int = Query(1, ge=1),
+    limit: int = Query(30, ge=1, le=100),
+    category: str | None = Query(None, max_length=60),
+    actor_id: str | None = Query(None, max_length=100),
+    search: str | None = Query(None, max_length=120),
+    start_date: str | None = Query(None),
+    end_date: str | None = Query(None),
+    user=Depends(require_permission("view_activity_log")),
+):
+    query = {}
+    if category and category != "all":
+        query["category"] = category
+    if actor_id and actor_id != "all":
+        query["actor_id"] = actor_id
+    created = {}
+    for raw, bound in ((start_date, "$gte"), (end_date, "$lte")):
+        if raw:
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                created[bound] = parsed.astimezone(timezone.utc)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid activity log date filter")
+    if created:
+        query["created_at"] = created
+    if search:
+        escaped = re.escape(search.strip())
+        query["$or"] = [
+            {"actor_name": {"$regex": escaped, "$options": "i"}},
+            {"actor_role": {"$regex": escaped, "$options": "i"}},
+            {"description": {"$regex": escaped, "$options": "i"}},
+            {"action": {"$regex": escaped, "$options": "i"}},
+            {"details": {"$regex": escaped, "$options": "i"}},
+        ]
+    total = await db.activity_logs.count_documents(query)
+    items = await db.activity_logs.find(query, {"_id": 0}).sort("created_at", -1).skip((page - 1) * limit).limit(limit).to_list(limit)
+    return {"items": items, "total": total, "page": page, "limit": limit, "pages": (total + limit - 1) // limit}
+
+
+@api.get("/activity-log/actors")
+async def activity_log_actors(user=Depends(require_permission("view_activity_log"))):
+    # Include every current club user, even if they have not generated an
+    # activity record yet. Add historical/system actors from the audit stream.
+    users = await db.users.find({}, {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1}).to_list(1000)
+    actors = {}
+    for item in users:
+        actor_id = str(item.get("id") or "")
+        if actor_id:
+            actors[actor_id] = {
+                "id": actor_id,
+                "name": item.get("name") or item.get("email") or "Unknown user",
+                "role": item.get("role") or "staff",
+            }
+    rows = await db.activity_logs.aggregate([
+        {"$group": {
+            "_id": "$actor_id",
+            "name": {"$first": "$actor_name"},
+            "role": {"$first": "$actor_role"},
+        }},
+        {"$sort": {"name": 1}}, {"$limit": 500},
+    ]).to_list(500)
+    for row in rows:
+        actor_id = str(row.get("_id") or "")
+        if actor_id and actor_id not in actors:
+            actors[actor_id] = {
+                "id": actor_id,
+                "name": row.get("name") or "Unknown user",
+                "role": row.get("role") or "system",
+            }
+    return sorted(actors.values(), key=lambda item: str(item.get("name") or "").casefold())
 
 
 @api.get("/auth/me")
@@ -1980,6 +2135,7 @@ async def me(user=Depends(get_current_user)):
 
 @api.post("/auth/logout")
 async def logout(user=Depends(get_current_user)):
+    await record_activity(user, "auth.logout", "staff", f"{user.get('name') or user.get('email') or 'User'} logged out")
     return {"ok": True}
 
 # ---- Users (admin) ----
@@ -2091,6 +2247,7 @@ async def update_my_profile(body: SelfProfileUpdate, user=Depends(get_current_us
         updated["permissions"] = normalize_permissions(updated.get("permissions"))
     if SAAS_MODE:
         updated["club_id"] = user.get("club_id")
+    await _record_endpoint_activity(user, "profile.updated", "staff", "Updated own profile", locals())
     return updated
 
 
@@ -2107,6 +2264,7 @@ async def change_my_password(body: ChangePasswordRequest, user=Depends(get_curre
         {"$set": {"password_hash": hash_password(body.new_password), "updated_at": iso(now_utc())}},
     )
     _invalidate_user_cache(user["id"])
+    await _record_endpoint_activity(user, "auth.password_changed", "staff", "Changed own password", locals())
     return {"ok": True, "message": "Password changed successfully"}
 
 
@@ -2134,6 +2292,7 @@ async def update_my_preferences(body: UserPreferencesUpdate, user=Depends(get_cu
         {"$set": {"key": "user_preferences", "user_id": user["id"], "value": value, "updated_at": iso(now_utc())}},
         upsert=True,
     )
+    await _record_endpoint_activity(user, "settings.preferences_updated", "settings", "Updated personal preferences", locals())
     return value
 
 @api.put("/users/{user_id}/password")
@@ -2143,6 +2302,7 @@ async def admin_reset_password(user_id: str, body: PasswordResetAdmin, user=Depe
         raise HTTPException(status_code=404, detail="User not found")
     validate_password_strength(body.password)
     await db.users.update_one({"id": user_id}, {"$set": {"password_hash": hash_password(body.password)}})
+    await _record_endpoint_activity(user, "staff.password_reset", "staff", "Reset staff password", locals())
     return {"ok": True, "message": f"Password reset for {target['email']}"}
 
 @api.put("/users/{user_id}/name")
@@ -2161,6 +2321,7 @@ async def update_user_name(user_id: str, body: UserNameUpdate, user=Depends(requ
     _invalidate_user_cache(user_id)
     target["name"] = name
     target["updated_at"] = iso(now_utc())
+    await _record_endpoint_activity(user, "staff.name_updated", "staff", "Updated user name", locals())
     return target
 
 
@@ -2183,6 +2344,7 @@ async def create_user(body: UserIn, user=Depends(require_admin)):
         "created_at": iso(now_utc()),
     }
     await db.users.insert_one(new_user.copy())
+    await record_activity(user, "staff.created", "staff", f"Created staff account {new_user['name']}", {"target_user_id": new_user["id"]})
     try:
         await _sync_saas_login_identity(new_user)
     except Exception:
@@ -2203,6 +2365,7 @@ async def update_permissions(user_id: str, body: PermissionsUpdate, user=Depends
     print("NEW PERMISSIONS:", perms)
     print("=" * 50)
     await db.users.update_one({"id": user_id}, {"$set": {"permissions": perms}})
+    await record_activity(user, "staff.permissions_updated", "staff", f"Updated permissions for {target.get('name') or target.get('email')}", {"target_user_id": user_id, "permissions": perms})
     _invalidate_user_cache(user_id)
     target["permissions"] = perms
     target.pop("password_hash", None)
@@ -2226,6 +2389,7 @@ async def delete_user(user_id: str, user=Depends(require_admin)):
         return {"deleted": 0}
     await _deactivate_saas_login_identity(target)
     res = await db.users.delete_one({"id": user_id})
+    await record_activity(user, "staff.deleted", "staff", f"Deleted staff account {target.get('email')}", {"target_user_id": user_id})
     _invalidate_user_cache(user_id)
     return {"deleted": res.deleted_count}
 
@@ -2349,10 +2513,18 @@ async def _ps5_mark_no_shows(now=None):
             {"_id": 1}
         )
         if not started:
-            await db.ps5_bookings.update_one(
+            result = await db.ps5_bookings.update_one(
                 {"id": booking["id"], "status": "confirmed"},
                 {"$set": {"status": "no_show", "no_show_at": iso(now)}}
             )
+            if result.modified_count:
+                table_label = booking.get("table_number") or booking.get("table_name") or booking.get("table_id") or "Unassigned station"
+                await record_activity(
+                    {"id": "system-ps5-no-show", "name": "System", "role": "system"},
+                    "ps5_booking.no_show", "bookings",
+                    f"Marked PS5 booking for {booking.get('customer_name') or 'customer'} on {table_label} as no-show",
+                    {"record_type": "ps5_booking", "record_id": booking.get("id"), "table_id": booking.get("table_id"), "table_name": table_label, "old": {"status": "confirmed"}, "new": {"status": "no_show"}},
+                )
 
 
 @api.get("/booking-games")
@@ -2553,6 +2725,7 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
         "created_by": user["id"], "created_by_name": user.get("name", ""),
     }
     await _insert_booking_with_station_lock(booking)
+    await _record_endpoint_activity(user, "booking.created", "bookings", "Created booking", locals())
     return booking
 
 
@@ -2568,6 +2741,7 @@ async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
     result = await db.ps5_bookings.update_one({"id": booking_id, "status": "confirmed"}, {"$set": {"status": "cancelled", "cancelled_at": iso(now_utc()), "cancelled_by": user["id"]}})
     if result.modified_count == 0:
         raise HTTPException(status_code=409, detail="Booking was already changed")
+    await _record_endpoint_activity(user, "booking.cancelled", "bookings", "Cancelled booking", locals())
     return {"ok": True, "message": "Booking cancelled"}
 
 
@@ -2730,6 +2904,7 @@ async def create_ps5_booking(body: PS5BookingCreate, user=Depends(require_permis
         "created_by_name": user.get("name", ""),
     }
     await _insert_booking_with_station_lock(booking)
+    await _record_endpoint_activity(user, "ps5_booking.created", "bookings", "Created PS5 booking", locals())
     return booking
 
 
@@ -2751,6 +2926,7 @@ async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("p
     )
     if result.modified_count == 0:
         raise HTTPException(status_code=409, detail="Booking was already changed")
+    await _record_endpoint_activity(user, "ps5_booking.cancelled", "bookings", "Cancelled PS5 booking", locals())
     return {"ok": True, "message": "PS5 booking cancelled"}
 
 
@@ -2832,6 +3008,7 @@ async def create_table_type(
     }
 
     await db.table_types.insert_one(doc.copy())
+    await _record_endpoint_activity(user, "table_type.created", "tables", "Created table type", locals())
     return doc
 
 
@@ -2929,6 +3106,7 @@ async def update_table_type(
             {"$set": update}
         )
 
+    await _record_endpoint_activity(user, "table_type.updated", "tables", "Updated table type", locals())
     return await db.table_types.find_one(
         {"id": type_id},
         {"_id": 0}
@@ -2945,6 +3123,7 @@ async def deactivate_table_type(type_id: str, user=Depends(require_permission("s
         await db.table_types.update_one({"id": type_id}, {"$set": {"status": "inactive"}})
         return {"ok": True, "status": "inactive"}
     await db.table_types.delete_one({"id": type_id})
+    await _record_endpoint_activity(user, "table_type.deactivated", "tables", "Deactivated table type", locals())
     return {"ok": True, "deleted": True}
 
 @api.get("/tables")
@@ -3059,6 +3238,10 @@ async def create_table(body: TableIn, user=Depends(require_permission("tables_cr
         t["qr_public_token"] = qr_token
         t["qr_enabled"] = True
     await db.tables.insert_one(t.copy())
+    await record_activity(user, "table.created", "tables", f'Created table {t["table_number"]} — {t["table_name"]}', {
+        "record_type": "table", "record_id": t["id"], "table_number": t["table_number"],
+        "new": {k: v for k, v in t.items() if k not in {"qr_public_token"}},
+    })
     return {k: v for k, v in t.items() if k != "_id"}
 
 @api.patch("/tables/{table_id}/qr")
@@ -3066,9 +3249,11 @@ async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=D
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
         raise HTTPException(status_code=400, detail="QR enabled must be true or false")
+    before = await db.tables.find_one({"id": table_id}, {"_id": 0, "table_number": 1, "table_name": 1, "qr_enabled": 1})
     result = await db.tables.update_one({"id": table_id}, {"$set": {"qr_enabled": enabled}})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
+    await record_activity(user, "table.qr_updated", "tables", f'Changed QR ordering for table {(before or {}).get("table_number", table_id)}', {"record_type":"table", "record_id":table_id, "old":{"qr_enabled":(before or {}).get("qr_enabled")}, "new":{"qr_enabled":enabled}})
     return {"ok": True, "enabled": enabled}
 
 
@@ -3096,6 +3281,7 @@ async def regenerate_table_qr(table_id: str, user=Depends(require_permission("ta
             "status": "active", "created_at": now_utc(),
         })
     await db.tables.update_one({"id": table_id}, {"$set": {"qr_public_token": new_token, "qr_enabled": True}})
+    await record_activity(user, "table.qr_regenerated", "tables", f'Regenerated QR code for table {table.get("table_number", table_id)}', {"record_type":"table", "record_id":table_id, "new":{"qr_enabled":True, "qr_token_regenerated":True}})
     return {"ok": True, "qr_public_token": new_token, "qr_enabled": True}
 
 
@@ -3131,6 +3317,7 @@ async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission
         "created_at": iso(now_utc()),
     }
     await db.tables.insert_one(station.copy())
+    await record_activity(user, "ps5_station.created", "bookings", f'Created PS5 station {table_number} — {table_name}', {"record_type":"ps5_station", "record_id":station["id"], "new":station})
     return station
 
 
@@ -3190,6 +3377,7 @@ async def update_ps5_station(
 
     await db.tables.update_one({"id": station_id}, {"$set": update})
     updated = await db.tables.find_one({"id": station_id}, {"_id": 0})
+    await record_activity(user, "ps5_station.updated", "bookings", f'Updated PS5 station {updated.get("table_number", station_id)}', {"record_type":"ps5_station", "record_id":station_id, "old":station, "new":updated})
     return updated
 
 
@@ -3225,6 +3413,7 @@ async def update_table(table_id: str, body: TableUpdate, user=Depends(require_pe
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Table not found")
     t = await db.tables.find_one({"id": table_id}, {"_id": 0})
+    await record_activity(user, "table.updated", "tables", f'Updated table {t.get("table_number", table_id)} — {t.get("table_name", "")}', {"record_type":"table", "record_id":table_id, "old":{k:v for k,v in existing.items() if k != "qr_public_token"}, "new":{k:v for k,v in t.items() if k != "qr_public_token"}})
     return t
 
 @api.delete("/tables/{table_id}")
@@ -3252,6 +3441,8 @@ async def delete_table(table_id: str, user=Depends(get_current_user)):
             raise HTTPException(status_code=409, detail="Cancel its future confirmed bookings before deleting this PS5 station")
 
     res = await db.tables.delete_one({"id": table_id})
+    if res.deleted_count:
+        await record_activity(user, "table.deleted", "tables", f'Deleted table {table.get("table_number", table_id)} — {table.get("table_name", "")}', {"record_type":"table", "record_id":table_id, "old":table})
     return {"deleted": res.deleted_count}
 
 # ---- Categories ----
@@ -3282,7 +3473,7 @@ async def create_category(body: CategoryIn, user=Depends(require_permission("sna
     }
 
     await db.categories.insert_one(category.copy())
-
+    await record_activity(user, "snack_category.created", "food", f'Created snack category {name}', {"record_type":"snack_category", "record_id":category["id"], "new":category})
     return category
 
 
@@ -3321,7 +3512,9 @@ async def update_category(
             {"$set": {"category": name}}
         )
 
-    return await db.categories.find_one({"id": category_id}, {"_id": 0})
+    updated_category = await db.categories.find_one({"id": category_id}, {"_id": 0})
+    await record_activity(user, "snack_category.updated", "food", f'Renamed snack category {old_name} to {name}', {"record_type":"snack_category", "record_id":category_id, "old":{"name":old_name}, "new":updated_category})
+    return updated_category
 
 
 @api.delete("/categories/{category_id}")
@@ -3341,6 +3534,8 @@ async def delete_category(
         )
 
     result = await db.categories.delete_one({"id": category_id})
+    if result.deleted_count:
+        await record_activity(user, "snack_category.deleted", "food", f'Deleted snack category {category["name"]}', {"record_type":"snack_category", "record_id":category_id, "old":category})
     return {"deleted": result.deleted_count}
 
 # ---- Snacks ----
@@ -3358,6 +3553,7 @@ async def list_snacks(user=Depends(require_permission("view_snacks"))):
 async def create_snack(body: SnackIn, user=Depends(require_permission("snacks_create"))):
     s = {"id": str(uuid.uuid4()), **body.model_dump(), "created_at": iso(now_utc())}
     await db.snacks.insert_one(s.copy())
+    await record_activity(user, "snack.created", "food", f'Added snack {s.get("name", "")}', {"record_type":"snack", "record_id":s["id"], "new":s})
     return {k: v for k, v in s.items() if k != "_id"}
 
 @api.put("/snacks/{snack_id}")
@@ -3365,15 +3561,20 @@ async def update_snack(snack_id: str, body: SnackUpdate, user=Depends(require_pe
     update = {k: v for k, v in body.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(status_code=400, detail="No fields to update")
+    before = await db.snacks.find_one({"id": snack_id}, {"_id": 0})
     res = await db.snacks.update_one({"id": snack_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Snack not found")
     s = await db.snacks.find_one({"id": snack_id}, {"_id": 0})
+    await record_activity(user, "snack.updated", "food", f'Updated snack {s.get("name", snack_id)}', {"record_type":"snack", "record_id":snack_id, "old":before, "new":s})
     return s
 
 @api.delete("/snacks/{snack_id}")
 async def delete_snack(snack_id: str, user=Depends(require_permission("snacks_delete"))):
+    before = await db.snacks.find_one({"id": snack_id}, {"_id": 0})
     res = await db.snacks.delete_one({"id": snack_id})
+    if res.deleted_count:
+        await record_activity(user, "snack.deleted", "food", f'Deleted snack {(before or {}).get("name", snack_id)}', {"record_type":"snack", "record_id":snack_id, "old":before})
     return {"deleted": res.deleted_count}
 
 
@@ -3588,6 +3789,7 @@ async def create_live_tv(body: LiveTVConfigIn, request: Request, user=Depends(re
             await db.live_tvs.delete_one({"id": tv_id})
             raise
 
+    await _record_endpoint_activity(user, "live_tv.created", "settings", "Created Live TV channel", locals())
     return {
         "id": tv_id,
         "tv_number": tv_number,
@@ -3612,6 +3814,7 @@ async def update_live_tv(tv_id: str, body: LiveTVConfigIn, user=Depends(require_
     )
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="TV configuration not found")
+    await _record_endpoint_activity(user, "live_tv.updated", "settings", "Updated Live TV channel", locals())
     return {"ok": True, "updated": True}
 
 
@@ -3631,6 +3834,7 @@ async def delete_live_tv(tv_id: str, user=Depends(require_permission("settings_u
             {"token_hash": token_hash},
             {"$set": {"status": "revoked", "revoked_at": now_utc()}},
         )
+    await _record_endpoint_activity(user, "live_tv.deleted", "settings", "Deleted Live TV channel", locals())
     return {"ok": True, "deleted": True}
 
 
@@ -3668,6 +3872,7 @@ async def rotate_live_tv_link(tv_id: str, request: Request, user=Depends(require
         {"id": tv_id},
         {"$set": {"public_token": raw_token, "public_url": public_url, "updated_at": iso(now_utc())}},
     )
+    await _record_endpoint_activity(user, "live_tv.link_rotated", "settings", "Rotated Live TV link", locals())
     return {"id": tv_id, "public_url": public_url}
 
 
@@ -4087,6 +4292,7 @@ async def create_food_order(
                 )
             raise
 
+    await record_activity(user, "food_order.created", "food", f'Created food order {order["id"]} for {order.get("customer_name") or "Walk-in"}', {"record_type":"food_order", "record_id":order["id"], "new":{k:v for k,v in order.items() if k not in {"credit_reference"}}})
     return order
 
 def _session_snacks_billable_amount(snacks):
@@ -4107,6 +4313,27 @@ async def _session_with_details(s):
     s["table"] = table
     s["snacks_total"] = _session_snacks_billable_amount(s.get("snacks", []))
     return s
+
+
+async def _activity_table_label(session: dict) -> str:
+    """Return a human-readable table label for audit descriptions, never a session UUID."""
+    session = session or {}
+    table = session.get("table") if isinstance(session.get("table"), dict) else None
+    if not table and session.get("table_id"):
+        table = await db.tables.find_one(
+            {"id": session["table_id"]},
+            {"_id": 0, "table_number": 1, "table_name": 1, "name": 1},
+        )
+    table = table or {}
+    number = table.get("table_number") or session.get("table_number")
+    name = table.get("table_name") or table.get("name")
+    if number and name and str(number).casefold() not in str(name).casefold():
+        return f"Table {number} — {name}"
+    if number:
+        return f"Table {number}"
+    if name:
+        return str(name)
+    return "Unknown table"
 
 @api.get("/food-orders/pending")
 async def list_pending_food_orders(
@@ -4181,6 +4408,8 @@ async def decide_session_food_approval(session_id: str, line_id: str, body: dict
         raise HTTPException(status_code=409, detail="This food request was already handled. Refresh and try again.")
     if decision == "reject":
         await db.snacks.update_one({"id": item.get("snack_id")}, {"$inc": {"stock_quantity": int(item.get("quantity", 0) or 0)}})
+    table_label = await _activity_table_label(s)
+    await record_activity(user, "session.food_approval_decided", "food", f'{"Accepted" if decision == "accept" else "Rejected"} {item.get("name", "food item")} for {table_label}', {"record_type":"session", "record_id":session_id, "table_id": s.get("table_id"), "table_name": table_label, "line_id":line_id, "old":{"approval_status":"pending_approval"}, "new":{"approval_status":new_approval, "prep_status":target["prep_status"]}})
     return {"ok": True, "session_id": session_id, "line_id": line_id, "approval_status": new_approval, "prep_status": target["prep_status"], "snacks_amount": billable_amount}
 
 
@@ -4253,6 +4482,7 @@ async def update_kitchen_item_status(order_id: str, line_id: str, body: dict, us
         )
     if result.modified_count == 0:
         raise HTTPException(status_code=409, detail="Kitchen item changed. Refresh and try again.")
+    await record_activity(user, "food_order.kitchen_status_changed", "food", f'Changed kitchen item status from {current} to {next_status}', {"record_type":source_type, "record_id":order_id, "line_id":line_id, "old":{"prep_status":current}, "new":{"prep_status":next_status}})
     return {"ok": True, "line_id": line_id, "status": next_status}
 
 @api.get("/food-orders/{order_id}")
@@ -4355,7 +4585,7 @@ async def complete_food_order(
         {"id": order_id},
         {"_id": 0}
     )
-
+    await record_activity(user, "food_order.completed", "billing", f'Completed food order {order.get("invoice_no") or order_id} — {final_total:.2f}', {"record_type":"food_order", "record_id":order_id, "old":{"status":"pending"}, "new":{"status":"completed", "discount":round(discount,2), "final_total":final_total, "payment_method":"credit" if is_credit_sale else payment_method, "invoice_no":updated_order.get("invoice_no")}})
     return updated_order
 
 @api.delete("/food-orders/{order_id}")
@@ -4401,6 +4631,8 @@ async def cancel_food_order(
             status_code=409,
             detail="Order was already cancelled or processed."
         )
+
+    await record_activity(user, "food_order.cancelled", "food", f'Cancelled food order {order.get("invoice_no") or order_id}', {"record_type":"food_order", "record_id":order_id, "old":order, "new":{"status":"cancelled"}})
 
     # Restore inventory only after successfully claiming cancellation.
     for item in order.get("items", []):
@@ -4505,6 +4737,8 @@ async def attach_food_order(
     )
 
     await _session_with_details(updated_session)
+    table_label = await _activity_table_label(updated_session)
+    await record_activity(user, "food_order.attached_to_session", "food", f'Attached food order {order.get("invoice_no") or order_id} to {table_label}', {"record_type":"food_order", "record_id":order_id, "session_id":session_id, "table_id": updated_session.get("table_id"), "table_name": table_label, "items":order_items})
 
     return {
         "ok": True,
@@ -4629,6 +4863,7 @@ async def start_table_from_food_order(
     # Pass the one-time PIN back only in this authenticated staff response.
     updated_session["qr_access_pin"] = session.get("qr_access_pin")
 
+    await _record_endpoint_activity(user, "food_order.table_started", "sessions", "Started table session from food order", locals())
     return updated_session
 
 @api.get("/sessions")
@@ -4872,6 +5107,7 @@ async def create_membership(body: MembershipCreate, user=Depends(require_permiss
     }
     await db.memberships.insert_one(membership.copy())
     membership.pop("_id", None)
+    await _record_endpoint_activity(user, "membership.created", "memberships", "Created membership", locals())
     return {**membership, **(await _membership_status(membership))}
 
 
@@ -5001,6 +5237,7 @@ async def create_membership_package(body: MembershipPackageIn, user=Depends(requ
     item = {"id": str(uuid.uuid4()), **values, "created_at": now, "updated_at": now}
     await db.membership_packages.insert_one(item.copy())
     item.pop("_id", None)
+    await record_activity(user, "membership_package.created", "memberships", f'Created membership package {item.get("name")}', {"record_type": "membership_package", "record_id": item["id"], "new": {k:v for k,v in item.items() if k not in {"created_at", "updated_at"}}})
     return item
 
 @api.put("/membership-admin/packages/{package_id}")
@@ -5018,7 +5255,9 @@ async def update_membership_package(package_id: str, body: MembershipPackageIn, 
         raise HTTPException(status_code=409, detail="A package with this name already exists")
     values["updated_at"] = iso(now_utc())
     await db.membership_packages.update_one({"id": package_id}, {"$set": values})
-    return await db.membership_packages.find_one({"id": package_id}, {"_id": 0})
+    updated_package = await db.membership_packages.find_one({"id": package_id}, {"_id": 0})
+    await record_activity(user, "membership_package.updated", "memberships", f'Updated membership package {updated_package.get("name", package_id)}', {"record_type": "membership_package", "record_id": package_id, "old": {k:v for k,v in item.items() if k != "_id"}, "new": {k:v for k,v in updated_package.items() if k != "_id"}})
+    return updated_package
 
 @api.post("/membership-admin/packages/{package_id}/activate")
 async def activate_membership_package(
@@ -5038,6 +5277,8 @@ async def activate_membership_package(
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Package not found")
 
+    package = await db.membership_packages.find_one({"id": package_id}, {"_id": 0})
+    await record_activity(user, "membership_package.activated", "memberships", f'Activated membership package {package.get("name", package_id)}', {"record_type": "membership_package", "record_id": package_id, "old": {"is_active": False}, "new": {"is_active": True}})
     return {
         "ok": True,
         "message": "Package activated"
@@ -5065,6 +5306,8 @@ async def deactivate_membership_package(
             detail="Package not found"
         )
 
+    package = await db.membership_packages.find_one({"id": package_id}, {"_id": 0})
+    await record_activity(user, "membership_package.deactivated", "memberships", f'Deactivated membership package {package.get("name", package_id)}', {"record_type": "membership_package", "record_id": package_id, "old": {"is_active": True}, "new": {"is_active": False}})
     return {
         "ok": True,
         "message": "Package deactivated"
@@ -5097,6 +5340,7 @@ async def delete_membership_package(
         )
 
     await db.membership_packages.delete_one({"id": package_id})
+    await record_activity(user, "membership_package.deleted", "memberships", f'Deleted membership package {package.get("name", package_id)}', {"record_type": "membership_package", "record_id": package_id, "old": {k:v for k,v in package.items() if k != "_id"}, "new": {"deleted": True}})
 
     return {
         "ok": True,
@@ -5241,6 +5485,12 @@ async def create_managed_member(
 
     member.pop("_id", None)
 
+    await record_activity(user, "membership.created", "memberships", f'Created membership for {member.get("member_name")} ({member.get("member_id")})', {"record_type": "membership", "record_id": member["id"], "new": {
+        "member_id": member.get("member_id"), "member_name": member.get("member_name"),
+        "package_id": member.get("package_id"), "package_name": member.get("package_name"),
+        "monthly_fee": member.get("monthly_fee"), "payment_method": member.get("payment_method"),
+        "expires_at": member.get("expires_at"), "status": member.get("status")
+    }})
     return {
         **member,
         **(await _membership_status(member))
@@ -5317,6 +5567,9 @@ async def update_managed_member(
             "expires_at": iso(_membership_expiry(activated_at, validity_days)),
         })
 
+    before_member = await db.memberships.find_one({"id": member_id}, {"_id": 0})
+    if not before_member:
+        raise HTTPException(status_code=404, detail="Member not found")
     result = await db.memberships.update_one(
         {"id": member_id},
         {"$set": values}
@@ -5330,6 +5583,7 @@ async def update_managed_member(
         {"_id": 0}
     )
 
+    await record_activity(user, "membership.updated", "memberships", f'Updated membership for {member.get("member_name", member_id)}', {"record_type": "membership", "record_id": member_id, "old": before_member, "new": member})
     return {
         **member,
         **(await _membership_status(member))
@@ -5353,6 +5607,8 @@ async def delete_managed_member(
 
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Member not found")
+    member = await db.memberships.find_one({"id": member_id}, {"_id": 0})
+    await record_activity(user, "membership.deactivated", "memberships", f'Deactivated membership for {(member or {}).get("member_name", member_id)}', {"record_type": "membership", "record_id": member_id, "old": {"status": "active"}, "new": {"status": "inactive"}})
 
     return {"message": "Member deactivated successfully"}
 
@@ -5707,6 +5963,7 @@ async def claim_timer_alert(alert_id: str, user=Depends(require_permission("view
         await db.timer_alert_deliveries.insert_one({"alert_id": alert_id, "user_id": user["id"], "claimed_at": iso(now_utc())})
     except DuplicateKeyError:
         return {"claimed": False, "alert": None}
+    await _record_endpoint_activity(user, "timer_alert.claimed", "sessions", "Claimed timer alert", locals())
     return {"claimed": True, "alert": alert}
 
 
@@ -5910,6 +6167,11 @@ async def clear_session(
     # -----------------------------------------
     await db.payments.delete_many({
         "session_id": session_id
+    })
+    await record_activity(user, "session.cleared", "sessions", f'Cleared active session on table {s.get("table_number", s.get("table_id"))}', {
+        "record_type": "session", "record_id": session_id, "table_id": s.get("table_id"),
+        "table_number": s.get("table_number"), "old": {"status": s.get("status"), "snacks": s.get("snacks", [])},
+        "new": {"status": "cleared", "table_status": "available"}
     })
 
     return {
@@ -6338,6 +6600,40 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
             status_code=409,
             detail="Table status changed while starting the session. Please refresh."
         )
+    # Record the successful session start only after both the session and table
+    # have been committed to their active states. Never include QR PIN material.
+    try:
+        await record_activity(
+            user,
+            action="session_started",
+            category="sessions",
+            description=(
+                f"Started {game_type.replace('_', ' ').title()} on "
+                f"Table {table.get('table_number', table.get('name', table['id']))}"
+            ),
+            details={
+                "record_type": "session",
+                "record_id": session["id"],
+                "table_id": table["id"],
+                "table_number": table.get("table_number"),
+                "game_type": game_type,
+                "customer_name": session.get("customer_name") or None,
+                "player_names": session.get("player_names") or [],
+                "player_count": session.get("player_count"),
+                "billing_type": session.get("billing_type"),
+                "booking_id": session.get("booking_id"),
+                "started_at": session.get("start_time"),
+                "new_values": {
+                    "table_status": "running",
+                    "session_status": "active",
+                },
+            },
+        )
+    except Exception as audit_error:
+        # Do not turn a successful table start into an apparent failure (which
+        # could cause a retry). The audit failure remains visible in server logs.
+        print(f"[ACTIVITY_AUDIT_ERROR] session_started {session.get('id')}: {audit_error}")
+
     session.pop("_id", None)
     session.pop("qr_pin_hash", None)
     session.pop("qr_pin_attempts", None)
@@ -6371,6 +6667,7 @@ async def continue_game_timer(session_id: str, user=Depends(require_permission("
     )
     if result.modified_count != 1:
         raise HTTPException(status_code=409, detail="Timer state changed. Refresh the session and try again.")
+    await _record_endpoint_activity(user, "session.timer_continued", "sessions", "Continued game timer", locals())
     return await _session_with_details(await db.sessions.find_one({"id": session_id}, {"_id": 0}))
 
 
@@ -6425,6 +6722,7 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
     )
     if result.modified_count != 1:
         raise HTTPException(status_code=409, detail="Timer state changed. Refresh the session and try again.")
+    await _record_endpoint_activity(user, "session.timer_extended", "sessions", "Extended game timer", locals())
     return await _session_with_details(await db.sessions.find_one({"id": session_id}, {"_id": 0}))
 
 
@@ -6533,7 +6831,8 @@ async def add_snack_to_session(session_id: str, body: SnackOrderItem, user=Depen
         )
         raise
     s["snacks_total"] = snacks_amount
-
+    table_label = await _activity_table_label(s)
+    await record_activity(user, "session.snack_added", "food", f'Added {body.quantity} × {snack["name"]} to {table_label}', {"record_type":"session", "record_id":session_id, "table_id":s.get("table_id"), "table_name": table_label, "snack_id":snack["id"], "item":item, "snacks_amount":snacks_amount})
     return s
 
 @api.delete("/sessions/{session_id}/snacks/{index}")
@@ -6606,6 +6905,8 @@ async def remove_snack_from_session(
     )
 
     await _session_with_details(updated_session)
+    table_label = await _activity_table_label(s)
+    await record_activity(user, "session.snack_removed", "food", f'Removed {item.get("name", "snack")} from {table_label}', {"record_type":"session", "record_id":session_id, "table_id":s.get("table_id"), "table_name": table_label, "snack_id":snack_id, "removed_item":item, "snacks_amount":snacks_amount})
     return updated_session
 
 @api.post("/sessions/{session_id}/pause")
@@ -6664,6 +6965,10 @@ async def pause_session(
         {"id": s["table_id"]},
         {"_id": 0}
     )
+    await record_activity(user, "session.paused", "sessions", f'Paused session on table {s.get("table_number", s.get("table_id"))}', {
+        "record_type": "session", "record_id": session_id, "table_id": s.get("table_id"),
+        "old": {"is_paused": False}, "new": {"is_paused": True, "pause_reason": reason}
+    })
 
     return s
 
@@ -6723,6 +7028,10 @@ async def resume_session(
         {"id": s["table_id"]},
         {"_id": 0}
     )
+    await record_activity(user, "session.resumed", "sessions", f'Resumed session on table {s.get("table_number", s.get("table_id"))}', {
+        "record_type": "session", "record_id": session_id, "table_id": s.get("table_id"),
+        "old": {"is_paused": True}, "new": {"is_paused": False}
+    })
 
     return s
 
@@ -7025,6 +7334,17 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
         s["session_ended_alert_sent"] = True
         await _send_session_ended_alert(s)
     await _session_with_details(s)
+    await record_activity(user, "session.ended", "billing", f'Ended session on table {s.get("table_number", s.get("table_id"))} — invoice {s.get("invoice_no") or "created"} — {float(s.get("grand_total", 0) or 0):.2f}', {
+        "record_type": "session", "record_id": session_id, "table_id": s.get("table_id"),
+        "table_number": s.get("table_number"), "invoice_no": s.get("invoice_no"),
+        "old": {"status": "active"}, "new": {
+            "status": "completed", "duration_minutes": s.get("duration_minutes"),
+            "table_amount": s.get("table_amount"), "snacks_amount": s.get("snacks_amount"),
+            "discount": s.get("discount"), "tax_amount": s.get("tax_amount"),
+            "grand_total": s.get("grand_total"), "payment_method": s.get("payment_method"),
+            "payments": s.get("payments", [])
+        }
+    })
     return s
 
 # ---- Digital Khata / Customer Credit Management ----
@@ -7764,6 +8084,7 @@ async def khata_confirm_customer_import(
             errors.append({"row": row_number, "mobile": mobile, "reason": "Customer already exists or a duplicate customer ID was generated. Row skipped."})
             existing_mobiles.add(mobile)
 
+    await _record_endpoint_activity(user, "credit.customers_imported", "billing", "Imported credit customers", locals())
     return {
         "imported": imported, "skipped": len(errors),
         "total_rows": len(rows), "errors": errors,
@@ -7870,6 +8191,7 @@ async def khata_create_customer(body: CustomerCreate, user=Depends(require_modul
     customer.pop("_id", None)
     customer["outstanding"] = _paise_to_money(customer.get("outstanding_paise", 0))
     customer["advance"] = _paise_to_money(customer.get("advance_paise", 0))
+    await _record_endpoint_activity(user, "credit.customer_created", "billing", "Created credit customer", locals())
     return customer
 
 
@@ -7916,6 +8238,7 @@ async def khata_update_customer(customer_id: str, body: CustomerUpdate, user=Dep
     if update:
         update["updated_at"] = iso(now_utc())
         await db.customers.update_one({"id": customer_id}, {"$set": update})
+    await _record_endpoint_activity(user, "credit.customer_updated", "billing", "Updated credit customer", locals())
     return await _khata_customer_or_404(customer_id)
 
 
@@ -7944,6 +8267,7 @@ async def khata_delete_customer(customer_id: str, user=Depends(require_module_pe
     )
     if result.modified_count != 1:
         raise HTTPException(status_code=409, detail="Customer account was already deleted.")
+    await _record_endpoint_activity(user, "credit.customer_deleted", "billing", "Deleted credit customer", locals())
     return {"success": True, "customer_id": customer_id}
 
 
@@ -8146,6 +8470,20 @@ async def khata_receive_payment(
     payment["amount"] = _paise_to_money(
         payment.get("amount_paise", 0)
     )
+    # Resolve the customer display name for human-readable audit activity.
+    customer_doc = await db.customers.find_one(
+        {"id": customer_id},
+        {"_id": 0, "name": 1},
+    )
+    customer_name = (customer_doc or {}).get("name") or "Unknown customer"
+    await record_activity(user, "customer_credit.payment_received", "billing", f'Received {payment["amount"]:.2f} payment from {customer_name}', {
+        "record_type": "customer", "record_id": customer_id, "payment_id": payment.get("id"),
+        "transaction_id": payment.get("transaction_id"), "new": {
+            "amount": payment["amount"], "method": body.method,
+            "outstanding_after": _paise_to_money(payment.get("outstanding_after_paise", 0)),
+            "advance_after": _paise_to_money(payment.get("advance_after_paise", 0))
+        }
+    })
 
     return {
         "payment": payment,
@@ -8340,6 +8678,13 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
     if marker.modified_count:
         completed["session_ended_alert_sent"] = True
         await _send_session_ended_alert(completed)
+    await record_activity(user, "session.ended_to_credit", "billing", f'Ended session {completed.get("table_number", session_id)} and added bill to customer credit — {grand_total:.2f}', {
+        "record_type": "session", "record_id": session_id, "customer_id": body.customer_id,
+        "customer_name": customer.get("name"), "invoice_no": invoice_no,
+        "old": {"status": "active"}, "new": {"status": "completed", "grand_total": grand_total,
+        "payment_received": _paise_to_money(payment_paise), "credit_remaining": credit_remaining,
+        "discount": discount, "tax_amount": tax_amount}
+    })
     return {
         "success": True, "id": session_id, "session_id": session_id, "invoice_no": invoice_no,
         "customer_id": body.customer_id, "customer_name": customer.get("name", ""),
@@ -8427,6 +8772,7 @@ async def continue_membership_as_normal(session_id: str, body: TimerExtend, user
         raise HTTPException(status_code=409, detail="Session changed while continuing. Refresh and try again.")
     updated = await db.sessions.find_one({"id": session_id}, {"_id": 0})
     updated["table"] = await db.tables.find_one({"id": updated["table_id"]}, {"_id": 0})
+    await _record_endpoint_activity(user, "session.membership_to_normal", "billing", "Continued membership session as normal billing", locals())
     return await _session_with_details(updated)
 
 
@@ -9156,7 +9502,7 @@ async def create_expense_category(
     await db.expense_categories.insert_one(
         category.copy()
     )
-
+    await record_activity(user, "expense_category.created", "expenses", f'Created expense category {name}', {"record_type":"expense_category", "record_id":category["id"], "new":_category_response(category)})
     return _category_response(category)
 
 
@@ -9214,7 +9560,9 @@ async def update_expense_category(
             {"$set": {"category": new_name}}
         )
 
-    return await _find_expense_category(category_id)
+    updated_category = await _find_expense_category(category_id)
+    await record_activity(user, "expense_category.updated", "expenses", f'Renamed expense category {old_name} to {new_name}', {"record_type":"expense_category", "record_id":category_id, "old":{"name":old_name}, "new":_category_response(updated_category)})
+    return updated_category
 
 
 @api.delete("/expenses/categories/{category_id}")
@@ -9239,7 +9587,7 @@ async def archive_expense_category(
             }
         }
     )
-
+    await record_activity(user, "expense_category.archived", "expenses", f'Archived expense category {category["name"]}', {"record_type":"expense_category", "record_id":category_id, "old":{"active":True}, "new":{"active":False}})
     return {
         "ok": True,
         "message": "Category archived"
@@ -9295,7 +9643,7 @@ async def create_expense_subcategory(
             }
         }
     )
-
+    await record_activity(user, "expense_subcategory.created", "expenses", f'Added subcategory {name} to {category["name"]}', {"record_type":"expense_category", "record_id":category_id, "subcategory":subcategory})
     return subcategory
 
 
@@ -9371,6 +9719,7 @@ async def update_expense_subcategory(
             }
         )
 
+    await record_activity(user, "expense_subcategory.updated", "expenses", f'Renamed subcategory {old_name} to {new_name} in {category["name"]}', {"record_type":"expense_category", "record_id":category_id, "subcategory_id":subcategory_id, "old":{"name":old_name}, "new":{"name":new_name}})
     return {
         "id": subcategory_id,
         "name": new_name,
@@ -9413,7 +9762,7 @@ async def archive_expense_subcategory(
             }
         }
     )
-
+    await record_activity(user, "expense_subcategory.archived", "expenses", f'Archived subcategory {target["name"]} in {category["name"]}', {"record_type":"expense_category", "record_id":category_id, "subcategory_id":subcategory_id, "old":{"active":True}, "new":{"active":False}})
     return {
         "ok": True,
         "message": "Sub-category archived"
@@ -9483,6 +9832,7 @@ async def create_expense(body: ExpenseIn, user=Depends(require_permission("expen
         "created_at": iso(now_utc()),
     }
     await db.expenses.insert_one(doc.copy())
+    await record_activity(user, "expense.created", "expenses", f'Added expense {doc["category"]} — {doc["amount"]:.2f}', {"record_type":"expense", "record_id":doc["id"], "new":doc})
     return {k: v for k, v in doc.items() if k != "_id"}
 
 @api.put("/expenses/{expense_id}")
@@ -9492,14 +9842,20 @@ async def update_expense(expense_id: str, body: ExpenseUpdate, user=Depends(requ
         update["date"] = iso(_parse_date(update["date"]))
     if not update:
         raise HTTPException(status_code=400, detail="No fields to update")
+    before = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
     res = await db.expenses.update_one({"id": expense_id}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Expense not found")
-    return await db.expenses.find_one({"id": expense_id}, {"_id": 0})
+    updated = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
+    await record_activity(user, "expense.updated", "expenses", f'Updated expense {(updated or {}).get("category", expense_id)} — {(updated or {}).get("amount", 0)}', {"record_type":"expense", "record_id":expense_id, "old":before, "new":updated})
+    return updated
 
 @api.delete("/expenses/{expense_id}")
 async def delete_expense(expense_id: str, user=Depends(require_permission("expenses_delete"))):
+    before = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
     res = await db.expenses.delete_one({"id": expense_id})
+    if res.deleted_count:
+        await record_activity(user, "expense.deleted", "expenses", f'Deleted expense {(before or {}).get("category", expense_id)} — {(before or {}).get("amount", 0)}', {"record_type":"expense", "record_id":expense_id, "old":before})
     return {"deleted": res.deleted_count}
 
 # ---- Vendors ----
@@ -9511,18 +9867,25 @@ async def list_vendors(user=Depends(require_permission("view_expenses"))):
 async def create_vendor(body: VendorIn, user=Depends(require_permission("expenses_manage_setup"))):
     doc = {"id": str(uuid.uuid4()), **body.model_dump(), "created_at": iso(now_utc())}
     await db.vendors.insert_one(doc.copy())
+    await record_activity(user, "vendor.created", "expenses", f'Added vendor {doc.get("name", "")}', {"record_type":"vendor", "record_id":doc["id"], "new":doc})
     return {k: v for k, v in doc.items() if k != "_id"}
 
 @api.put("/vendors/{vendor_id}")
 async def update_vendor(vendor_id: str, body: VendorIn, user=Depends(require_permission("expenses_manage_setup"))):
+    before = await db.vendors.find_one({"id": vendor_id}, {"_id": 0})
     res = await db.vendors.update_one({"id": vendor_id}, {"$set": body.model_dump()})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Vendor not found")
-    return await db.vendors.find_one({"id": vendor_id}, {"_id": 0})
+    updated = await db.vendors.find_one({"id": vendor_id}, {"_id": 0})
+    await record_activity(user, "vendor.updated", "expenses", f'Updated vendor {updated.get("name", vendor_id)}', {"record_type":"vendor", "record_id":vendor_id, "old":before, "new":updated})
+    return updated
 
 @api.delete("/vendors/{vendor_id}")
 async def delete_vendor(vendor_id: str, user=Depends(require_permission("expenses_manage_setup"))):
+    before = await db.vendors.find_one({"id": vendor_id}, {"_id": 0})
     res = await db.vendors.delete_one({"id": vendor_id})
+    if res.deleted_count:
+        await record_activity(user, "vendor.deleted", "expenses", f'Deleted vendor {(before or {}).get("name", vendor_id)}', {"record_type":"vendor", "record_id":vendor_id, "old":before})
     return {"deleted": res.deleted_count}
 
 # ---- Recurring Expenses ----
@@ -9561,18 +9924,25 @@ async def create_recurring(body: RecurringIn, user=Depends(require_permission("e
         "created_at": iso(now),
     }
     await db.recurring_expenses.insert_one(doc.copy())
+    await record_activity(user, "recurring_expense.created", "expenses", f'Created recurring expense {doc.get("name") or doc.get("category", "")}', {"record_type":"recurring_expense", "record_id":doc["id"], "new":doc})
     return {k: v for k, v in doc.items() if k != "_id"}
 
 @api.put("/recurring-expenses/{rec_id}")
 async def update_recurring(rec_id: str, body: RecurringIn, user=Depends(require_permission("expenses_manage_setup"))):
+    before = await db.recurring_expenses.find_one({"id": rec_id}, {"_id": 0})
     res = await db.recurring_expenses.update_one({"id": rec_id}, {"$set": body.model_dump()})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Not found")
-    return await db.recurring_expenses.find_one({"id": rec_id}, {"_id": 0})
+    updated = await db.recurring_expenses.find_one({"id": rec_id}, {"_id": 0})
+    await record_activity(user, "recurring_expense.updated", "expenses", f'Updated recurring expense {updated.get("name") or updated.get("category", rec_id)}', {"record_type":"recurring_expense", "record_id":rec_id, "old":before, "new":updated})
+    return updated
 
 @api.delete("/recurring-expenses/{rec_id}")
 async def delete_recurring(rec_id: str, user=Depends(require_permission("expenses_manage_setup"))):
+    before = await db.recurring_expenses.find_one({"id": rec_id}, {"_id": 0})
     res = await db.recurring_expenses.delete_one({"id": rec_id})
+    if res.deleted_count:
+        await record_activity(user, "recurring_expense.deleted", "expenses", f'Deleted recurring expense {(before or {}).get("name") or (before or {}).get("category", rec_id)}', {"record_type":"recurring_expense", "record_id":rec_id, "old":before})
     return {"deleted": res.deleted_count}
 
 @api.post("/recurring-expenses/run-due")
@@ -9605,6 +9975,7 @@ async def run_due_recurring(user=Depends(require_permission("expenses_manage_set
             {"id": r["id"]}, {"$set": {"last_generated": iso(now), "next_run": iso(next_run)}}
         )
         generated += 1
+    await _record_endpoint_activity(user, "expense.recurring_generated", "expenses", "Generated due recurring expenses", locals())
     return {"generated": generated}
 
 # ---- Financial Report endpoints ----
@@ -10136,6 +10507,9 @@ logger = logging.getLogger(__name__)
 # ---- Seed ----
 async def seed():
     await db.users.create_index("email", unique=True)
+    await db.activity_logs.create_index([("created_at", -1)], name="idx_activity_logs_created_at")
+    await db.activity_logs.create_index([("actor_id", 1), ("created_at", -1)], name="idx_activity_logs_actor_date")
+    await db.activity_logs.create_index([("category", 1), ("created_at", -1)], name="idx_activity_logs_category_date")
     await db.tables.create_index("table_number", unique=True)
     await db.tables.create_index("id", unique=True)
 

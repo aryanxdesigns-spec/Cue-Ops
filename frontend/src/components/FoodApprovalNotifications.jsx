@@ -22,6 +22,7 @@ export default function FoodApprovalNotifications() {
   const [listOpen, setListOpen] = useState(false);
   // null means the first response is a baseline, not a new arrival.
   const previousPendingKeysRef = useRef(null);
+  const requestInFlightRef = useRef(false);
 
   // Restore the logged-in user's dismissed requests when the account changes.
   useEffect(() => {
@@ -43,7 +44,8 @@ export default function FoodApprovalNotifications() {
   }, [storageKey]);
 
   const load = useCallback(async () => {
-    if (!canReceive || !canDecide) return;
+    if (!canReceive || !canDecide || requestInFlightRef.current) return;
+    requestInFlightRef.current = true;
     try {
       const { data } = await api.get("/sessions/food-approvals/pending");
       const rows = Array.isArray(data) ? data : [];
@@ -71,18 +73,24 @@ export default function FoodApprovalNotifications() {
       });
     } catch (error) {
       console.warn("Food approval notifications unavailable", error);
+    } finally {
+      requestInFlightRef.current = false;
     }
   }, [canReceive, canDecide, storageKey]);
 
   useEffect(() => {
     if (!canReceive || !canDecide) return undefined;
     load();
-    const timer = window.setInterval(load, 4000);
-    const refresh = () => load();
+    const refresh = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    const timer = window.setInterval(refresh, 8000);
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [canReceive, canDecide, load]);
 
