@@ -7,7 +7,6 @@ import {
   Timer,
   Gamepad2,
   UtensilsCrossed,
-  ClipboardList,
   BarChart3,
   Users,
   LogOut,
@@ -28,6 +27,7 @@ import { useState, useEffect, useRef } from "react";
 import api, { getStoredToken } from "@/lib/api";
 import { toast } from "sonner";
 import PageSkeleton from "@/components/states/PageSkeleton";
+import FoodApprovalNotifications from "@/components/FoodApprovalNotifications";
 import { Suspense } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -40,8 +40,7 @@ const navItems = [
   { to: "/ps5", icon: Gamepad2, label: "Bookings", labelKey: "nav.bookings", perm: "view_ps5" },
   { to: "/memberships", icon: Users, label: "Membership", labelKey: "nav.membership", perm: "view_memberships" },
   { to: "/sessions", icon: Timer, label: "Sessions", labelKey: "nav.sessions", perm: "view_sessions" },
-  { to: "/snacks", icon: UtensilsCrossed, label: "Snacks", labelKey: "nav.snacks", perm: "view_snacks" },
-  { to: "/food-orders", icon: ClipboardList, label: "Food Orders", labelKey: "nav.foodOrders", perm: "view_food_orders" },
+  { to: "/cafe", icon: UtensilsCrossed, label: "Café Management" },
   { to: "/expenses", icon: Wallet, label: "Expenses", labelKey: "nav.expenses", perm: "view_expenses" },
   { to: "/credit", icon: CreditCard, label: "Credit Management", labelKey: "nav.credit", perm: "view_credit" },
   { to: "/reports", icon: BarChart3, label: "Reports", labelKey: "nav.reports", perm: "view_reports" },
@@ -389,6 +388,7 @@ export default function AppLayout() {
   }, [profileOpen]);
 
   const visibleNavItems = navItems.filter((i) => {
+    if (i.to === "/cafe") return can("view_snacks") || can("view_food_orders");
     if (i.to === "/ps5" && !moduleEnabled("bookings")) return false;
     if (i.to === "/memberships" && !moduleEnabled("memberships")) return false;
     if (i.to === "/credit" && !moduleEnabled("credit_management")) return false;
@@ -409,7 +409,7 @@ export default function AppLayout() {
       label: "Operations",
       collapsible: true,
       items: visibleNavItems.filter((item) =>
-        ["/ps5", "/sessions", "/snacks", "/food-orders"].includes(item.to)
+        ["/ps5", "/sessions", "/cafe"].includes(item.to)
       ),
     },
     {
@@ -434,6 +434,7 @@ export default function AppLayout() {
 
   return (
     <div dir="ltr" className="cueops-app-shell min-h-screen flex bg-[var(--app-bg)] text-theme-primary">
+      <FoodApprovalNotifications />
       <aside
         id="mobile-navigation"
         data-testid="sidebar"

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import { useEffect, useRef, useState } from "react";
-import api, { inr, formatApiErrorDetail } from "@/lib/api";
+import api, { API, inr, formatApiErrorDetail } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   Plus,
@@ -14,6 +14,8 @@ import {
   Play,
   CheckCircle2,
   ChevronDown,
+  QrCode,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -138,6 +140,7 @@ export default function Tables() {
   const [modal, setModal] = useState(null); // regular table create/edit
   const [ps5Modal, setPs5Modal] = useState(null);
   const [startModal, setStartModal] = useState(null); // table object
+  const [qrTable, setQrTable] = useState(null);
   useTimer();
 
   // Dashboard shortcuts open this page with the relevant inventory pre-filtered.
@@ -330,7 +333,12 @@ export default function Tables() {
 
         data = response.data;
 
-        toast.success(`Table ${data.table_number} started with food order`);
+        toast.success(`Table ${data.table_number} started with food order`, {
+          description: data.qr_access_pin
+            ? `Customer QR PIN: ${data.qr_access_pin} — share this verbally with the customer.`
+            : undefined,
+          duration: 15000,
+        });
       } else {
         const response = await api.post("/sessions/start", {
           table_id: startModal.id,
@@ -348,7 +356,12 @@ export default function Tables() {
 
         data = response.data;
 
-        toast.success(`Session started on ${data.table_number}`);
+        toast.success(`Session started on ${data.table_number}`, {
+          description: data.qr_access_pin
+            ? `Customer QR PIN: ${data.qr_access_pin} — share this verbally with the customer.`
+            : undefined,
+          duration: 15000,
+        });
       }
 
       setStartModal(null);
@@ -419,6 +432,18 @@ export default function Tables() {
                   </div>
                 ) : null}
                 <div className={`${active ? "mt-auto pt-3" : "mt-3"} flex gap-2`}>
+                  {t.qr_public_token && can("view_tables") && (
+                    <button
+                      type="button"
+                      data-testid={`table-qr-${t.table_number}`}
+                      onClick={() => setQrTable(t)}
+                      title="Show table QR"
+                      aria-label={`Show QR for ${t.table_number}`}
+                      className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-green-400 flex items-center justify-center"
+                    >
+                      <QrCode className="w-4 h-4" />
+                    </button>
+                  )}
                   {t.status === "available" && canStartSession && (
                     <button
                       data-testid={`start-session-${t.table_number}`}
@@ -629,6 +654,59 @@ export default function Tables() {
             initial={ps5Modal.form}
             onSubmit={savePS5Station}
           />
+        </Modal>
+      )}
+      {qrTable && (
+        <Modal title={`Table QR · ${qrTable.table_number}`} onClose={() => setQrTable(null)}>
+          <div className="space-y-4 text-center">
+            <div className="rounded-xl bg-white p-4 mx-auto w-fit">
+              <img
+                src={`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`}
+                alt={`QR code for ${qrTable.table_name}`}
+                className="w-56 h-56"
+              />
+            </div>
+            <div className="text-sm font-semibold text-theme-primary">{qrTable.table_name}</div>
+            <p className="text-xs text-theme-muted">Customers can scan to see this table's live status. Billing and food ordering require the session PIN.</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/table/${qrTable.qr_public_token}`;
+                  navigator.clipboard.writeText(url);
+                  toast.success("Table QR link copied");
+                }}
+                className="flex-1 h-10 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-primary text-sm font-semibold flex items-center justify-center gap-2"
+              >
+                <Copy className="w-4 h-4" /> Copy link
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 h-10 rounded-lg bg-green-700 text-white text-sm font-semibold"
+              >
+                Print QR
+              </button>
+            </div>
+            <label className="flex items-center justify-between gap-3 text-sm text-theme-primary border-t border-[var(--border-default)] pt-3">
+              <span>Enable customer QR access</span>
+              <input
+                type="checkbox"
+                checked={qrTable.qr_enabled !== false}
+                onChange={async (event) => {
+                  const enabled = event.target.checked;
+                  try {
+                    await api.patch(`/tables/${qrTable.id}/qr`, { enabled });
+                    setQrTable((old) => ({ ...old, qr_enabled: enabled }));
+                    setTables((old) => old.map((item) => item.id === qrTable.id ? { ...item, qr_enabled: enabled } : item));
+                  } catch (error) {
+                    toast.error(formatApiErrorDetail(error.response?.data?.detail));
+                  }
+                }}
+                className="h-4 w-4 accent-green-600"
+              />
+            </label>
+          </div>
         </Modal>
       )}
       {startModal && canStartSession && (

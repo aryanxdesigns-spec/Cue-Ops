@@ -224,6 +224,10 @@ export default function Sessions() {
   const canAddSnacks = can("sessions_add_snacks");
   const canRemoveSnacks = can("sessions_remove_snacks");
   const [snacks, setSnacks] = useState([]);
+  const [pendingSnackRemoval, setPendingSnackRemoval] = useState(null);
+  const snackRemovalTimerRef = useRef(null);
+  const snackRemovalTokenRef = useRef(0);
+  const pendingSnackRemovalRef = useRef(null);
   const [, setTick] = useState(0);
   const [addSnack, setAddSnack] = useState(null); // session
   const [endModal, setEndModal] = useState(null); // session
@@ -282,6 +286,47 @@ export default function Sessions() {
     };
   }, []);
 
+  useEffect(() => () => {
+    if (snackRemovalTimerRef.current) {
+      clearTimeout(snackRemovalTimerRef.current);
+    }
+  }, []);
+
+  const commitSnackRemoval = async (token) => {
+    const pending = pendingSnackRemovalRef.current;
+    if (!pending || (token != null && pending.token !== token)) return;
+
+    if (snackRemovalTimerRef.current) {
+      clearTimeout(snackRemovalTimerRef.current);
+      snackRemovalTimerRef.current = null;
+    }
+
+    // Claim this pending deletion before awaiting the request so a timer and
+    // a billing action cannot issue the same index-based DELETE twice.
+    pendingSnackRemovalRef.current = null;
+    try {
+      await api.delete(`/sessions/${pending.sessionId}/snacks/${pending.idx}`);
+      setPendingSnackRemoval(null);
+      await load();
+    } catch (e) {
+      pendingSnackRemovalRef.current = null;
+      setPendingSnackRemoval(null);
+      await load().catch(() => {});
+      toast.error(formatApiErrorDetail(e.response?.data?.detail) || "Could not remove snack");
+    }
+  };
+
+  const undoSnackRemoval = () => {
+    if (!pendingSnackRemovalRef.current) return;
+    if (snackRemovalTimerRef.current) {
+      clearTimeout(snackRemovalTimerRef.current);
+      snackRemovalTimerRef.current = null;
+    }
+    pendingSnackRemovalRef.current = null;
+    setPendingSnackRemoval(null);
+    toast.success("Snack restored", { description: "The snack is back in the session." });
+  };
+
   const addSnackToSession = async (sessionId, snackId, qty) => {
     if (!canAddSnacks) return;
     try {
@@ -301,14 +346,52 @@ export default function Sessions() {
     }
   };
 
-  const removeSnack = async (sessionId, idx) => {
+  const removeSnack = (sessionId, idx) => {
     if (!canRemoveSnacks) return;
-    try {
-      await api.delete(`/sessions/${sessionId}/snacks/${idx}`);
-      load();
-    } catch (e) {
-      toast.error(formatApiErrorDetail(e.response?.data?.detail));
+    if (pendingSnackRemovalRef.current) {
+      toast.info("Finish the current snack deletion first", {
+        description: "Undo it or wait for the 5-second timer to finish.",
+      });
+      return;
     }
+
+    const token = ++snackRemovalTokenRef.current;
+    const pending = { sessionId, idx, token };
+    pendingSnackRemovalRef.current = pending;
+    setPendingSnackRemoval(pending);
+
+    toast.custom((toastId) => (
+      <div className="w-[min(390px,calc(100vw-32px))] overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] shadow-2xl">
+        <style>{`@keyframes cueops-snack-undo-progress { from { transform: scaleX(1); } to { transform: scaleX(0); } }`}</style>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-400">
+            <Trash2 className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-theme-primary">Snack removed</div>
+            <div className="text-xs text-theme-muted">You have 5 seconds to undo this action.</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              toast.dismiss(toastId);
+              undoSnackRemoval();
+            }}
+            className="rounded-lg border border-green-500/40 bg-green-500/10 px-3 py-2 text-xs font-bold tracking-wide text-green-300 transition-colors hover:bg-green-500/20"
+            data-testid="undo-snack-removal"
+          >
+            UNDO
+          </button>
+        </div>
+        <div className="h-1 w-full bg-[var(--surface-hover)]">
+          <div className="h-full origin-left bg-green-500" style={{ animation: "cueops-snack-undo-progress 5s linear forwards" }} />
+        </div>
+      </div>
+    ), { duration: 5000, dismissible: false });
+
+    snackRemovalTimerRef.current = setTimeout(() => {
+      commitSnackRemoval(token);
+    }, 5000);
   };
 
   const handlePauseResume = async (session) => {
@@ -387,6 +470,11 @@ export default function Sessions() {
   const openEndModal = async (session) => {
     if (!canEnd) return;
     try {
+      // Commit a pending snack removal before freezing the bill snapshot.
+      if (pendingSnackRemovalRef.current) {
+        await commitSnackRemoval(pendingSnackRemovalRef.current.token);
+      }
+
       // Remember whether BILLING caused the pause.
       // If the session was already paused because the frame ended
       // or because the user manually paused it, we must NOT resume
@@ -586,16 +674,11 @@ export default function Sessions() {
               : e.tableAmount;
           const timerDisplay = s.game_timer_enabled ? formatGameTimer(s) : e.display;
           const timerColor = countdownColor(s);
-          const snacksAmount = (s.snacks || []).reduce(
-            (total, item) =>
-              total +
-              Number(
-                Number(item.subtotal || 0) > 0
-                  ? Number(item.subtotal)
-                  : Number(item.price || 0) * Number(item.quantity || 0),
-              ),
-            0,
-          );
+          const snacksAmount = (s.snacks || []).reduce((total, item, index) => {
+            if (pendingSnackRemoval?.sessionId === s.id && pendingSnackRemoval?.idx === index) return total;
+            if (item.fulfillment_type === "preparation" && ["pending_approval", "rejected"].includes(item.approval_status)) return total;
+            return total + Number(item.subtotal || (Number(item.price || 0) * Number(item.quantity || 0)));
+          }, 0);
           const bill = tableAmount + snacksAmount;
           const membershipRemaining = s.membership_state
             ? Math.max(0, Math.floor(Number(s.membership_state.remaining_seconds_today || 0) - (!s.is_paused && s.membership_state.as_of ? (Date.now() - new Date(s.membership_state.as_of).getTime()) / 1000 : 0)))
@@ -708,7 +791,7 @@ export default function Sessions() {
                 )}
               <div className="px-6 pb-4">
                 <div className="text-xs uppercase tracking-wider text-theme-subtle font-bold mb-2">
-                  Snacks ({s.snacks?.length || 0})
+                  Snacks ({Math.max(0, (s.snacks?.length || 0) - (pendingSnackRemoval?.sessionId === s.id ? 1 : 0))})
                 </div>
                 <div className="space-y-1.5 max-h-44 overflow-y-auto">
                   {(!s.snacks || s.snacks.length === 0) && (
@@ -716,27 +799,42 @@ export default function Sessions() {
                       {i18n.t("sessions.noSnacks")}
                     </div>
                   )}
-                  {s.snacks?.map((it, i) => (
+                  {s.snacks?.map((it, i) => {
+                    const isPendingRemoval = pendingSnackRemoval?.sessionId === s.id && pendingSnackRemoval?.idx === i;
+                    return (
                     <div
-                      key={i}
-                      className="flex items-center justify-between text-sm p-2 rounded-lg bg-[var(--surface-input)] border border-[var(--surface-hover)]"
+                      key={`${s.id}-snack-${i}`}
+                      aria-hidden={isPendingRemoval}
+                      className={`flex items-center justify-between text-sm overflow-hidden transition-[max-height,opacity,transform,padding] duration-300 ease-in-out ${isPendingRemoval ? "max-h-0 -translate-x-4 scale-95 opacity-0 px-2 py-0 border-transparent pointer-events-none" : "max-h-16 translate-x-0 scale-100 opacity-100 p-2 bg-[var(--surface-input)] border border-[var(--surface-hover)] rounded-lg"}`}
                     >
-                      <span>
+                      <span className="min-w-0">
                         {it.name}{" "}
                         <span className="text-theme-subtle">× {it.quantity}</span>
+                        {it.fulfillment_type === "preparation" && (
+                          <span className={`ml-2 inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            it.approval_status === "rejected" ? "bg-red-500/10 text-red-400" :
+                            it.approval_status === "pending_approval" ? "bg-amber-500/10 text-amber-300" :
+                            "bg-blue-500/10 text-blue-300"
+                          }`}>
+                            {it.approval_status === "rejected" ? "Rejected" : it.approval_status === "pending_approval" ? "Awaiting approval" : (it.prep_status || "Preparing")}
+                          </span>
+                        )}
                       </span>
-                      <div className="flex items-center gap-3">
-                        <span className="font-mono">{inr(it.subtotal)}</span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className={`font-mono ${it.approval_status === "rejected" || it.approval_status === "pending_approval" ? "text-theme-muted line-through" : ""}`}>{it.approval_status === "rejected" || it.approval_status === "pending_approval" ? "Not charged" : inr(it.subtotal)}</span>
                         {canRemoveSnacks && <button
                           onClick={() => removeSnack(s.id, i)}
-                          className="text-theme-subtle hover:text-red-400"
+                          disabled={Boolean(pendingSnackRemoval)}
+                          className="text-theme-subtle hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
+                          aria-label={`Delete ${it.name}`}
                           data-testid={`remove-snack-${i}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
               <div className="p-6 pt-2 flex gap-3">
@@ -1545,6 +1643,21 @@ function EndForm({ session, snapshot, onSubmit }) {
           <Stat label="Snacks" value={inr(snacksAmount)} />
           <Stat label="Subtotal" value={inr(tableAmount + snacksAmount)} />
         </div>
+
+        {(session.snacks || []).some((item) => item.fulfillment_type === "preparation") && (
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-input)] p-3 space-y-2">
+            <div className="text-[10px] uppercase tracking-wider font-bold text-theme-muted">Food order status</div>
+            {(session.snacks || []).filter((item) => item.fulfillment_type === "preparation").map((item, index) => {
+              const rejected = item.approval_status === "rejected";
+              const waiting = item.approval_status === "pending_approval";
+              const status = rejected ? "Rejected · not charged" : waiting ? "Awaiting approval · not charged" : (item.prep_status || "Preparing");
+              return <div key={item.line_id || `${item.snack_id}-${index}`} className="flex items-center justify-between gap-3 text-xs">
+                <span className="min-w-0 truncate text-theme-secondary">{item.name} × {item.quantity}</span>
+                <span className={`shrink-0 font-semibold ${rejected ? "text-red-400" : waiting ? "text-amber-300" : "text-blue-300"}`}>{status}</span>
+              </div>;
+            })}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>

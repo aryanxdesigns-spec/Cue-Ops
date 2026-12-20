@@ -51,24 +51,32 @@ export default function Bill() {
   const playerCountLabel =
     Number(s.player_count) > 0 ? `${s.player_count} player${Number(s.player_count) === 1 ? "" : "s"}` : null;
 
+  const snackItems = Array.isArray(s.snacks) ? s.snacks : [];
+  const isExcludedPreparation = (item) =>
+    item.fulfillment_type === "preparation" &&
+    ["pending_approval", "rejected"].includes(item.approval_status);
+
   const groupedSnacks = Object.values(
-    (s.snacks || []).reduce((acc, item) => {
-      const key = item.name;
-
-      if (!acc[key]) {
-        acc[key] = {
-          ...item,
-          quantity: Number(item.quantity || 1),
-          subtotal: Number(item.subtotal || item.price),
-        };
-      } else {
-        acc[key].quantity += Number(item.quantity || 1);
-        acc[key].subtotal += Number(item.subtotal || item.price);
-      }
-
-      return acc;
-    }, {}),
+    snackItems
+      .filter((item) => !isExcludedPreparation(item))
+      .reduce((acc, item) => {
+        const key = `${item.name}::${item.fulfillment_type || "instant"}::${item.approval_status || ""}`;
+        if (!acc[key]) {
+          acc[key] = {
+            ...item,
+            quantity: Number(item.quantity || 1),
+            subtotal: Number(item.subtotal ?? Number(item.price || 0) * Number(item.quantity || 1)),
+          };
+        } else {
+          acc[key].quantity += Number(item.quantity || 1);
+          acc[key].subtotal += Number(item.subtotal ?? Number(item.price || 0) * Number(item.quantity || 1));
+        }
+        return acc;
+      }, {}),
   );
+
+  const excludedPreparationItems = snackItems.filter(isExcludedPreparation);
+
 
   const downloadInvoicePdf = async () => {
     const element = document.getElementById("printable-bill");
@@ -453,6 +461,24 @@ export default function Bill() {
                   </td>
                 </tr>
               ))}
+              {excludedPreparationItems.map((it, i) => {
+                const rejected = it.approval_status === "rejected";
+                return (
+                  <tr key={`sn-excluded-${it.line_id || i}`} className="border-t border-theme text-theme-muted">
+                    <td className="py-2.5">
+                      {it.name}
+                      <span className="ml-2 text-xs font-semibold uppercase">
+                        {rejected ? "Rejected" : "Awaiting approval"}
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-right font-mono">{Number(it.quantity || 1)}</td>
+                    <td className="py-2.5 text-right font-mono">{inr(it.price || 0)}</td>
+                    <td className="py-2.5 text-right font-semibold">
+                      Not charged
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

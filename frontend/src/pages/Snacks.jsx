@@ -274,6 +274,8 @@ const removeCategory = async (category) => {
             price: 0,
             stock_quantity: 10,
             image_url: "",
+            fulfillment_type: "instant",
+            preparation_station: "Kitchen",
           },
         })
       }
@@ -593,6 +595,17 @@ const removeCategory = async (category) => {
                   <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? 1 : undefined} value={modal.form[k] ?? ""} data-testid={`form-${k}`} onChange={(e) => setModal({ ...modal, form: { ...modal.form, [k]: e.target.value } })} className="w-full h-11 px-3 rounded-lg bg-theme-input border border-theme text-white focus:outline-none focus:border-green-700" />
                 </div>
               ))}
+              <div>
+                <div className="text-xs uppercase tracking-wider text-theme-secondary font-semibold mb-1.5">Fulfilment</div>
+                <select value={modal.form.fulfillment_type || "instant"} onChange={(e) => setModal({ ...modal, form: { ...modal.form, fulfillment_type: e.target.value } })} className="w-full h-11 px-3 rounded-lg bg-theme-input border border-theme text-white">
+                  <option value="instant">Instant — serve directly</option>
+                  <option value="preparation">Preparation required — send to kitchen</option>
+                </select>
+              </div>
+              {modal.form.fulfillment_type === "preparation" && <div>
+                <div className="text-xs uppercase tracking-wider text-theme-secondary font-semibold mb-1.5">Preparation station</div>
+                <input value={modal.form.preparation_station || "Kitchen"} onChange={(e) => setModal({ ...modal, form: { ...modal.form, preparation_station: e.target.value } })} placeholder="Kitchen" className="w-full h-11 px-3 rounded-lg bg-theme-input border border-theme text-white" />
+              </div>}
               <div>
                 <div className="text-xs uppercase tracking-wider text-theme-secondary font-semibold mb-1.5">
                   Category

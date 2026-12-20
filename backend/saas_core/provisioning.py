@@ -48,6 +48,8 @@ async def ensure_platform_indexes() -> None:
     )
     await platform.subscriptions.create_index("club_id", unique=True, name="uq_subscription_club")
     await platform.live_tv_tokens.create_index("token_hash", unique=True, name="uq_live_tv_token_hash")
+    await platform.table_qr_tokens.create_index("token_hash", unique=True, name="uq_table_qr_token_hash")
+    await platform.table_qr_tokens.create_index([("club_id", 1), ("table_id", 1), ("status", 1)], name="idx_table_qr_club_table_status")
     await platform.live_tv_tokens.create_index([("club_id", 1), ("tv_id", 1), ("status", 1)], name="idx_live_tv_token_club_tv_status")
     await platform.device_sessions.create_index("session_id", unique=True, name="uq_device_session_id")
     await platform.device_sessions.create_index(

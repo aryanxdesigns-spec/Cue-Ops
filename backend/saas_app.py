@@ -1,7 +1,7 @@
 from __future__ import annotations
 from pathlib import Path
 from dotenv import load_dotenv
-from fastapi import Body, Depends, FastAPI, HTTPException, status, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, status, Request, Header
 
 load_dotenv(Path(__file__).resolve().parent / ".env.saas")
 from contextlib import asynccontextmanager
@@ -13,9 +13,11 @@ import json
 import hashlib
 import math
 import secrets
+import io
+import jwt
 
 from fastapi import Depends, FastAPI, HTTPException, status, Request
-from fastapi.responses import JSONResponse, HTMLResponse
+from fastapi.responses import JSONResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,6 +28,9 @@ from saas_core.database import (
     get_platform_db,
     get_client,
     initialize_database,
+    get_database_for_club,
+    set_tenant_database,
+    reset_tenant_database,
 )
 from saas_core.provisioning import create_club, ensure_platform_indexes
 from saas_core.schemas import (
@@ -38,6 +43,7 @@ from saas_core.schemas import (
     ClubModuleAccessUpdate,
 )
 from saas_core.security import bind_tenant_database, require_platform_admin, hash_password
+from saas_core.tenant_context import set_current_timezone, reset_current_timezone
 
 # Import the existing club API only in isolated SaaS mode. main.py then uses
 # TenantDatabaseProxy and cannot create a connection to the legacy production DB.
@@ -1298,6 +1304,265 @@ app.include_router(
     dependencies=[Depends(bind_tenant_database)],
 )
 
+
+def _table_qr_token_hash(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+async def _resolve_public_table_qr(raw_token: str):
+    if not raw_token or len(raw_token) > 128:
+        raise HTTPException(status_code=404, detail="Table QR not found")
+    platform = get_platform_db()
+    record = await platform.table_qr_tokens.find_one(
+        {"token_hash": _table_qr_token_hash(raw_token), "status": "active"},
+        {"_id": 0, "club_id": 1, "table_id": 1},
+    )
+    if not record:
+        raise HTTPException(status_code=404, detail="Table QR is invalid or disabled")
+    try:
+        tenant_db = await get_database_for_club(record["club_id"])
+    except (LookupError, PermissionError):
+        raise HTTPException(status_code=404, detail="Table QR is unavailable")
+    return record, tenant_db
+
+
+@app.get("/api/public/table-qr/{raw_token}")
+async def public_table_qr_status(raw_token: str):
+    record, tenant_db = await _resolve_public_table_qr(raw_token)
+    table = await tenant_db.tables.find_one(
+        {"id": record["table_id"]},
+        {"_id": 0, "id": 1, "table_number": 1, "table_name": 1, "status": 1, "qr_enabled": 1},
+    )
+    if not table or table.get("qr_enabled") is False:
+        raise HTTPException(status_code=404, detail="This table QR is disabled")
+    session = await tenant_db.sessions.find_one(
+        {"table_id": table["id"], "status": "active"},
+        {"_id": 0, "id": 1, "start_time": 1, "duration_minutes": 1,
+         "game_timer_enabled": 1, "timer_mode": 1, "timer_remaining_seconds": 1,
+         "timer_started_at": 1, "is_paused": 1, "paused_seconds": 1,
+         "pause_started_at": 1},
+        sort=[("start_time", -1)],
+    )
+    now = datetime.now(timezone.utc)
+    payload = {
+        "table_number": table.get("table_number"),
+        "table_name": table.get("table_name") or f"Table {table.get('table_number', '')}",
+        "status": ("paused" if session and session.get("is_paused") else "running") if session else ("maintenance" if table.get("status") == "maintenance" else "available"),
+        "session_duration_seconds": None,
+        "time_left_seconds": None,
+    }
+    if session:
+        try:
+            started = datetime.fromisoformat(str(session.get("start_time")).replace("Z", "+00:00"))
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            if session.get("game_timer_enabled"):
+                elapsed = int(legacy_club_api._game_timer_segment_summary(session, now).get("duration_seconds") or 0)
+            else:
+                elapsed = max(0, int((now - started).total_seconds()))
+            if not session.get("game_timer_enabled") and session.get("is_paused") and session.get("pause_started_at"):
+                paused_at = datetime.fromisoformat(str(session["pause_started_at"]).replace("Z", "+00:00"))
+                if paused_at.tzinfo is None:
+                    paused_at = paused_at.replace(tzinfo=timezone.utc)
+                elapsed -= max(0, int((now - paused_at).total_seconds()))
+            if not session.get("game_timer_enabled"):
+                elapsed = max(0, elapsed - int(session.get("paused_seconds") or 0))
+            payload["session_duration_seconds"] = elapsed
+            if session.get("game_timer_enabled") and session.get("timer_mode") == "countdown":
+                remaining = max(0, int(session.get("timer_remaining_seconds") or 0))
+                if session.get("timer_started_at") and not session.get("is_paused"):
+                    timer_started = datetime.fromisoformat(str(session["timer_started_at"]).replace("Z", "+00:00"))
+                    if timer_started.tzinfo is None:
+                        timer_started = timer_started.replace(tzinfo=timezone.utc)
+                    remaining = max(0, remaining - int((now - timer_started).total_seconds()))
+                payload["time_left_seconds"] = remaining
+            elif int(session.get("duration_minutes") or 0) > 0:
+                payload["time_left_seconds"] = max(0, int(session["duration_minutes"]) * 60 - elapsed)
+        except (TypeError, ValueError):
+            pass
+    return payload
+
+
+@app.post("/api/public/table-qr/{raw_token}/verify")
+async def verify_public_table_qr_pin(raw_token: str, body: dict = Body(...)):
+    pin = str(body.get("pin") or "").strip()
+    if not re.fullmatch(r"\d{6}", pin):
+        raise HTTPException(status_code=400, detail="Enter the six-digit PIN")
+    record, tenant_db = await _resolve_public_table_qr(raw_token)
+    table = await tenant_db.tables.find_one(
+        {"id": record["table_id"], "qr_enabled": {"$ne": False}},
+        {"_id": 0, "id": 1},
+    )
+    if not table:
+        raise HTTPException(status_code=404, detail="Table QR is unavailable")
+    session = await tenant_db.sessions.find_one(
+        {"table_id": table["id"], "status": "active"},
+        {"_id": 0, "id": 1, "qr_pin_hash": 1, "qr_pin_attempts": 1, "qr_pin_locked_until": 1},
+        sort=[("start_time", -1)],
+    )
+    if not session or not session.get("qr_pin_hash"):
+        raise HTTPException(status_code=409, detail="There is no active session for this table")
+    now = datetime.now(timezone.utc)
+    locked_until = session.get("qr_pin_locked_until")
+    if isinstance(locked_until, datetime) and locked_until.tzinfo is None:
+        locked_until = locked_until.replace(tzinfo=timezone.utc)
+    if locked_until and locked_until > now:
+        raise HTTPException(status_code=429, detail="Too many attempts. Please try again later.")
+    candidate = hashlib.sha256(f"{session['id']}:{pin}".encode("utf-8")).hexdigest()
+    if not secrets.compare_digest(candidate, session["qr_pin_hash"]):
+        attempts = int(session.get("qr_pin_attempts") or 0) + 1
+        update = {"qr_pin_attempts": attempts}
+        if attempts >= 5:
+            update["qr_pin_locked_until"] = now + timedelta(minutes=10)
+            update["qr_pin_attempts"] = 0
+        await tenant_db.sessions.update_one(
+            {"id": session["id"], "status": "active"},
+            {"$set": update},
+        )
+        raise HTTPException(status_code=401, detail="Incorrect PIN")
+    await tenant_db.sessions.update_one(
+        {"id": session["id"], "status": "active"},
+        {"$set": {"qr_pin_attempts": 0, "qr_pin_locked_until": None}},
+    )
+    settings = SaaSSettings.from_env()
+    customer_token = jwt.encode({
+        "sub": session["id"], "club_id": record["club_id"],
+        "table_id": table["id"], "qr_token_hash": _table_qr_token_hash(raw_token),
+        "scope": "table_customer", "type": "access",
+        "iat": now, "exp": now + timedelta(hours=8),
+    }, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return {"access_token": customer_token, "token_type": "bearer", "session_id": session["id"]}
+
+
+async def _resolve_table_customer_token(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Verify the table PIN first")
+    token = authorization.split(" ", 1)[1].strip()
+    settings = SaaSSettings.from_env()
+    try:
+        claims = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Customer access expired. Scan the table QR and enter the PIN again.")
+    if claims.get("scope") != "table_customer" or claims.get("type") != "access":
+        raise HTTPException(status_code=403, detail="Table customer access required")
+    try:
+        tenant_db = await get_database_for_club(str(claims.get("club_id") or ""))
+    except (LookupError, PermissionError):
+        raise HTTPException(status_code=403, detail="Club access is unavailable")
+    session = await tenant_db.sessions.find_one(
+        {"id": claims.get("sub"), "table_id": claims.get("table_id"), "status": "active"},
+        {"_id": 0},
+    )
+    if not session:
+        raise HTTPException(status_code=410, detail="This session has ended")
+    table = await tenant_db.tables.find_one(
+        {"id": claims.get("table_id"), "qr_enabled": {"$ne": False}},
+        {"_id": 0, "id": 1, "table_number": 1, "table_name": 1},
+    )
+    if not table:
+        raise HTTPException(status_code=410, detail="Table QR access is disabled")
+    return claims, tenant_db, session, table
+
+
+@app.get("/api/public/table-customer/me")
+async def table_customer_session(authorization: str | None = Header(default=None)):
+    claims, tenant_db, session, table = await _resolve_table_customer_token(authorization)
+    timezone_token = set_current_timezone("Asia/Kolkata")
+    tenant_token = set_tenant_database(tenant_db)
+    try:
+        preview = await legacy_club_api.finalize_preview(
+            session["id"], user={"id": "table-customer", "name": "Table Customer"}
+        )
+    finally:
+        reset_tenant_database(tenant_token)
+        reset_current_timezone(timezone_token)
+    snapshot = preview.get("freeze_snapshot") or {}
+    table_amount = float(snapshot.get("table_amount") or 0)
+    if not session.get("game_timer_enabled"):
+        table_amount += float(snapshot.get("rd_amount") or 0)
+    snacks_amount = float(snapshot.get("snacks_amount") or 0)
+    current_total = float(snapshot.get("grand_total_exact") or 0)
+    return {
+        "table_number": table.get("table_number"),
+        "table_name": table.get("table_name"),
+        "session_id": session["id"],
+        "status": "running",
+        "table_amount": round(table_amount, 2),
+        "snacks_amount": round(snacks_amount, 2),
+        "current_subtotal": round(current_total, 2),
+        "snacks": [
+            {"line_id": x.get("line_id"), "name": x.get("name"), "quantity": x.get("quantity"),
+             "subtotal": x.get("subtotal"), "approval_status": x.get("approval_status"),
+             "prep_status": x.get("prep_status")}
+            for x in session.get("snacks", [])
+        ],
+    }
+
+
+@app.get("/api/public/table-customer/menu")
+async def table_customer_menu(authorization: str | None = Header(default=None)):
+    claims, tenant_db, session, table = await _resolve_table_customer_token(authorization)
+    items = await tenant_db.snacks.find(
+        {"status": {"$ne": "inactive"}},
+        {"_id": 0, "id": 1, "name": 1, "price": 1, "category": 1,
+         "stock_quantity": 1, "fulfillment_type": 1, "preparation_station": 1},
+    ).sort("name", 1).to_list(500)
+    return [x for x in items if int(x.get("stock_quantity", 0) or 0) > 0]
+
+
+@app.post("/api/public/table-customer/snacks")
+async def table_customer_add_snack(body: dict = Body(...), authorization: str | None = Header(default=None)):
+    claims, tenant_db, session, table = await _resolve_table_customer_token(authorization)
+    snack_id = str(body.get("snack_id") or "").strip()
+    try:
+        quantity = int(body.get("quantity", 1))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid quantity")
+    if not snack_id or quantity < 1 or quantity > 20:
+        raise HTTPException(status_code=400, detail="Choose a valid item and quantity")
+    timezone_token = set_current_timezone("Asia/Kolkata")
+    tenant_token = set_tenant_database(tenant_db)
+    try:
+        result = await legacy_club_api.add_snack_to_session(
+            session["id"],
+            legacy_club_api.SnackOrderItem(snack_id=snack_id, quantity=quantity),
+            user={"id": "table-customer", "name": "Table Customer"},
+        )
+    finally:
+        reset_tenant_database(tenant_token)
+        reset_current_timezone(timezone_token)
+    return {"ok": True}
+
+
+@app.get("/api/public/table-qr/{raw_token}/qr.svg")
+async def public_table_qr_svg(raw_token: str, request: Request):
+    # Validate the token before generating a printable QR image.
+    await _resolve_public_table_qr(raw_token)
+    try:
+        import qrcode
+        from qrcode.image.svg import SvgPathImage
+    except ImportError:
+        raise HTTPException(status_code=503, detail="QR generation dependency is not installed")
+    allowed_origins = [x.strip().rstrip("/") for x in os.getenv("SAAS_ALLOWED_ORIGINS", "").split(",") if x.strip()]
+    frontend_url = os.getenv("SAAS_FRONTEND_URL", "").strip().rstrip("/")
+    referer = request.headers.get("referer", "")
+    if referer:
+        from urllib.parse import urlparse
+        parsed = urlparse(referer)
+        referer_origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+        if referer_origin in allowed_origins:
+            frontend_url = referer_origin
+    if not frontend_url:
+        if not allowed_origins:
+            raise HTTPException(status_code=500, detail="SAAS_FRONTEND_URL or SAAS_ALLOWED_ORIGINS must be configured")
+        frontend_url = allowed_origins[0]
+    qr = qrcode.QRCode(box_size=8, border=4)
+    qr.add_data(f"{frontend_url}/table/{raw_token}")
+    qr.make(fit=True)
+    image = qr.make_image(image_factory=SvgPathImage)
+    output = io.BytesIO()
+    image.save(output)
+    return Response(content=output.getvalue(), media_type="image/svg+xml")
 
 
 # WebSocket authentication is handled inside the tenant-aware endpoint itself.

@@ -23,6 +23,8 @@ const Tables = lazy(() => import("@/pages/Tables"));
 const Sessions = lazy(() => import("@/pages/Sessions"));
 const Snacks = lazy(() => import("@/pages/Snacks"));
 const FoodOrders = lazy(() => import("@/pages/FoodOrders"));
+const CafeLayout = lazy(() => import("@/pages/cafe/CafeLayout"));
+const Kitchen = lazy(() => import("@/pages/cafe/Kitchen"));
 const Reports = lazy(() => import("@/pages/Reports"));
 const ReportsLayout = lazy(() => import("@/pages/ReportsLayout"));
 const Expenses = lazy(() => import("@/pages/Expenses"));
@@ -38,6 +40,7 @@ const SettingsLayout = lazy(() => import("@/pages/settings/SettingsLayout"));
 const DeveloperSettings = lazy(() => import("@/pages/settings/DeveloperSettings"));
 
 const Bill = lazy(() => import("@/pages/Bill"));
+const PublicTableQR = lazy(() => import("@/pages/PublicTableQR"));
 const CreditLayout = lazy(() => import("@/pages/credit/CreditLayout"));
 const CreditOverview = lazy(() => import("@/pages/credit/CreditOverview"));
 const Customers = lazy(() => import("@/pages/credit/Customers"));
@@ -73,6 +76,10 @@ const PS5BookingPage = lazy(() => import("@/pages/ps5/PS5BookingPage"));
 const PS5Reservations = lazy(() => import("@/pages/ps5/PS5Reservations"));
 const PS5LiveSessions = lazy(() => import("@/pages/ps5/PS5LiveSessions"));
 
+function CafeDefaultRedirect() {
+  const { can } = useAuth();
+  return <Navigate to={can("view_snacks") ? "menu" : "orders"} replace />;
+}
 
 function formatMaintenanceCountdown(endsAt, now) {
   if (!endsAt) return null;
@@ -393,6 +400,7 @@ export default function App() {
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/table/:token" element={<PublicTableQR />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
 
@@ -432,14 +440,39 @@ export default function App() {
                 }
               />
 
-              <Route
-                path="/snacks"
-                element={
-                  <Protected perm="view_snacks">
-                    <Snacks />
-                  </Protected>
-                }
-              />
+              <Route path="/cafe" element={<CafeLayout />}>
+                <Route
+                  index
+                  element={<CafeDefaultRedirect />}
+                />
+                <Route
+                  path="menu"
+                  element={
+                    <Protected perm="view_snacks">
+                      <Snacks />
+                    </Protected>
+                  }
+                />
+                <Route
+                  path="orders"
+                  element={
+                    <Protected perm="view_food_orders">
+                      <FoodOrders />
+                    </Protected>
+                  }
+                />
+                <Route
+                  path="kitchen"
+                  element={
+                    <Protected perm="view_food_orders">
+                      <Kitchen />
+                    </Protected>
+                  }
+                />
+              </Route>
+              {/* Keep old links and bookmarks working after the Café navigation update. */}
+              <Route path="/snacks" element={<Navigate to="/cafe/menu" replace />} />
+              <Route path="/food-orders" element={<Navigate to="/cafe/orders" replace />} />
 
               <Route
                 path="/expenses"
@@ -461,14 +494,6 @@ export default function App() {
 
               <Route path="/bill/:id" element={<Bill />} />
 
-              <Route
-                path="/food-orders"
-                element={
-                  <Protected perm="view_food_orders">
-                    <FoodOrders />
-                  </Protected>
-                }
-              />
             </Route>
 
             {/* Live TV is a standalone module with its own sidebar, like Credit and Bookings. */}

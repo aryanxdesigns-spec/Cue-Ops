@@ -342,6 +342,9 @@ export default function FoodOrders() {
                         <div className="text-xs text-theme-muted">
                           × {item.quantity}
                         </div>
+                        <div className={`text-[10px] mt-1 font-semibold ${item.fulfillment_type === "preparation" ? "text-amber-400" : "text-green-400"}`}>
+                          {item.fulfillment_type === "preparation" ? "Kitchen" : "Instant"}
+                        </div>
                       </div>
                     ))}
 

@@ -493,6 +493,8 @@ class SnackIn(BaseModel):
     price: float = Field(ge=0, allow_inf_nan=False)
     stock_quantity: int = Field(default=10, ge=0)
     image_url: Optional[str] = None
+    fulfillment_type: Literal["instant", "preparation"] = "instant"
+    preparation_station: Optional[str] = "Kitchen"
 
     @field_validator("name", "category", mode="before")
     @classmethod
@@ -510,6 +512,8 @@ class SnackUpdate(BaseModel):
     price: Optional[float] = None
     stock_quantity: Optional[int] = Field(default=None, ge=0)
     image_url: Optional[str] = None
+    fulfillment_type: Optional[Literal["instant", "preparation"]] = None
+    preparation_station: Optional[str] = None
 
 class CategoryIn(BaseModel):
     name: str
@@ -2934,6 +2938,50 @@ async def list_tables(user=Depends(get_current_user)):
     elif not can_view_ps5:
         tables = [table for table in tables if table.get("game_type") != "ps5"]
 
+    # Every table gets one permanent, opaque public QR identity. The platform
+    # registry maps only its SHA-256 hash to a tenant; the raw token is returned
+    # only to authorized staff so they can display/print the QR.
+    if SAAS_MODE:
+        platform = get_platform_db()
+        club_id = str(user.get("club_id") or "")
+        if not club_id:
+            raise HTTPException(status_code=403, detail="Club identity is unavailable")
+        for table in tables:
+            token = table.get("qr_public_token")
+            if not token:
+                token = secrets.token_urlsafe(32)
+                token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                await platform.table_qr_tokens.update_one(
+                    {"token_hash": token_hash},
+                    {"$setOnInsert": {"token_hash": token_hash, "club_id": club_id,
+                                      "table_id": table["id"], "status": "active",
+                                      "created_at": now_utc()}},
+                    upsert=True,
+                )
+                await db.tables.update_one(
+                    {"id": table["id"], "$or": [{"qr_public_token": {"$exists": False}}, {"qr_public_token": None}]},
+                    {"$set": {"qr_public_token": token, "qr_enabled": table.get("qr_enabled", True)}},
+                )
+                persisted = await db.tables.find_one({"id": table["id"]}, {"_id": 0, "qr_public_token": 1})
+                persisted_token = (persisted or {}).get("qr_public_token")
+                if persisted_token != token:
+                    await platform.table_qr_tokens.update_one(
+                        {"token_hash": token_hash},
+                        {"$set": {"status": "revoked", "revoked_at": now_utc()}},
+                    )
+                token = persisted_token
+                table["qr_public_token"] = token
+            if token:
+                token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+                await platform.table_qr_tokens.update_one(
+                    {"token_hash": token_hash},
+                    {"$setOnInsert": {"token_hash": token_hash, "club_id": club_id,
+                                      "table_id": table["id"], "status": "active",
+                                      "created_at": now_utc()}},
+                    upsert=True,
+                )
+            table["qr_enabled"] = table.get("qr_enabled", True) is not False
+        # QR tokens are staff-only fields; this endpoint is already authenticated.
     for table in tables:
         if table.get("game_type") == "ps5":
             table["table_size"] = "ps5"
@@ -2972,8 +3020,32 @@ async def create_table(body: TableIn, user=Depends(require_permission("tables_cr
     }
     if is_ps:
         t["game_type"] = "ps5"
+    if SAAS_MODE:
+        qr_token = secrets.token_urlsafe(32)
+        qr_hash = hashlib.sha256(qr_token.encode("utf-8")).hexdigest()
+        metadata = await db.settings.find_one({"key": "saas_club_metadata"}, {"_id": 0, "club_id": 1})
+        club_id = (metadata or {}).get("club_id")
+        if not club_id:
+            raise HTTPException(status_code=500, detail="Club metadata is missing")
+        await get_platform_db().table_qr_tokens.insert_one({
+            "token_hash": qr_hash, "club_id": club_id, "table_id": t["id"],
+            "status": "active", "created_at": now_utc(),
+        })
+        t["qr_public_token"] = qr_token
+        t["qr_enabled"] = True
     await db.tables.insert_one(t.copy())
     return {k: v for k, v in t.items() if k != "_id"}
+
+@api.patch("/tables/{table_id}/qr")
+async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=Depends(require_permission("tables_edit"))):
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=400, detail="QR enabled must be true or false")
+    result = await db.tables.update_one({"id": table_id}, {"$set": {"qr_enabled": enabled}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Table not found")
+    return {"ok": True, "enabled": enabled}
+
 
 @api.post("/ps5-stations")
 async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission("ps5_stations_create"))):
@@ -3859,12 +3931,18 @@ async def create_food_order(
         price = float(snack["price"])
         subtotal = price * requested_item.quantity
 
+        fulfillment_type = snack.get("fulfillment_type", "instant")
         order_items.append({
+            "line_id": str(uuid.uuid4()),
             "snack_id": snack["id"],
             "name": snack["name"],
             "price": price,
             "quantity": requested_item.quantity,
             "subtotal": subtotal,
+            "fulfillment_type": fulfillment_type if fulfillment_type in ("instant", "preparation") else "instant",
+            "preparation_station": snack.get("preparation_station") or "Kitchen",
+            "approval_status": "accepted",
+            "prep_status": "served" if fulfillment_type != "preparation" else "preparing",
         })
 
         total += subtotal
@@ -3959,10 +4037,23 @@ async def create_food_order(
 
     return order
 
+def _session_snacks_billable_amount(snacks):
+    """Only instant and staff-accepted preparation items contribute to a bill."""
+    total = 0.0
+    for item in snacks or []:
+        if item.get("fulfillment_type") == "preparation" and item.get("approval_status") in ("pending_approval", "rejected"):
+            continue
+        subtotal = item.get("subtotal")
+        if subtotal is None:
+            subtotal = float(item.get("price", 0) or 0) * int(item.get("quantity", 0) or 0)
+        total += float(subtotal or 0)
+    return round(total, 2)
+
+
 async def _session_with_details(s):
     table = await db.tables.find_one({"id": s["table_id"]}, {"_id": 0})
     s["table"] = table
-    s["snacks_total"] = sum(item.get("subtotal", 0) for item in s.get("snacks", []))
+    s["snacks_total"] = _session_snacks_billable_amount(s.get("snacks", []))
     return s
 
 @api.get("/food-orders/pending")
@@ -3975,6 +4066,142 @@ async def list_pending_food_orders(
     ).sort("created_at", -1).to_list(200)
 
     return orders
+
+@api.get("/sessions/food-approvals/pending")
+async def list_pending_session_food_approvals(user=Depends(require_permission("view_food_orders"))):
+    sessions = await db.sessions.find(
+        {"status": "active", "snacks": {"$elemMatch": {"fulfillment_type": "preparation", "approval_status": "pending_approval"}}},
+        {"_id": 0, "id": 1, "table_id": 1, "table_number": 1, "customer_name": 1, "snacks": 1, "started_at": 1, "created_at": 1}
+    ).sort("started_at", 1).to_list(300)
+    table_ids = list({s.get("table_id") for s in sessions if s.get("table_id")})
+    tables = await db.tables.find({"id": {"$in": table_ids}}, {"_id": 0, "id": 1, "table_number": 1, "table_name": 1}).to_list(len(table_ids)) if table_ids else []
+    table_map = {t["id"]: t for t in tables}
+    pending = []
+    for session in sessions:
+        table = table_map.get(session.get("table_id"), {})
+        for item in session.get("snacks", []):
+            if item.get("fulfillment_type") != "preparation" or item.get("approval_status") != "pending_approval":
+                continue
+            pending.append({
+                "session_id": session["id"], "line_id": item.get("line_id"),
+                "table_number": table.get("table_number", session.get("table_number", "—")),
+                "table_name": table.get("table_name", "Table"),
+                "customer_name": session.get("customer_name") or "Walk-in",
+                "name": item.get("name", "Food item"), "quantity": int(item.get("quantity", 1)),
+                "subtotal": float(item.get("subtotal", 0) or 0),
+                "preparation_station": item.get("preparation_station") or "Kitchen",
+                "created_at": item.get("added_at") or session.get("started_at") or session.get("created_at"),
+                "requested_by_name": item.get("requested_by_name") or "",
+            })
+    pending.sort(key=lambda item: item.get("created_at") or "")
+    return pending
+
+
+@api.patch("/sessions/{session_id}/snacks/{line_id}/approval")
+async def decide_session_food_approval(session_id: str, line_id: str, body: dict, user=Depends(require_permission("food_orders_complete"))):
+    decision = str(body.get("decision", "")).strip().lower()
+    if decision not in ("accept", "reject"):
+        raise HTTPException(status_code=400, detail="Decision must be accept or reject")
+    session = await db.sessions.find_one({"id": session_id, "status": "active"}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=404, detail="Active table session not found")
+    item = next((x for x in session.get("snacks", []) if x.get("line_id") == line_id), None)
+    if not item or item.get("fulfillment_type") != "preparation":
+        raise HTTPException(status_code=404, detail="Preparation item not found")
+    if item.get("approval_status") != "pending_approval":
+        raise HTTPException(status_code=409, detail="This food request has already been decided")
+    new_approval = "accepted" if decision == "accept" else "rejected"
+    updated_items = [dict(x) for x in session.get("snacks", [])]
+    target = next(x for x in updated_items if x.get("line_id") == line_id)
+    target.update({
+        "approval_status": new_approval,
+        "prep_status": "preparing" if decision == "accept" else "rejected",
+        "approval_decided_at": iso(now_utc()),
+        "approval_decided_by": user["id"],
+        "approval_decided_by_name": user.get("name", ""),
+    })
+    billable_amount = _session_snacks_billable_amount(updated_items)
+    result = await db.sessions.update_one(
+        {"id": session_id, "status": "active", "snacks": {"$elemMatch": {"line_id": line_id, "approval_status": "pending_approval"}}},
+        {"$set": {"snacks": updated_items, "snacks_amount": billable_amount}}
+    )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=409, detail="This food request was already handled. Refresh and try again.")
+    if decision == "reject":
+        await db.snacks.update_one({"id": item.get("snack_id")}, {"$inc": {"stock_quantity": int(item.get("quantity", 0) or 0)}})
+    return {"ok": True, "session_id": session_id, "line_id": line_id, "approval_status": new_approval, "prep_status": target["prep_status"], "snacks_amount": billable_amount}
+
+
+@api.get("/food-orders/kitchen")
+async def list_kitchen_orders(user=Depends(require_permission("view_food_orders"))):
+    # Only completed Food Only sales belong directly in the kitchen queue.
+    # Saved-for-later orders remain pending until attached to an active table;
+    # attached table orders are served from the session snacks below to avoid duplicates.
+    orders = await db.food_orders.find(
+        {"items": {"$elemMatch": {"fulfillment_type": "preparation", "prep_status": {"$nin": ["served", "rejected"]}}}, "status": "completed"},
+        {"_id": 0}
+    ).sort("created_at", 1).to_list(300)
+    result = [{**order, "source_type": "food_order", "items": [
+        {**item, "prep_status": "preparing" if item.get("prep_status", "new") == "new" else item.get("prep_status")}
+        for item in order.get("items", [])
+        if item.get("fulfillment_type") == "preparation"
+        and item.get("approval_status", "accepted") != "pending_approval"
+        and item.get("prep_status", "new") not in ("served", "rejected")
+    ]} for order in orders]
+
+    # Items added directly to an active table session must also enter KDS.
+    sessions = await db.sessions.find(
+        {"status": "active", "snacks": {"$elemMatch": {"fulfillment_type": "preparation", "approval_status": {"$ne": "pending_approval"}, "prep_status": {"$nin": ["served", "rejected"]}}}},
+        {"_id": 0, "id": 1, "table_id": 1, "customer_name": 1, "snacks": 1, "started_at": 1, "created_at": 1}
+    ).to_list(300)
+    for session in sessions:
+        prep_items = [item for item in session.get("snacks", []) if item.get("fulfillment_type") == "preparation" and item.get("approval_status", "accepted") != "pending_approval" and item.get("prep_status", "new") not in ("served", "rejected")]
+        if prep_items:
+            result.append({
+                "id": session["id"], "source_type": "session_snack",
+                "customer_name": session.get("customer_name", "Table order"),
+                "table_id": session.get("table_id"),
+                "created_at": session.get("started_at") or session.get("created_at"),
+                "items": prep_items,
+            })
+    return result
+
+@api.patch("/food-orders/{order_id}/items/{line_id}/kitchen-status")
+async def update_kitchen_item_status(order_id: str, line_id: str, body: dict, user=Depends(require_permission("food_orders_complete"))):
+    next_status = str(body.get("status", "")).strip().lower()
+    source_type = str(body.get("source_type", "food_order")).strip().lower()
+    allowed = {"new": {"preparing"}, "preparing": {"ready"}, "ready": {"served"}}
+    if source_type == "session_snack":
+        session = await db.sessions.find_one({"id": order_id}, {"_id": 0})
+        if not session:
+            raise HTTPException(status_code=404, detail="Table session not found")
+        item = next((x for x in session.get("snacks", []) if x.get("line_id") == line_id), None)
+        if not item or item.get("fulfillment_type") != "preparation":
+            raise HTTPException(status_code=404, detail="Kitchen item not found")
+        current = item.get("prep_status", "new")
+        if next_status not in allowed.get(current, set()):
+            raise HTTPException(status_code=400, detail=f"Cannot move item from {current} to {next_status}")
+        result = await db.sessions.update_one(
+            {"id": order_id, "snacks": {"$elemMatch": {"line_id": line_id, "prep_status": current}}},
+            {"$set": {"snacks.$.prep_status": next_status, "snacks.$.prep_updated_at": iso(now_utc()), "snacks.$.prep_updated_by": user["id"]}}
+        )
+    else:
+        order = await db.food_orders.find_one({"id": order_id}, {"_id": 0})
+        if not order:
+            raise HTTPException(status_code=404, detail="Food order not found")
+        item = next((x for x in order.get("items", []) if x.get("line_id") == line_id), None)
+        if not item or item.get("fulfillment_type") != "preparation":
+            raise HTTPException(status_code=404, detail="Kitchen item not found")
+        current = item.get("prep_status", "new")
+        if next_status not in allowed.get(current, set()):
+            raise HTTPException(status_code=400, detail=f"Cannot move item from {current} to {next_status}")
+        result = await db.food_orders.update_one(
+            {"id": order_id, "items": {"$elemMatch": {"line_id": line_id, "prep_status": current}}},
+            {"$set": {"items.$.prep_status": next_status, "items.$.prep_updated_at": iso(now_utc()), "items.$.prep_updated_by": user["id"]}}
+        )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=409, detail="Kitchen item changed. Refresh and try again.")
+    return {"ok": True, "line_id": line_id, "status": next_status}
 
 @api.get("/food-orders/{order_id}")
 async def get_food_order(
@@ -4184,20 +4411,18 @@ async def attach_food_order(
 
     for item in order_items:
         existing_snacks.append({
-            "snack_id": item["snack_id"],
-            "name": item["name"],
-            "price": item["price"],
-            "quantity": item["quantity"],
-            "subtotal": item["subtotal"],
+            "line_id": item.get("line_id") or str(uuid.uuid4()),
+            "snack_id": item["snack_id"], "name": item["name"],
+            "price": item["price"], "quantity": item["quantity"], "subtotal": item["subtotal"],
             "added_at": order.get("created_at", iso(now_utc())),
-            "source": "pre_table_order",
-            "food_order_id": order_id,
+            "source": "pre_table_order", "food_order_id": order_id,
+            "fulfillment_type": item.get("fulfillment_type", "instant"),
+            "preparation_station": item.get("preparation_station") or "Kitchen",
+            "approval_status": "pending_approval" if item.get("fulfillment_type") == "preparation" else "accepted",
+            "prep_status": "preparing" if item.get("fulfillment_type") == "preparation" else "served",
         })
 
-    snacks_amount = sum(
-        float(item.get("subtotal", 0))
-        for item in existing_snacks
-    )
+    snacks_amount = _session_snacks_billable_amount(existing_snacks)
 
     await db.sessions.update_one(
         {"id": session_id},
@@ -4303,17 +4528,17 @@ async def start_table_from_food_order(
 
     for item in order.get("items", []):
         snacks.append({
-            "snack_id": item["snack_id"],
-            "name": item["name"],
-            "price": float(item["price"]),
-            "quantity": int(item["quantity"]),
+            "line_id": item.get("line_id") or str(uuid.uuid4()),
+            "snack_id": item["snack_id"], "name": item["name"],
+            "price": float(item["price"]), "quantity": int(item["quantity"]),
             "subtotal": float(item["subtotal"]),
+            "fulfillment_type": item.get("fulfillment_type", "instant"),
+            "preparation_station": item.get("preparation_station") or "Kitchen",
+            "approval_status": "pending_approval" if item.get("fulfillment_type") == "preparation" else "accepted",
+            "prep_status": "preparing" if item.get("fulfillment_type") == "preparation" else "served",
         })
 
-    snacks_amount = round(
-        sum(item["subtotal"] for item in snacks),
-        2
-    )
+    snacks_amount = _session_snacks_billable_amount(snacks)
 
     # 6. Attach snacks to the newly-created session
     await db.sessions.update_one(
@@ -4349,6 +4574,8 @@ async def start_table_from_food_order(
     )
 
     await _session_with_details(updated_session)
+    # Pass the one-time PIN back only in this authenticated staff response.
+    updated_session["qr_access_pin"] = session.get("qr_access_pin")
 
     return updated_session
 
@@ -4397,10 +4624,7 @@ async def list_sessions(
             if membership:
                 r["membership_state"] = await _membership_status(membership, game_id=r.get("membership_game_id") or r.get("game_id"))
         r["table"] = table_map.get(r.get("table_id"))
-        r["snacks_total"] = sum(
-            item.get("subtotal", 0)
-            for item in r.get("snacks", [])
-        )
+        r["snacks_total"] = _session_snacks_billable_amount(r.get("snacks", []))
 
     return rows
 def _membership_local_now():
@@ -5511,12 +5735,7 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
         # Older session snack rows may not contain a persisted subtotal.
         # Derive it from the saved unit price and quantity instead of silently
         # reporting zero in the live Sessions screen.
-        r["snacks_total"] = round(sum(
-            float(item.get("subtotal") or (
-                float(item.get("price", 0) or 0) * int(item.get("quantity", 0) or 0)
-            ))
-            for item in r.get("snacks", [])
-        ), 2)
+        r["snacks_total"] = _session_snacks_billable_amount(r.get("snacks", []))
 
         rate = float(r.get("rate_used", 0))
         now = now_utc()
@@ -5615,7 +5834,7 @@ async def clear_session(
         snack_id = item.get("snack_id")
         quantity = int(item.get("quantity", 0))
 
-        if snack_id and quantity > 0:
+        if snack_id and quantity > 0 and item.get("approval_status") != "rejected":
             await db.snacks.update_one(
                 {"id": snack_id},
                 {"$inc": {"stock_quantity": quantity}}
@@ -5907,8 +6126,13 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         if developer_access_allowed and developer_timing_value.get("enabled") and body.billing_type != "membership"
         else 1
     )
+    table_qr_pin = f"{secrets.randbelow(1000000):06d}"
+    session_id_for_pin = str(uuid.uuid4())
     session = {
-        "id": str(uuid.uuid4()),
+        "id": session_id_for_pin,
+        "qr_pin_hash": hashlib.sha256(f"{session_id_for_pin}:{table_qr_pin}".encode("utf-8")).hexdigest(),
+        "qr_pin_attempts": 0,
+        "qr_pin_locked_until": None,
         "test_time_multiplier": test_time_multiplier,
         "table_id": table["id"],
         "table_number": table["table_number"],
@@ -6056,7 +6280,13 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
             detail="Table status changed while starting the session. Please refresh."
         )
     session.pop("_id", None)
+    session.pop("qr_pin_hash", None)
+    session.pop("qr_pin_attempts", None)
+    session.pop("qr_pin_locked_until", None)
     session["table"] = table
+    # The PIN is returned once to the authenticated staff member who starts
+    # the session. It is never persisted in plaintext or exposed by QR status.
+    session["qr_access_pin"] = table_qr_pin
     return session
 
 @api.post("/sessions/{session_id}/timer/continue")
@@ -6163,31 +6393,41 @@ async def add_snack_to_session(session_id: str, body: SnackOrderItem, user=Depen
             status_code=400,
             detail=f"Only {stock} item(s) available"
         )
+    fulfillment_type = snack.get("fulfillment_type", "instant")
+    if fulfillment_type not in ("instant", "preparation"):
+        fulfillment_type = "instant"
     item = {
+        "line_id": str(uuid.uuid4()),
         "snack_id": snack["id"],
         "name": snack["name"],
         "price": float(snack["price"]),
         "quantity": body.quantity,
         "subtotal": float(snack["price"]) * body.quantity,
         "added_at": iso(now_utc()),
+        "fulfillment_type": fulfillment_type,
+        "preparation_station": snack.get("preparation_station") or "Kitchen",
+        "requested_by": user["id"],
+        "requested_by_name": user.get("name", ""),
+        "approval_status": "pending_approval" if fulfillment_type == "preparation" else "accepted",
+        "prep_status": "preparing" if fulfillment_type == "preparation" else "served",
     }
     snacks = s.get("snacks", [])
 
-    # Merge with the existing snack anywhere in the cart
-    existing = next(
+    # Keep preparation items as separate lines so each kitchen ticket has
+    # an independently trackable lifecycle. Instant items can still merge.
+    existing = None if fulfillment_type == "preparation" else next(
         (snack_item for snack_item in snacks
-         if snack_item["snack_id"] == item["snack_id"]),
+         if snack_item.get("snack_id") == item["snack_id"]
+         and snack_item.get("fulfillment_type", "instant") == "instant"),
         None
     )
 
     if existing:
         existing["quantity"] += item["quantity"]
-        existing["subtotal"] = (
-            existing["quantity"] * existing["price"]
-        )
+        existing["subtotal"] = existing["quantity"] * existing["price"]
     else:
         snacks.append(item)
-    snacks_amount = sum(i["subtotal"] for i in snacks)
+    snacks_amount = _session_snacks_billable_amount(snacks)
     # Deduct stock atomically before updating the session.
     stock_result = await db.snacks.update_one(
         {
@@ -6272,10 +6512,7 @@ async def remove_snack_from_session(
     else:
         snacks.pop(index)
 
-    snacks_amount = round(
-        sum(float(i.get("subtotal", 0)) for i in snacks),
-        2
-    )
+    snacks_amount = _session_snacks_billable_amount(snacks)
 
     # Save the session first, only if it is still active
     result = await db.sessions.update_one(
@@ -6297,11 +6534,12 @@ async def remove_snack_from_session(
             detail="Session changed. Please refresh and try again."
         )
 
-    # Restore exactly one unit after successful session update.
-    await db.snacks.update_one(
-        {"id": snack_id},
-        {"$inc": {"stock_quantity": 1}}
-    )
+    # Rejected items already restored their full reserved quantity at rejection.
+    if item.get("approval_status") != "rejected":
+        await db.snacks.update_one(
+            {"id": snack_id},
+            {"$inc": {"stock_quantity": 1}}
+        )
 
     updated_session = await db.sessions.find_one(
         {"id": session_id},
@@ -6466,13 +6704,7 @@ async def finalize_preview(session_id: str, user=Depends(require_permission("ses
     else:
         table_amount = round((duration_seconds / 3600.0) * rate, 2)
 
-    snacks_amount = round(
-        sum(
-            float(item.get("subtotal", float(item.get("price", 0)) * int(item.get("quantity", 0))))
-            for item in s.get("snacks", [])
-        ),
-        2,
-    )
+    snacks_amount = _session_snacks_billable_amount(s.get("snacks", []))
     rd_amount = (
         round(float(s.get("rd_amount") or 0), 2)
         if s.get("rd_selected") and _game_type(s) in ("snooker", "mini_snooker")
@@ -6558,13 +6790,7 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
         raise HTTPException(status_code=400, detail=f"Invalid payment_method. Allowed: {', '.join(PAYMENT_METHODS)}")
     # Use freeze_snapshot from the modal if provided; otherwise compute fresh from now.
 
-    snacks_amount = round(
-    sum(
-        float(item.get("subtotal", float(item.get("price", 0)) * int(item.get("quantity", 0))))
-        for item in s.get("snacks", [])
-    ),
-    2,
-    )
+    snacks_amount = _session_snacks_billable_amount(s.get("snacks", []))
     
     rd_amount = (
         round(float(s.get("rd_amount") or 0), 2)
