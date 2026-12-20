@@ -1338,9 +1338,10 @@ async def public_table_qr_status(raw_token: str):
     session = await tenant_db.sessions.find_one(
         {"table_id": table["id"], "status": "active"},
         {"_id": 0, "id": 1, "start_time": 1, "duration_minutes": 1,
-         "game_timer_enabled": 1, "timer_mode": 1, "timer_remaining_seconds": 1,
-         "timer_started_at": 1, "is_paused": 1, "paused_seconds": 1,
-         "pause_started_at": 1},
+         "game_timer_enabled": 1, "game_billing_segments": 1,
+         "test_time_multiplier": 1, "timer_mode": 1,
+         "timer_remaining_seconds": 1, "timer_started_at": 1,
+         "is_paused": 1, "paused_seconds": 1, "pause_started_at": 1},
         sort=[("start_time", -1)],
     )
     now = datetime.now(timezone.utc)
@@ -1350,6 +1351,7 @@ async def public_table_qr_status(raw_token: str):
         "status": ("paused" if session and session.get("is_paused") else "running") if session else ("maintenance" if table.get("status") == "maintenance" else "available"),
         "session_duration_seconds": None,
         "time_left_seconds": None,
+        "timer_rate": 1,
     }
     if session:
         try:
@@ -1357,7 +1359,16 @@ async def public_table_qr_status(raw_token: str):
             if started.tzinfo is None:
                 started = started.replace(tzinfo=timezone.utc)
             if session.get("game_timer_enabled"):
-                elapsed = int(legacy_club_api._game_timer_segment_summary(session, now).get("duration_seconds") or 0)
+                # The QR timer must use the same authoritative billing segments
+                # as the staff session screen. These fields are explicitly
+                # included in the Mongo projection above.
+                elapsed = int(
+                    legacy_club_api._game_timer_segment_summary(session, now).get("duration_seconds") or 0
+                )
+                timer_rate = float(session.get("test_time_multiplier") or 1)
+                if not math.isfinite(timer_rate) or timer_rate <= 0:
+                    timer_rate = 1
+                payload["timer_rate"] = timer_rate
             else:
                 elapsed = max(0, int((now - started).total_seconds()))
             if not session.get("game_timer_enabled") and session.get("is_paused") and session.get("pause_started_at"):
@@ -1374,7 +1385,8 @@ async def public_table_qr_status(raw_token: str):
                     timer_started = datetime.fromisoformat(str(session["timer_started_at"]).replace("Z", "+00:00"))
                     if timer_started.tzinfo is None:
                         timer_started = timer_started.replace(tzinfo=timezone.utc)
-                    remaining = max(0, remaining - int((now - timer_started).total_seconds()))
+                    remaining_elapsed = (now - timer_started).total_seconds() * float(payload.get("timer_rate") or 1)
+                    remaining = max(0, remaining - int(remaining_elapsed))
                 payload["time_left_seconds"] = remaining
             elif int(session.get("duration_minutes") or 0) > 0:
                 payload["time_left_seconds"] = max(0, int(session["duration_minutes"]) * 60 - elapsed)
