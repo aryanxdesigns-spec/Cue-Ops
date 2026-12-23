@@ -312,6 +312,29 @@ class PublicClubRegistration(BaseModel):
         return value
 
 
+class RegistrationOtpRequest(BaseModel):
+    first_name: str = Field(min_length=1, max_length=60)
+    last_name: str = Field(min_length=1, max_length=60)
+    owner_email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def clean_registration_name(cls, value):
+        value = " ".join(str(value).split())
+        if not value:
+            raise ValueError("This field is required")
+        return value
+
+
+class VerifyRegistrationOtpRequest(BaseModel):
+    owner_email: EmailStr
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class GoogleRegistrationVerifyRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=10000)
+
+
 class GoogleClubLoginRequest(BaseModel):
     id_token: str = Field(min_length=20, max_length=10000)
     club_code: str | None = Field(default=None, max_length=64)
@@ -425,11 +448,178 @@ async def google_club_login(body: GoogleClubLoginRequest, request: Request):
     }
 
 
+def _registration_otp_hash(code: str, salt: str) -> str:
+    return hashlib.sha256(f"{salt}:{code}".encode("utf-8")).hexdigest()
+
+
+async def _send_registration_otp_email(to_email: str, code: str) -> None:
+    api_key = os.getenv("MAILJET_API_KEY")
+    secret_key = os.getenv("MAILJET_SECRET_KEY")
+    sender_email = os.getenv("MAILJET_SENDER_EMAIL")
+    if not api_key or not secret_key or not sender_email:
+        raise HTTPException(status_code=503, detail="Email verification is temporarily unavailable. Please contact CueOps support.")
+
+    payload = {"Messages": [{
+        "From": {"Email": sender_email, "Name": "CueOps"},
+        "To": [{"Email": to_email}],
+        "Subject": "Verify your CueOps account",
+        "TextPart": f"Your CueOps verification code is {code}. It expires in 10 minutes. If you did not request this, ignore this email.",
+        "HTMLPart": (
+            '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#222;line-height:1.6">'
+            '<h2 style="color:#15803d">CueOps</h2><h3>Verify your email</h3>'
+            '<p>Enter this code to verify your CueOps account:</p>'
+            f'<div style="font-size:30px;letter-spacing:8px;font-weight:700;padding:16px;background:#f3f4f6;border-radius:8px;text-align:center">{code}</div>'
+            '<p>This code expires in 10 minutes and can only be used up to 5 times.</p>'
+            '<p>If you did not request this, you can ignore this email.</p></div>'
+        ),
+    }]}
+
+    def _send():
+        response = legacy_club_api.requests.post(
+            "https://api.mailjet.com/v3.1/send", auth=(api_key, secret_key), json=payload, timeout=20
+        )
+        response.raise_for_status()
+        messages = (response.json() or {}).get("Messages") or []
+        if not messages or messages[0].get("Status") != "success":
+            raise RuntimeError("Mailjet did not accept the registration verification email")
+
+    try:
+        await legacy_club_api.asyncio.to_thread(_send)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        legacy_club_api.logger.exception("CueOps registration OTP email failed")
+        raise HTTPException(status_code=502, detail="Could not send the verification email. Please try again.") from exc
+
+
+@app.post("/api/auth/registration/send-otp")
+async def send_registration_otp(body: RegistrationOtpRequest, request: Request):
+    email = str(body.owner_email).strip().lower()
+    _check_public_registration_rate_limit(request, email)
+    password = body.password or ""
+    password_checks = (
+        len(password) >= 8,
+        re.search(r"[A-Z]", password),
+        re.search(r"[a-z]", password),
+        re.search(r"[0-9]", password),
+        re.search(r"[^A-Za-z0-9]", password),
+    )
+    if not all(password_checks):
+        raise HTTPException(
+            status_code=400,
+            detail="Password must be at least 8 characters and include uppercase, lowercase, number and symbol.",
+        )
+    platform = get_platform_db()
+    now = datetime.now(timezone.utc)
+    existing = await platform.email_verifications.find_one({"_id": email})
+    if existing and existing.get("resend_available_at") and existing["resend_available_at"] > now:
+        wait_seconds = max(1, int((existing["resend_available_at"] - now).total_seconds()))
+        raise HTTPException(status_code=429, detail=f"Please wait {wait_seconds} seconds before requesting another code.")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(16)
+    expires_at = now + timedelta(minutes=10)
+    await platform.email_verifications.replace_one(
+        {"_id": email},
+        {
+            "_id": email,
+            "first_name": body.first_name,
+            "last_name": body.last_name,
+            "password_hash": hash_password(body.password),
+            "otp_salt": salt,
+            "otp_hash": _registration_otp_hash(code, salt),
+            "attempts": 0,
+            "verified": False,
+            "created_at": now,
+            "expires_at": expires_at,
+            "resend_available_at": now + timedelta(seconds=60),
+        },
+        upsert=True,
+    )
+    await _send_registration_otp_email(email, code)
+    return {"ok": True, "message": "Verification code sent. Check your inbox.", "expires_in_seconds": 600, "resend_after_seconds": 60}
+
+
+async def _complete_registration_email_verification(email: str, pending: dict):
+    platform = get_platform_db()
+    raw_token = secrets.token_urlsafe(40)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    now = datetime.now(timezone.utc)
+    await platform.email_verifications.update_one(
+        {"_id": email},
+        {"$set": {
+            "verified": True,
+            "verified_at": now,
+            "registration_token_hash": token_hash,
+            "registration_token_expires_at": now + timedelta(minutes=30),
+            "expires_at": now + timedelta(minutes=30),
+        }, "$unset": {"otp_hash": "", "otp_salt": ""}},
+    )
+    return {
+        "ok": True,
+        "verified": True,
+        "first_name": pending.get("first_name", ""),
+        "last_name": pending.get("last_name", ""),
+        "email": email,
+        "registration_token": raw_token,
+        "message": "Email verified successfully. Continue to the next step.",
+    }
+
+
+@app.post("/api/auth/registration/verify-otp")
+async def verify_registration_otp(body: VerifyRegistrationOtpRequest):
+    email = str(body.owner_email).strip().lower()
+    platform = get_platform_db()
+    pending = await platform.email_verifications.find_one({"_id": email})
+    now = datetime.now(timezone.utc)
+    if not pending or pending.get("expires_at") <= now:
+        raise HTTPException(status_code=400, detail="Verification code expired. Request a new code.")
+    if pending.get("verified") is True:
+        raise HTTPException(status_code=400, detail="This email has already been verified. Continue to the next step.")
+    if int(pending.get("attempts", 0)) >= 5:
+        raise HTTPException(status_code=429, detail="Too many incorrect codes. Request a new verification code.")
+
+    expected = pending.get("otp_hash", "")
+    actual = _registration_otp_hash(body.otp, pending.get("otp_salt", ""))
+    if not secrets.compare_digest(expected, actual):
+        await platform.email_verifications.update_one({"_id": email}, {"$inc": {"attempts": 1}})
+        remaining = max(0, 4 - int(pending.get("attempts", 0)))
+        raise HTTPException(status_code=400, detail=f"Incorrect verification code. {remaining} attempts remaining.")
+    return await _complete_registration_email_verification(email, pending)
+
+
+@app.post("/api/auth/registration/google-verify")
+async def verify_google_registration(body: GoogleRegistrationVerifyRequest):
+    claims = _verified_google_claims(body.id_token)
+    email = str(claims["email"]).strip().lower()
+    platform = get_platform_db()
+    pending = {
+        "first_name": str(claims.get("given_name") or claims.get("name") or "").strip(),
+        "last_name": str(claims.get("family_name") or "").strip(),
+        "google_sub": str(claims["sub"]),
+        "google_verified": True,
+    }
+    if not pending["first_name"]:
+        pending["first_name"] = email.split("@", 1)[0]
+    await platform.email_verifications.replace_one(
+        {"_id": email},
+        {**pending, "verified": True, "verified_at": datetime.now(timezone.utc),
+         "expires_at": datetime.now(timezone.utc) + timedelta(minutes=30)},
+        upsert=True,
+    )
+    return await _complete_registration_email_verification(email, pending)
+
+
 @app.post("/api/auth/register-club", status_code=status.HTTP_201_CREATED)
 async def public_register_club(body: PublicClubRegistration, request: Request):
     """Public owner signup. Public registration can only create a trial club."""
     _check_public_registration_rate_limit(request, str(body.owner_email))
-    google_claims = _verified_google_claims(body.google_id_token) if body.google_id_token else None
+    if not body.google_id_token:
+        raise HTTPException(
+            status_code=403,
+            detail="Email registration requires OTP verification. Use the registration verification flow.",
+        )
+    google_claims = _verified_google_claims(body.google_id_token)
     owner_email = str(body.owner_email).strip().lower()
     if google_claims and str(google_claims.get("email", "")).strip().lower() != owner_email:
         raise HTTPException(status_code=400, detail="Google email must match the owner email.")
