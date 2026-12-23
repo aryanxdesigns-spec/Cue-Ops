@@ -19,6 +19,8 @@ import {
   PlusCircle,
   RotateCcw,
   Receipt,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -128,7 +130,7 @@ function StatCard({ icon: Icon, label, value, hint, accent = "green", className 
   );
 }
 
-function RevenueHeroCard({ total }) {
+function RevenueHeroCard({ total, detailsVisible }) {
   return (
     <motion.div
       data-testid="stat-todays-revenue"
@@ -160,7 +162,7 @@ function RevenueHeroCard({ total }) {
 
       <div className="relative mt-6 sm:mt-8">
         <div className="text-3xl sm:text-[44px] xl:text-[52px] font-bold tracking-tight font-mono leading-tight text-green-400 tabular-nums break-words">
-          {inr(total)}
+          {detailsVisible ? inr(total) : "••••••••"}
         </div>
 
         <div className="mt-3 text-[10px] sm:text-xs text-theme-subtle uppercase tracking-[0.14em] sm:tracking-[0.18em] font-bold">
@@ -181,6 +183,18 @@ export default function Dashboard() {
   const [showAddFood, setShowAddFood] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [detailsVisible, setDetailsVisible] = useState(false);
+
+  // Financial details stay hidden by default. A reveal lasts for 10 seconds.
+  useEffect(() => {
+    if (!detailsVisible) return undefined;
+
+    const hideTimer = setTimeout(() => {
+      setDetailsVisible(false);
+    }, 10000);
+
+    return () => clearTimeout(hideTimer);
+  }, [detailsVisible]);
 
   const showRevenue = can("view_revenue");
   const creditManagementEnabled = moduleEnabled("credit_management");
@@ -261,31 +275,45 @@ export default function Dashboard() {
         </div>
 
         {/* Quick actions share the header row on wide screens */}
-        <div className="grid grid-cols-2 items-stretch gap-2 sm:gap-3 w-full xl:flex xl:flex-wrap xl:justify-end xl:w-auto xl:shrink-0">
+        <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-row sm:items-center sm:gap-3 w-full xl:w-auto xl:shrink-0">
+          {showRevenue && (
+            <button
+              type="button"
+              onClick={() => setDetailsVisible((visible) => !visible)}
+              aria-label={detailsVisible ? "Hide dashboard financial details" : "Show dashboard financial details for 10 seconds"}
+              aria-pressed={detailsVisible}
+              title={detailsVisible ? "Hide financial details" : "Show financial details for 10 seconds"}
+              data-testid="toggle-dashboard-details"
+              className="group w-full sm:flex-1 xl:flex-none sm:w-auto min-h-11 px-3 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] active:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/70 text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all duration-150 ease-out motion-reduce:transform-none text-sm"
+            >
+              {detailsVisible ? <EyeOff className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" /> : <Eye className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />}
+              <span>{detailsVisible ? "Hide details" : "Show details (10s)"}</span>
+            </button>
+          )}
           {canCreateFoodOrder && <button
             onClick={() => setShowAddFood(true)}
-            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="group w-full min-w-0 sm:flex-1 xl:flex-none xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] active:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/70 text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all duration-150 ease-out motion-reduce:transform-none text-xs sm:text-base text-center"
             data-testid="add-food-btn"
           >
-            <UtensilsCrossed className="w-4 h-4 shrink-0" />
+            <UtensilsCrossed className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:-rotate-12 group-hover:scale-110" />
             <span>{i18n.t("dashboard.addFood")}</span>
           </button>}
 
           {canViewTables && canStartSession && <Link
             to="/tables?type=tables"
-            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="group w-full min-w-0 sm:flex-1 xl:flex-none xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl bg-green-700 hover:bg-green-800 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] active:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400/80 text-white font-semibold flex items-center justify-center gap-2 transition-all duration-150 ease-out motion-reduce:transform-none text-xs sm:text-base text-center"
             data-testid="quick-start-table-btn"
           >
-            <Play className="w-4 h-4 shrink-0" />
+            <Play className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:scale-110" />
             <span>{i18n.t("dashboard.startSessions")}</span>
           </Link>}
 
           {canViewSessions && <Link
             to="/sessions"
-            className="w-full min-w-0 xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all text-xs sm:text-base text-center"
+            className="group w-full min-w-0 sm:flex-1 xl:flex-none xl:w-auto xl:min-w-[170px] min-h-12 px-2.5 sm:px-5 py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-card)] hover:bg-[var(--surface-hover)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] active:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/70 text-theme-primary font-semibold flex items-center justify-center gap-2 transition-all duration-150 ease-out motion-reduce:transform-none text-xs sm:text-base text-center"
             data-testid="view-sessions-btn"
           >
-            <Activity className="w-4 h-4 shrink-0" />
+            <Activity className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
             <span>{i18n.t("dashboard.viewSessions")}</span>
           </Link>}
         </div>
@@ -297,7 +325,7 @@ export default function Dashboard() {
       >
         {showRevenue && (
           <div className={`col-span-2 sm:col-span-3 xl:col-span-2 ${useThreeByThreeKpiLayout ? "xl:row-span-3" : "xl:row-span-2"} min-w-0`}>
-            <RevenueHeroCard total={stats?.today_revenue || 0} />
+            <RevenueHeroCard total={stats?.today_revenue || 0} detailsVisible={detailsVisible} />
           </div>
         )}
 
@@ -313,10 +341,10 @@ export default function Dashboard() {
           <StatCard
             icon={Trophy}
             label="Game Revenue"
-            value={inr(
+            value={detailsVisible ? inr(
               (stats?.today_revenue || 0) -
               (stats?.snacks_revenue || 0)
-            )}
+            ) : "••••••"}
             accent="green"
             hint="Today's Game Revenue"
           />
@@ -326,7 +354,7 @@ export default function Dashboard() {
           <StatCard
             icon={Coffee}
             label="Snack Revenue"
-            value={inr(stats?.snacks_revenue)}
+            value={detailsVisible ? inr(stats?.snacks_revenue) : "••••••"}
             accent="amber"
             hint="Today's Snack Revenue"
           />
@@ -336,7 +364,7 @@ export default function Dashboard() {
           <StatCard
             icon={Receipt}
             label="Expenses"
-            value={inr(stats?.today_expenses || 0)}
+            value={detailsVisible ? inr(stats?.today_expenses || 0) : "••••••"}
             accent="red"
             hint="Today's recorded expenses"
           />
@@ -346,7 +374,7 @@ export default function Dashboard() {
           <StatCard
             icon={Wallet}
             label="Cash Collected"
-            value={inr(stats?.cash_collected || 0)}
+            value={detailsVisible ? inr(stats?.cash_collected || 0) : "••••••"}
             accent="green"
             hint="Actual money received today"
           />
@@ -356,7 +384,7 @@ export default function Dashboard() {
           <StatCard
             icon={PlusCircle}
             label="Credit Added"
-            value={inr(stats?.credit_added || 0)}
+            value={detailsVisible ? inr(stats?.credit_added || 0) : "••••••"}
             accent="amber"
             hint="Original value of credit bills created today"
           />
@@ -366,7 +394,7 @@ export default function Dashboard() {
           <StatCard
             icon={RotateCcw}
             label="Credit Recovered"
-            value={inr(stats?.credit_recovered || 0)}
+            value={detailsVisible ? inr(stats?.credit_recovered || 0) : "••••••"}
             accent="blue"
             hint="Old customer credit collected today"
           />
@@ -391,6 +419,11 @@ export default function Dashboard() {
             </div>
 
             <div className="h-56 sm:h-64 min-w-0">
+              {!detailsVisible ? (
+                <div className="h-full flex items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] text-theme-subtle text-sm">
+                  Financial chart hidden. Select “Show details” to reveal it for 10 seconds.
+                </div>
+              ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={charts?.daily || []}>
                   <defs>
@@ -444,6 +477,7 @@ export default function Dashboard() {
                   />
                 </AreaChart>
               </ResponsiveContainer>
+              )}
             </div>
           </motion.div>
         )}
@@ -634,7 +668,7 @@ export default function Dashboard() {
                   </div>
 
                   <div className="shrink-0 font-bold font-mono text-sm sm:text-base text-green-400">
-                    {inr(s.grand_total)}
+                    {detailsVisible ? inr(s.grand_total) : "••••••"}
                   </div>
                 </Link>
               ))}

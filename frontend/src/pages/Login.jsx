@@ -3,9 +3,10 @@ import { useAuth } from "@/lib/auth";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Circle, Eye, EyeOff, Loader2 } from "lucide-react";
+import GoogleIdentityButton from "@/components/GoogleIdentityButton";
 
 export default function Login() {
-  const { login, user } = useAuth();
+  const { login, loginWithGoogle, user } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -15,6 +16,7 @@ export default function Login() {
   const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pendingGoogleToken, setPendingGoogleToken] = useState("");
 
   if (user === undefined) return null;
 
@@ -22,6 +24,34 @@ export default function Login() {
     navigate("/dashboard");
     return null;
   }
+
+  const googleSignIn = async (idToken) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await loginWithGoogle(idToken, remember, clubCode);
+      if (res.ok) {
+        toast.success("Welcome back");
+        navigate("/dashboard");
+      } else if (/multiple clubs|club code/i.test(res.error || "")) {
+        setPendingGoogleToken(idToken);
+        setNeedsClubCode(true);
+        toast.error("This Google email belongs to multiple clubs. Enter your club code.");
+      } else {
+        toast.error(res.error || "Google sign-in failed");
+      }
+    } finally { setBusy(false); }
+  };
+
+  const submitGoogleWithClubCode = async () => {
+    if (!pendingGoogleToken || !clubCode.trim() || busy) return;
+    setBusy(true);
+    try {
+      const res = await loginWithGoogle(pendingGoogleToken, remember, clubCode);
+      if (res.ok) { toast.success("Welcome back"); navigate("/dashboard"); }
+      else toast.error(res.error || "Google sign-in failed");
+    } finally { setBusy(false); }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -161,6 +191,9 @@ export default function Login() {
                 <p className="login-helper mt-2 text-xs">
                   This email is registered with multiple clubs. Your club code identifies the correct account.
                 </p>
+                {pendingGoogleToken && (
+                  <button type="button" onClick={submitGoogleWithClubCode} disabled={busy || !clubCode.trim()} className="mt-3 w-full h-10 rounded-lg bg-green-700 text-white font-semibold disabled:opacity-50">Continue with Google</button>
+                )}
               </div>
             )}
 
@@ -236,6 +269,10 @@ export default function Login() {
               )}
             </button>
           </form>
+
+          <div className="flex items-center gap-3 my-5 text-xs text-theme-secondary"><span className="h-px flex-1 bg-white/10" />OR<span className="h-px flex-1 bg-white/10" /></div>
+          <GoogleIdentityButton onCredential={googleSignIn} disabled={busy} text="signin_with" />
+          <p className="text-center text-sm text-theme-secondary mt-6">New to CueOps? <Link to="/register" className="font-semibold text-green-500 hover:text-green-400">Register your club</Link></p>
         </div>
       </div>
     </div>

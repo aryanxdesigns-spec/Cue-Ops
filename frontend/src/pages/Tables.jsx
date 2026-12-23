@@ -109,6 +109,14 @@ function countdownColor(session) {
 }
 
 
+function normalizeGameKey(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
 export default function Tables() {
   useTranslation();
   const { can, moduleEnabled } = useAuth();
@@ -147,9 +155,9 @@ export default function Tables() {
   // Dashboard shortcuts open this page with the relevant inventory pre-filtered.
   useEffect(() => {
     const requestedType = searchParams.get("type");
-    if (requestedType === "tables" || requestedType === "ps5") {
-      setGameFilter(requestedType);
-    }
+    if (requestedType === "tables") setGameFilter("all");
+    else if (requestedType === "ps5") setGameFilter("ps5");
+    else if (requestedType) setGameFilter(normalizeGameKey(requestedType));
   }, [searchParams]);
 
   // A failed background refresh must not replace already-rendered table data.
@@ -227,10 +235,14 @@ export default function Tables() {
         .toLowerCase()
         .includes(search.toLowerCase());
     const matchFilter = filter === "all" || t.status === filter;
-    const isPs5 = t.game_type === "ps5" || t.table_size === "ps5";
-    const matchGame =
-      gameFilter === "all" ||
-      (gameFilter === "ps5" ? isPs5 : gameFilter === "tables" ? !isPs5 : true);
+    const tableType = tableTypes.find((type) => type.id === t.table_type_id);
+    const supportedGames = Array.isArray(t.supported_games) && t.supported_games.length
+      ? t.supported_games
+      : Array.isArray(tableType?.supported_games) && tableType.supported_games.length
+        ? tableType.supported_games
+        : [t.game_type || (t.table_size === "ps5" ? "ps5" : "")];
+    const availableGameKeys = supportedGames.map(normalizeGameKey).filter(Boolean);
+    const matchGame = gameFilter === "all" || availableGameKeys.includes(gameFilter);
     return matchSearch && matchFilter && matchGame;
   });
 
@@ -456,7 +468,7 @@ export default function Tables() {
                     </div>
                   </div>
                 ) : null}
-                <div className={`${active ? "mt-auto pt-3" : "mt-3"} flex gap-2`}>
+                <div className={`${active ? "mt-auto pt-3" : "mt-3"} flex w-full min-w-0 items-center gap-2`}>
                   {t.qr_public_token && can("view_tables") && (
                     <button
                       type="button"
@@ -464,7 +476,7 @@ export default function Tables() {
                       onClick={() => setQrTable(t)}
                       title="Show table QR"
                       aria-label={`Show QR for ${t.table_number}`}
-                      className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-green-400 flex items-center justify-center"
+                      className="h-9 w-9 shrink-0 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-green-400 flex items-center justify-center"
                     >
                       <QrCode className="w-4 h-4" />
                     </button>
@@ -473,7 +485,7 @@ export default function Tables() {
                     <button
                       data-testid={`start-session-${t.table_number}`}
                       onClick={() => setStartModal(t)}
-                      className="flex-1 h-8 rounded-lg bg-green-700 hover:bg-green-800 text-white text-sm font-semibold flex items-center justify-center gap-2"
+                      className="h-9 min-w-[104px] min-h-9 flex-1 shrink-0 whitespace-nowrap rounded-lg bg-green-700 px-3 hover:bg-green-800 text-white text-sm font-semibold flex items-center justify-center gap-2"
                     >
                       <Play className="w-4 h-4" /> {i18n.t("tables.start")}
                     </button>
@@ -481,7 +493,7 @@ export default function Tables() {
                   {t.status === "running" && can("view_sessions") && (
                     <button
                       onClick={() => navigate("/sessions")}
-                      className="flex-1 h-8 rounded-lg bg-amber-600/20 border border-amber-500/40 text-amber-300 text-sm font-semibold"
+                      className="h-9 min-w-[104px] flex-1 shrink-0 whitespace-nowrap rounded-lg bg-amber-600/20 border border-amber-500/40 px-2 text-amber-300 text-sm font-semibold"
                     >
                       {i18n.t("tables.viewSession")}
                     </button>
@@ -496,7 +508,7 @@ export default function Tables() {
                             edit: t,
                             form: { ...t, active_session: Boolean(active) },
                           })}
-                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
+                          className="h-9 w-9 shrink-0 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -505,7 +517,7 @@ export default function Tables() {
                         <button
                           data-testid={`delete-ps5-${t.table_number}`}
                           onClick={() => removePS5Station(t.id)}
-                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
+                          className="h-9 w-9 shrink-0 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -517,7 +529,7 @@ export default function Tables() {
                         <button
                           data-testid={`edit-table-${t.table_number}`}
                           onClick={() => setModal({ edit: t, form: t })}
-                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
+                          className="h-9 w-9 shrink-0 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-white flex items-center justify-center"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -526,7 +538,7 @@ export default function Tables() {
                         <button
                           data-testid={`delete-table-${t.table_number}`}
                           onClick={() => remove(t.id)}
-                          className="h-8 w-8 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
+                          className="h-9 w-9 shrink-0 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-secondary hover:text-red-400 flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -626,9 +638,11 @@ export default function Tables() {
               onChange={(e) => setGameFilter(e.target.value)}
               className="h-11 min-w-[150px] appearance-none rounded-lg border border-[var(--border-default)] bg-[var(--surface-card)] pl-3 pr-9 text-sm font-medium text-white outline-none transition-colors focus:border-green-600"
             >
-              <option value="all">All</option>
-              <option value="tables">Tables</option>
-              <option value="ps5">PS5</option>
+              <option value="all">All Games</option>
+              {managedGames.map((game) => {
+                const gameKey = normalizeGameKey(game.normalized_name || game.name);
+                return gameKey ? <option key={game.id || gameKey} value={gameKey}>{game.name}</option> : null;
+              })}
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-subtle" />
           </label>
@@ -650,8 +664,9 @@ export default function Tables() {
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-theme-subtle" />
           </label>
         </div>
+      </div>}
 
-      {filtered.length === 0 ? (
+      {gameFilter !== "qr" && (filtered.length === 0 ? (
         <div className="min-h-[280px] flex flex-col items-center justify-center text-center">
           <div className="w-16 h-16 rounded-2xl bg-[var(--surface-card)] border border-[var(--border-default)] flex items-center justify-center mb-4">
             <Circle className="w-7 h-7 text-theme-subtle" />
@@ -675,8 +690,7 @@ export default function Tables() {
           {renderTableSection("Running", runningTables, "running-tables-section")}
           {renderTableSection("Other Status", otherTables, "other-status-tables-section")}
         </div>
-      )}
-      </div>}
+      ))}
       {modal && (modal.edit ? canEditTable : canCreateTable) && (
         <Modal
           title={modal.edit ? "Edit Table" : "Add Table"}

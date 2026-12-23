@@ -289,6 +289,18 @@ def _game_timer_played_seconds(session, now=None):
     return max(0, int(total))
 
 
+def _billing_segment_rate_per_minute(segment):
+    """Resolve a count-up segment's configured rate without losing hourly pricing."""
+    unit = segment.get("billing_unit")
+    if unit == "per_hour" and segment.get("configured_hour_rate") is not None:
+        return max(0.0, float(segment.get("configured_hour_rate") or 0) / 60.0)
+    if unit == "per_minute" and segment.get("configured_minute_rate") is not None:
+        return max(0.0, float(segment.get("configured_minute_rate") or 0))
+    if segment.get("rate_per_minute") is not None:
+        return max(0.0, float(segment.get("rate_per_minute") or 0))
+    return 5.0
+
+
 def _game_timer_amount(session, now=None):
     """Return the sum of every fixed block and every count-up segment."""
     now = now or now_utc()
@@ -300,8 +312,15 @@ def _game_timer_amount(session, now=None):
             seconds = float(seg.get("elapsed_seconds", 0) or 0)
             if seg.get("started_at") and not session.get("is_paused"):
                 seconds += _dt_seconds_since(seg.get("started_at"), now, session.get("test_time_multiplier", 1))
-            total += ((int(seconds) + 59) // 60) * float(5 if seg.get("rate_per_minute") is None else seg.get("rate_per_minute"))
-    return round(total + float(session.get("rd_amount", 0) or 0), 2)
+            total += ((int(seconds) + 59) // 60) * _billing_segment_rate_per_minute(seg)
+    converted_membership_charge = (
+        float(session.get("membership_extra_player_charge", 0) or 0)
+        if session.get("membership_converted") else 0.0
+    )
+    return round(
+        total + float(session.get("rd_amount", 0) or 0) + converted_membership_charge,
+        2,
+    )
 
 
 def _game_timer_segment_summary(session, now=None):
@@ -322,7 +341,7 @@ def _game_timer_segment_summary(session, now=None):
             seconds = float(seg.get("elapsed_seconds", 0) or 0)
             if seg.get("started_at") and not session.get("is_paused"):
                 seconds += _dt_seconds_since(seg.get("started_at"), now, session.get("test_time_multiplier", 1))
-            amount = ((int(seconds) + 59) // 60) * float(5 if seg.get("rate_per_minute") is None else seg.get("rate_per_minute"))
+            amount = ((int(seconds) + 59) // 60) * _billing_segment_rate_per_minute(seg)
             label = f"Extra time {index}"
         else:
             continue
@@ -342,7 +361,12 @@ def _game_timer_segment_summary(session, now=None):
         "segments": rows,
         "duration_seconds": total_seconds,
         "duration_minutes": int(total_seconds // 60),
-        "table_amount": round(total_amount + float(session.get("rd_amount", 0) or 0), 2),
+        "table_amount": round(
+            total_amount
+            + float(session.get("rd_amount", 0) or 0)
+            + (float(session.get("membership_extra_player_charge", 0) or 0) if session.get("membership_converted") else 0.0),
+            2,
+        ),
     }
 
 
@@ -5996,6 +6020,10 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             "membership_game_id": 1,
             "game_id": 1,
             "membership_extra_player_charge": 1,
+            "membership_converted": 1,
+            "game_management_pricing": 1,
+            "billing_mode": 1,
+            "pricing_snapshot": 1,
             "membership_usage_cursor": 1,
             "membership_exhausted": 1,
             "game_type": 1,
@@ -6031,7 +6059,13 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
         t["id"]: t
         for t in tables
     }
-    
+    active_game_names = list({(r.get("game_type") or "").replace("_", " ").casefold() for r in rows if r.get("game_type")})
+    managed_games = await db.games.find(
+        {"status": "active", "normalized_name": {"$in": active_game_names}},
+        {"_id": 0},
+    ).to_list(len(active_game_names)) if active_game_names else []
+    managed_game_map = {g.get("normalized_name"): g for g in managed_games if g.get("normalized_name")}
+
     for r in rows:
         r["qr_access_pin"] = _decrypt_qr_pin(r.pop("qr_pin_encrypted", None))
         if r.get("game_timer_enabled"):
@@ -6043,6 +6077,20 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
             if membership:
                 r["membership_state"] = await _membership_status(membership, game_id=r.get("membership_game_id") or r.get("game_id"))
         r["table"] = table_map.get(r.get("table_id"))
+        managed_game = managed_game_map.get((r.get("game_type") or "").replace("_", " ").casefold())
+        if managed_game:
+            r["managed_game_name"] = managed_game.get("name") or managed_game.get("normalized_name")
+            managed_options = _enabled_game_options(managed_game, int(r.get("player_count") or r.get("membership_player_count") or 1))
+            time_option = next((option for option in managed_options if option.get("type") == "time_based"), None)
+            r["managed_time_based_enabled"] = bool(time_option)
+            if time_option:
+                r["managed_time_based_billing_unit"] = time_option.get("billing_unit", "per_minute")
+                r["managed_time_based_rate_per_minute"] = float(time_option.get("minute_rate", 0) or 0)
+                r["managed_time_based_rate_per_hour"] = float(time_option.get("hour_rate", 0) or 0)
+            r["managed_fixed_options"] = [
+                {"duration_minutes": int(option.get("duration_minutes") or 0), "price": float(option.get("price", 0) or 0)}
+                for option in managed_options if option.get("type") == "fixed_duration"
+            ]
         # Older session snack rows may not contain a persisted subtotal.
         # Derive it from the saved unit price and quantity instead of silently
         # reporting zero in the live Sessions screen.
@@ -6657,7 +6705,31 @@ async def continue_game_timer(session_id: str, user=Depends(require_permission("
     now = now_utc()
     segments = list(s.get("game_billing_segments", []))
     pricing = s.get("pricing_snapshot") or await _get_game_pricing()
-    segments.append({"id": str(uuid.uuid4()), "kind": "countup", "elapsed_seconds": 0, "started_at": iso(now), "status": "active", "rate_per_minute": float(pricing.get(_game_type(s), {}).get("extra_minute", 5))})
+    game_type = _game_type(s)
+    managed_game = await db.games.find_one(
+        {"normalized_name": game_type.replace("_", " ").casefold(), "status": "active"},
+        {"_id": 0},
+    )
+    managed_options = _enabled_game_options(managed_game, int(s.get("player_count") or 1)) if managed_game else []
+    time_option = next((option for option in managed_options if option.get("type") == "time_based"), None)
+    if managed_game and not time_option:
+        raise HTTPException(status_code=400, detail="Continue Normally is not configured for this game and player count. Choose a fixed package instead.")
+    if time_option:
+        countup_segment = {
+            "id": str(uuid.uuid4()), "kind": "countup", "elapsed_seconds": 0,
+            "started_at": iso(now), "status": "active",
+            "rate_per_minute": _game_time_rate(time_option),
+            "billing_unit": time_option.get("billing_unit", "per_minute"),
+            "configured_minute_rate": float(time_option.get("minute_rate", 0) or 0),
+            "configured_hour_rate": float(time_option.get("hour_rate", 0) or 0),
+        }
+    else:
+        countup_segment = {
+            "id": str(uuid.uuid4()), "kind": "countup", "elapsed_seconds": 0,
+            "started_at": iso(now), "status": "active",
+            "rate_per_minute": float(pricing.get(game_type, {}).get("extra_minute", 5)),
+        }
+    segments.append(countup_segment)
     result = await db.sessions.update_one(
         {"id": session_id, "status": "active", "timer_mode": "awaiting_decision"},
         {
@@ -6704,7 +6776,26 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
         segment["amount"] = round(float(pricing["ps5"]["players"][str(int(s.get("player_count") or 1))]) * extension_seconds / 3600.0, 2)
         segments.append(segment)
     else:
-        segments.append(_new_fixed_segment(game_type, int(s.get("player_count") or 2), duration, now, pricing))
+        managed_game = await db.games.find_one(
+            {"normalized_name": game_type.replace("_", " ").casefold(), "status": "active"},
+            {"_id": 0},
+        )
+        managed_options = _enabled_game_options(managed_game, int(s.get("player_count") or 1)) if managed_game else []
+        managed_fixed = next((option for option in managed_options
+                              if option.get("type") == "fixed_duration"
+                              and int(option.get("duration_minutes") or 0) == duration), None)
+        if managed_game:
+            if not managed_fixed:
+                raise HTTPException(status_code=400, detail="This fixed-duration package is not configured for the selected game and player count.")
+            segment = {
+                "id": str(uuid.uuid4()), "kind": "fixed",
+                "duration_minutes": duration, "duration_seconds": extension_seconds,
+                "played_seconds": 0, "amount": float(managed_fixed.get("price", 0) or 0),
+                "rate_per_minute": 0, "started_at": iso(now), "status": "active",
+            }
+        else:
+            segment = _new_fixed_segment(game_type, int(s.get("player_count") or 2), duration, now, pricing)
+        segments.append(segment)
     # Append atomically so a simultaneous timer sync/alert request cannot replace
     # earlier completed billing blocks with only the newest extension.
     new_segment = segments[-1]
@@ -8698,43 +8789,122 @@ async def end_session_to_customer_credit(session_id: str, body: EndSessionToCred
 
 @api.post("/sessions/{session_id}/continue-normal")
 async def continue_membership_as_normal(session_id: str, body: TimerExtend, user=Depends(require_permission("sessions_resume"))):
-    """Convert an exhausted PS5 membership session into paid PS5 time in-place.
-
-    The membership portion remains in the same session's audit history. A paid
-    fixed timer block is appended; no second session is created and snacks stay
-    attached exactly once.
-    """
+    """Convert an exhausted membership session to paid billing without losing its history."""
     session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
     if not session or session.get("status") != "active" or session.get("billing_type") != "membership":
         raise HTTPException(status_code=400, detail="Active membership session not found")
     if not session.get("membership_exhausted"):
         raise HTTPException(status_code=409, detail="Membership allowance has not been exhausted")
 
-    duration = int(body.duration_minutes)
-    if duration not in (30, 60, 90, 120):
-        raise HTTPException(status_code=400, detail="Choose a 30, 60, 90, or 120 minute paid PS5 block")
-
+    game_type = _game_type(session)
+    player_count = int(session.get("player_count") or session.get("membership_player_count") or (1 if game_type == "ps5" else 2))
+    requested_duration = int(body.duration_minutes or 30)
     now = now_utc()
-    player_count = int(session.get("player_count") or session.get("membership_player_count") or 1)
-    pricing = session.get("pricing_snapshot") or await _get_game_pricing()
-    extension_seconds = duration * 60
-    if session.get("ps5_auto_end_at"):
-        cutoff = _ps5_parse_datetime(session["ps5_auto_end_at"])
-        remaining_to_cutoff = int((cutoff - now).total_seconds())
-        if remaining_to_cutoff <= 0:
-            raise HTTPException(status_code=409, detail="The next reservation start time has been reached. This session must end.")
-        extension_seconds = min(extension_seconds, remaining_to_cutoff)
-        duration = max(1, math.ceil(extension_seconds / 60))
-
-    segment = _new_fixed_segment("ps5", player_count, duration, now, pricing)
-    if extension_seconds != duration * 60:
-        segment["duration_seconds"] = extension_seconds
-        segment["duration_minutes"] = duration
-        hourly_rate = float(pricing["ps5"]["players"][str(player_count)])
-        segment["amount"] = round(hourly_rate * extension_seconds / 3600.0, 2)
-
     segments = list(session.get("game_billing_segments") or [])
-    segments.append(segment)
+    pricing = session.get("pricing_snapshot") or await _get_game_pricing()
+    timer_mode = "countup"
+    timer_remaining = 0
+    managed_option = None
+    managed_game = await db.games.find_one(
+        {"normalized_name": game_type.replace("_", " ").casefold(), "status": "active"},
+        {"_id": 0},
+    )
+    managed_options = _enabled_game_options(managed_game, player_count) if managed_game else []
+    managed_fixed_options = [option for option in managed_options if option.get("type") == "fixed_duration"]
+    managed_time_option = next((option for option in managed_options if option.get("type") == "time_based"), None)
+
+    # PS5 and Pool remain fixed-block products. They must never silently switch
+    # to per-minute overtime billing.
+    if game_type in ("ps5", "pool"):
+        allowed = (30, 60, 90, 120) if game_type == "ps5" else (30, 60)
+        if requested_duration not in allowed:
+            raise HTTPException(status_code=400, detail=f"Choose one of these paid blocks: {', '.join(str(x) for x in allowed)} minutes")
+        if game_type == "ps5":
+            if not 1 <= player_count <= 4:
+                raise HTTPException(status_code=400, detail="PS5 supports 1 to 4 players")
+            if session.get("ps5_auto_end_at"):
+                cutoff = _ps5_parse_datetime(session["ps5_auto_end_at"])
+                remaining_to_cutoff = int((cutoff - now).total_seconds())
+                if remaining_to_cutoff <= 0:
+                    raise HTTPException(status_code=409, detail="The next reservation start time has been reached. This session must end.")
+                timer_remaining = min(requested_duration * 60, remaining_to_cutoff)
+            else:
+                timer_remaining = requested_duration * 60
+            effective_minutes = max(1, math.ceil(timer_remaining / 60))
+            managed_fixed = next((option for option in managed_fixed_options
+                                  if int(option.get("duration_minutes") or 0) == requested_duration), None)
+            if managed_fixed:
+                segment = {
+                    "id": str(uuid.uuid4()), "kind": "fixed",
+                    "duration_minutes": effective_minutes, "duration_seconds": timer_remaining,
+                    "played_seconds": 0, "amount": round(float(managed_fixed.get("price", 0) or 0) * timer_remaining / (requested_duration * 60), 2),
+                    "rate_per_minute": 0, "started_at": iso(now), "status": "active",
+                }
+                managed_option = managed_fixed
+            else:
+                segment = _new_fixed_segment("ps5", player_count, effective_minutes, now, pricing)
+                segment["duration_seconds"] = timer_remaining
+                segment["duration_minutes"] = effective_minutes
+                segment["amount"] = round(float(pricing["ps5"]["players"][str(player_count)]) * timer_remaining / 3600.0, 2)
+        else:
+            timer_remaining = requested_duration * 60
+            managed_fixed = next((option for option in managed_fixed_options
+                                  if int(option.get("duration_minutes") or 0) == requested_duration), None)
+            if managed_fixed:
+                segment = {
+                    "id": str(uuid.uuid4()), "kind": "fixed",
+                    "duration_minutes": requested_duration, "duration_seconds": timer_remaining,
+                    "played_seconds": 0, "amount": float(managed_fixed.get("price", 0) or 0),
+                    "rate_per_minute": 0, "started_at": iso(now), "status": "active",
+                }
+                managed_option = managed_fixed
+            else:
+                segment = _new_fixed_segment("pool", player_count, requested_duration, now, pricing)
+        segments.append(segment)
+        timer_mode = "countdown"
+    else:
+        time_option = managed_time_option
+        fixed_options = managed_fixed_options
+
+        if time_option:
+            minute_rate = _game_time_rate(time_option)
+            segments.append({
+                "id": str(uuid.uuid4()),
+                "kind": "countup",
+                "elapsed_seconds": 0,
+                "started_at": iso(now),
+                "status": "active",
+                "rate_per_minute": minute_rate,
+                "billing_unit": time_option.get("billing_unit", "per_minute"),
+                "configured_minute_rate": float(time_option.get("minute_rate", 0) or 0),
+                "configured_hour_rate": float(time_option.get("hour_rate", 0) or 0),
+            })
+            managed_option = time_option
+        elif fixed_options:
+            selected = next((option for option in fixed_options if int(option.get("duration_minutes") or 0) == requested_duration), None)
+            if not selected:
+                available = sorted({int(option.get("duration_minutes") or 0) for option in fixed_options})
+                raise HTTPException(status_code=400, detail=f"Choose a configured paid package: {', '.join(str(x) for x in available)} minutes")
+            timer_remaining = requested_duration * 60
+            segments.append({
+                "id": str(uuid.uuid4()), "kind": "fixed",
+                "duration_minutes": requested_duration, "duration_seconds": timer_remaining,
+                "played_seconds": 0, "amount": float(selected.get("price", 0) or 0),
+                "rate_per_minute": 0, "started_at": iso(now), "status": "active",
+            })
+            timer_mode = "countdown"
+            managed_option = selected
+        else:
+            # Legacy Snooker / Mini Snooker pricing: the configured extra-minute
+            # rate is the normal-billing rate after membership time runs out.
+            extra_rate = float(pricing.get(game_type, {}).get("extra_minute", 5) or 0)
+            if game_type not in ("snooker", "mini_snooker"):
+                raise HTTPException(status_code=400, detail="No normal billing price is configured for this game. Configure a time-based rate or fixed package first.")
+            segments.append({
+                "id": str(uuid.uuid4()), "kind": "countup", "elapsed_seconds": 0,
+                "started_at": iso(now), "status": "active", "rate_per_minute": extra_rate,
+            })
+
     update = {
         "billing_type": "normal",
         "membership_converted": True,
@@ -8753,17 +8923,18 @@ async def continue_membership_as_normal(session_id: str, body: TimerExtend, user
         "is_paused": False,
         "pause_started_at": None,
         "pause_reason": None,
-        "game_type": "ps5",
         "game_timer_enabled": True,
         "player_count": player_count,
         "game_billing_segments": segments,
-        "timer_mode": "countdown",
-        "timer_remaining_seconds": extension_seconds,
+        "timer_mode": timer_mode,
+        "timer_remaining_seconds": timer_remaining,
         "timer_started_at": iso(now),
         "timer_expired_at": None,
         "duration_minutes": sum(int(x.get("duration_seconds") or int(x.get("duration_minutes") or 0) * 60) for x in segments if x.get("kind") == "fixed") // 60,
-        "rate_used": float(pricing["ps5"]["players"][str(player_count)]),
     }
+    if managed_option:
+        update["game_management_pricing"] = managed_option
+        update["billing_mode"] = managed_option.get("type")
     result = await db.sessions.update_one(
         {"id": session_id, "status": "active", "billing_type": "membership", "membership_exhausted": True},
         {"$set": update},

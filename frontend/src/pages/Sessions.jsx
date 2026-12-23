@@ -176,13 +176,20 @@ function getLiveGameTimerAmount(session) {
       if (segment.started_at && !session.is_paused) {
         seconds += Math.max(0, (now - new Date(segment.started_at).getTime()) / 1000) * speed;
       }
-      const rate = segment.rate_per_minute == null ? 5 : Number(segment.rate_per_minute || 0);
+      const rate = segment.billing_unit === "per_hour" && segment.configured_hour_rate != null
+        ? Number(segment.configured_hour_rate || 0) / 60
+        : segment.billing_unit === "per_minute" && segment.configured_minute_rate != null
+          ? Number(segment.configured_minute_rate || 0)
+          : segment.rate_per_minute == null ? 5 : Number(segment.rate_per_minute || 0);
       return total + Math.ceil(Math.max(0, seconds) / 60) * rate;
     }
     return total;
   }, 0);
 
-  return Math.round((segmentAmount + Number(session?.rd_amount || 0)) * 100) / 100;
+  const convertedMembershipCharge = session?.membership_converted
+    ? Number(session?.membership_extra_player_charge || 0)
+    : 0;
+  return Math.round((segmentAmount + Number(session?.rd_amount || 0) + convertedMembershipCharge) * 100) / 100;
 }
 
 function countdownColor(session) {
@@ -257,7 +264,6 @@ export default function Sessions() {
     const exhausted = nextSessions.find((x) =>
       membershipsEnabled &&
       x.billing_type === "membership" &&
-      x.game_type === "ps5" &&
       x.membership_exhausted &&
       (
         x.membership_state?.is_expired ||
@@ -713,7 +719,7 @@ export default function Sessions() {
           const tableAmount = s.billing_type === "membership"
             ? Number(s.membership_extra_player_charge || 0)
             : s.game_timer_enabled
-              ? (serverTableAmount > 0 ? serverTableAmount : calculatedTimerAmount)
+              ? Math.max(serverTableAmount, calculatedTimerAmount)
               : e.tableAmount;
           const timerDisplay = s.game_timer_enabled ? formatGameTimer(s) : e.display;
           const timerColor = countdownColor(s);
@@ -997,49 +1003,75 @@ export default function Sessions() {
                 ? "Membership expired"
                 : Number(exhaustionTarget.membership_state?.remaining_total_seconds || 0) <= 0
                   ? "Membership credits finished"
-                  : "Daily membership time finished"}
+                  : "Membership allowance exhausted"}
             </h3>
             <p className="text-sm text-theme-secondary">
-              {exhaustionTarget.membership_state?.member_name || exhaustionTarget.customer_name || "Member"}'s PS5 membership allowance is exhausted on Table {exhaustionTarget.table_number}. The session is paused. Choose a paid PS5 time block or stop and close.
+              {exhaustionTarget.membership_state?.member_name || exhaustionTarget.customer_name || "Member"}'s membership allowance is exhausted on Table {exhaustionTarget.table_number}. The session is paused. Continue with the game's normal pricing or end the session and generate the bill.
             </p>
-            <div className="flex gap-3">
-              {canResume && exhaustionTarget.game_type === "ps5" && !exhaustionTarget.membership_state?.is_expired && Number(exhaustionTarget.membership_state?.remaining_total_seconds || 0) > 0 && <>
-                <select
-                  value={exhaustionDuration}
-                  onChange={(e) => setExhaustionDuration(Number(e.target.value))}
-                  className="h-11 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-strong)] px-3 text-theme-primary"
-                  aria-label="Paid PS5 time"
-                >
-                  {[30, 60, 90, 120].map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
-                </select>
-                <button
-                  className="flex-1 h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold"
-                  onClick={async () => {
-                    try {
-                      dismissedExhaustionIdRef.current = exhaustionTarget.id;
-                      await api.post(`/sessions/${exhaustionTarget.id}/continue-normal`, {
-                        duration_minutes: exhaustionDuration
-                      });
-                      toast.success(`${exhaustionDuration} minutes of paid PS5 time started.`);
-                      setExhaustionTarget(null);
-                      await load();
-                    } catch (e) {
-                      toast.error(formatApiErrorDetail(e.response?.data?.detail));
-                    }
-                  }}
-                >Continue with paid PS5 time</button>
-              </>}
-              {canEnd && <button
-                className="flex-1 h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-hover)] text-theme-primary font-semibold"
-                onClick={async () => {
-                  const target = exhaustionTarget;
-                  dismissedExhaustionIdRef.current = target.id;
-                  setExhaustionTarget(null);
-                  try { await openEndModal(target); }
-                  catch (e) { toast.error(formatApiErrorDetail(e.response?.data?.detail)); }
-                }}
-              >{i18n.t("sessions.stopClose")}</button>}
-            </div>
+            {canResume && (() => {
+              const fixedOptions = Array.isArray(exhaustionTarget.managed_fixed_options)
+                ? exhaustionTarget.managed_fixed_options
+                : [];
+              const needsFixedBlock = exhaustionTarget.game_type === "ps5"
+                || exhaustionTarget.game_type === "pool"
+                || (!exhaustionTarget.managed_time_based_enabled && fixedOptions.length > 0);
+              const fallbackDurations = exhaustionTarget.game_type === "ps5"
+                ? [30, 60, 90, 120]
+                : exhaustionTarget.game_type === "pool" ? [30, 60] : [];
+              const durationOptions = fixedOptions.length
+                ? fixedOptions.map((option) => ({ duration_minutes: option.duration_minutes, price: option.price }))
+                : fallbackDurations.map((duration_minutes) => ({ duration_minutes, price: null }));
+              const selectedDuration = durationOptions.some((option) => option.duration_minutes === exhaustionDuration)
+                ? exhaustionDuration
+                : (durationOptions[0]?.duration_minutes || 30);
+              return (
+                <div className="space-y-3">
+                  {needsFixedBlock && (
+                    <div>
+                      <label className="block text-xs font-semibold text-theme-muted mb-1">Paid time package</label>
+                      <select
+                        value={selectedDuration}
+                        onChange={(e) => setExhaustionDuration(Number(e.target.value))}
+                        className="w-full h-11 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-strong)] px-3 text-theme-primary"
+                        aria-label="Paid time package"
+                      >
+                        {durationOptions.map((option) => (
+                          <option key={option.duration_minutes} value={option.duration_minutes}>
+                            {option.duration_minutes} min{option.price == null ? "" : ` · ₹${option.price}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <button
+                    className="w-full h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold"
+                    onClick={async () => {
+                      try {
+                        await api.post(`/sessions/${exhaustionTarget.id}/continue-normal`, {
+                          duration_minutes: needsFixedBlock ? selectedDuration : 30,
+                        });
+                        dismissedExhaustionIdRef.current = exhaustionTarget.id;
+                        toast.success(needsFixedBlock ? `Paid ${selectedDuration}-minute package started.` : "Normal billing started. Playing time will now be charged at the configured rate.");
+                        setExhaustionTarget(null);
+                        await load();
+                      } catch (e) {
+                        toast.error(formatApiErrorDetail(e.response?.data?.detail));
+                      }
+                    }}
+                  >Continue with normal billing</button>
+                </div>
+              );
+            })()}
+            {canEnd && <button
+              className="w-full h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-hover)] text-theme-primary font-semibold"
+              onClick={async () => {
+                const target = exhaustionTarget;
+                dismissedExhaustionIdRef.current = target.id;
+                setExhaustionTarget(null);
+                try { await openEndModal(target); }
+                catch (e) { toast.error(formatApiErrorDetail(e.response?.data?.detail)); }
+              }}
+            >{i18n.t("sessions.stopClose")} & Generate Bill</button>}
           </div>
         </div>
       )}

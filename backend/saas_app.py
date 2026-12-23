@@ -14,12 +14,15 @@ import hashlib
 import math
 import secrets
 import io
+import uuid
+import time
+from collections import defaultdict, deque
 import jwt
 
 from fastapi import Depends, FastAPI, HTTPException, status, Request
 from fastapi.responses import JSONResponse, HTMLResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, EmailStr, field_validator
 
 from saas_core.auth_service import authenticate_club_user, authenticate_super_admin
 from saas_core.config import SaaSSettings
@@ -272,6 +275,195 @@ async def health():
     except Exception as exc:
         raise HTTPException(status_code=503, detail="SaaS database is unavailable") from exc
     return {"ok": True, "service": "cueops-saas-api", "database": "connected"}
+
+
+
+
+_PUBLIC_REGISTRATION_ATTEMPTS = defaultdict(deque)
+
+def _check_public_registration_rate_limit(request: Request, email: str) -> None:
+    now = time.monotonic()
+    ip = request.client.host if request.client else "unknown"
+    keys_limits = ((f"ip:{ip}", 5, 900), (f"email:{email.strip().lower()}", 3, 3600))
+    for key, limit, window in keys_limits:
+        attempts = _PUBLIC_REGISTRATION_ATTEMPTS[key]
+        while attempts and now - attempts[0] > window:
+            attempts.popleft()
+        if len(attempts) >= limit:
+            raise HTTPException(status_code=429, detail="Too many registration attempts. Please try again later.")
+    for key, _, _ in keys_limits:
+        _PUBLIC_REGISTRATION_ATTEMPTS[key].append(now)
+
+
+class PublicClubRegistration(BaseModel):
+    club_name: str = Field(min_length=2, max_length=120)
+    owner_name: str = Field(min_length=2, max_length=80)
+    owner_email: EmailStr
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    google_id_token: str | None = Field(default=None, min_length=20, max_length=10000)
+    timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=64)
+
+    @field_validator("club_name", "owner_name")
+    @classmethod
+    def clean_registration_text(cls, value):
+        value = " ".join(str(value).split())
+        if not value:
+            raise ValueError("This field is required")
+        return value
+
+
+class GoogleClubLoginRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=10000)
+    club_code: str | None = Field(default=None, max_length=64)
+    device_id: str | None = Field(default=None, min_length=8, max_length=128)
+    device_name: str | None = Field(default=None, max_length=160)
+
+
+def _verified_google_claims(raw_token: str) -> dict:
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    if not client_id:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured yet.")
+    try:
+        from google.auth.transport.requests import Request as GoogleRequest
+        from google.oauth2 import id_token as google_id_token
+        claims = google_id_token.verify_oauth2_token(raw_token, GoogleRequest(), client_id)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="Google sign-in dependency is not installed.") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Google sign-in token is invalid or expired.") from exc
+    if claims.get("email_verified") is not True or not claims.get("email") or not claims.get("sub"):
+        raise HTTPException(status_code=401, detail="Google account email could not be verified.")
+    return claims
+
+
+@app.get("/api/auth/google-config")
+async def google_auth_config():
+    return {"enabled": bool(os.getenv("GOOGLE_CLIENT_ID", "").strip()), "client_id": os.getenv("GOOGLE_CLIENT_ID", "").strip() or None}
+
+
+@app.post("/api/auth/google-login")
+async def google_club_login(body: GoogleClubLoginRequest, request: Request):
+    claims = _verified_google_claims(body.id_token)
+    email = str(claims["email"]).strip().lower()
+    platform = get_platform_db()
+    identities = await platform.login_identities.find(
+        {"email_normalized": email, "status": "active"},
+        {"_id": 0, "club_id": 1, "user_id": 1, "google_sub": 1},
+    ).to_list(20)
+    if body.club_code:
+        club = await platform.clubs.find_one(
+            {"slug": body.club_code.strip().lower()}, {"_id": 1}
+        )
+        if not club:
+            raise HTTPException(status_code=401, detail="Invalid club code.")
+        identities = [item for item in identities if item.get("club_id") == club["_id"]]
+    elif len(identities) > 1:
+        raise HTTPException(status_code=409, detail="This email belongs to multiple clubs. Enter your club code.")
+    if len(identities) != 1:
+        raise HTTPException(status_code=401, detail="No active CueOps account is linked to this Google email.")
+    identity = identities[0]
+    if identity.get("google_sub") and identity["google_sub"] != str(claims["sub"]):
+        raise HTTPException(status_code=401, detail="This Google account is not linked to the CueOps account.")
+    try:
+        tenant_db = await get_database_for_club(identity["club_id"])
+    except (LookupError, PermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    user = await tenant_db.users.find_one(
+        {"id": identity["user_id"], "email": email, "status": {"$ne": "inactive"}},
+        {"_id": 0},
+    )
+    if not user:
+        raise HTTPException(status_code=401, detail="CueOps account is inactive.")
+    if not identity.get("google_sub"):
+        await platform.login_identities.update_one(
+            {"club_id": identity["club_id"], "user_id": identity["user_id"]},
+            {"$set": {"google_sub": str(claims["sub"]), "updated_at": datetime.now(timezone.utc)}},
+        )
+    club = await platform.clubs.find_one(
+        {"_id": identity["club_id"]},
+        {"_id": 0, "slug": 1, "name": 1, "bookings_enabled": 1, "memberships_enabled": 1, "credit_management_enabled": 1},
+    ) or {}
+    now = datetime.now(timezone.utc)
+    session_id = uuid.uuid4().hex
+    expires_at = now + timedelta(minutes=app.state.saas_settings.access_token_minutes)
+    await platform.device_sessions.insert_one({
+        "session_id": session_id,
+        "device_id": body.device_id or uuid.uuid4().hex,
+        "club_id": identity["club_id"],
+        "user_id": user["id"],
+        "user_email": email,
+        "device_name": (body.device_name or "Google sign-in device")[:160],
+        "user_agent": (request.headers.get("user-agent") or "")[:500],
+        "status": "active",
+        "created_at": now,
+        "last_seen_at": now,
+        "last_activity_at": now,
+        "expires_at": expires_at,
+        "logged_out_at": None,
+    })
+    role = "club_admin" if user.get("role") == "admin" else "staff"
+    from saas_core.security import create_access_token
+    token = create_access_token(
+        user_id=user["id"], club_id=identity["club_id"], role=role,
+        settings=app.state.saas_settings, session_id=session_id,
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "session_id": session_id,
+        "user": {
+            "id": user["id"], "name": user.get("name", ""), "email": email,
+            "role": user.get("role", "staff"), "permissions": user.get("permissions") or {},
+            "module_access": {
+                "bookings": club.get("bookings_enabled", True) is not False,
+                "memberships": club.get("memberships_enabled", True) is not False,
+                "credit_management": club.get("credit_management_enabled", True) is not False,
+            },
+            "club_id": identity["club_id"], "club_code": club.get("slug"),
+            "club": {"name": club.get("name"), "slug": club.get("slug")},
+        },
+    }
+
+
+@app.post("/api/auth/register-club", status_code=status.HTTP_201_CREATED)
+async def public_register_club(body: PublicClubRegistration, request: Request):
+    """Public owner signup. Public registration can only create a trial club."""
+    _check_public_registration_rate_limit(request, str(body.owner_email))
+    google_claims = _verified_google_claims(body.google_id_token) if body.google_id_token else None
+    owner_email = str(body.owner_email).strip().lower()
+    if google_claims and str(google_claims.get("email", "")).strip().lower() != owner_email:
+        raise HTTPException(status_code=400, detail="Google email must match the owner email.")
+    if not google_claims and not body.password:
+        raise HTTPException(status_code=400, detail="Password is required when Google sign-in is not used.")
+    password = body.password or secrets.token_urlsafe(36) + "A1!"
+    request_body = CreateClubRequest(
+        club_name=body.club_name,
+        owner_name=body.owner_name,
+        owner_email=owner_email,
+        owner_password=password,
+        access_type="trial",
+        trial_days=14,
+        timezone=body.timezone,
+    )
+    platform = get_platform_db()
+    # Prevent duplicate public owner registrations for the same club identity.
+    try:
+        result = await create_club(request_body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if google_claims:
+        await platform.login_identities.update_one(
+            {"club_id": result["club_id"], "user_id": {"$exists": True}},
+            {"$set": {"google_sub": str(google_claims["sub"]), "updated_at": datetime.now(timezone.utc)}},
+        )
+    return {
+        "ok": True,
+        "message": "Club registered successfully. You can now sign in.",
+        "club_name": result["club_name"],
+        "club_code": result["club_code"],
+        "owner_email": result["owner_email"],
+        "trial_ends_at": result["trial_ends_at"],
+    }
 
 
 @app.post("/api/auth/club-login")

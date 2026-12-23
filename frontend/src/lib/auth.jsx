@@ -270,6 +270,38 @@ export function AuthProvider({ children }) {
     };
   }, [refresh]);
 
+  const registerClub = async (payload) => {
+    try {
+      const { data } = await api.post("/auth/register-club", payload);
+      return { ok: true, data };
+    } catch (error) {
+      return {
+        ok: false,
+        error: formatApiErrorDetail(error.response?.data?.detail) || error.message,
+      };
+    }
+  };
+
+  const loginWithGoogle = async (idToken, remember = true, clubCode = "") => {
+    try {
+      const { data } = await api.post("/auth/google-login", {
+        id_token: idToken,
+        club_code: clubCode.trim() || null,
+        device_id: getDeviceId(),
+        device_name: getDeviceName(),
+      });
+      storeToken(data.access_token, remember);
+      setUser(data?.user || data);
+      setAuthStatus("authenticated");
+      return { ok: true, data };
+    } catch (error) {
+      return {
+        ok: false,
+        error: formatApiErrorDetail(error.response?.data?.detail) || error.message,
+      };
+    }
+  };
+
   const login = async (email, password, remember = true, clubCode = "") => {
     try {
       const { data } = await api.post("/auth/club-login", {
@@ -386,6 +418,8 @@ export function AuthProvider({ children }) {
         user,
         authStatus,
         login,
+        loginWithGoogle,
+        registerClub,
         logout,
         setUser,
         can,

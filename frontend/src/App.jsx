@@ -14,6 +14,7 @@ import api, { BACKEND_URL, getStoredToken } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import AppLayout from "@/components/AppLayout";
 import Login from "@/pages/Login";
+import RegisterClub from "@/pages/RegisterClub";
 
 const ForgotPassword = lazy(() => import("@/pages/ForgotPassword"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
@@ -595,6 +596,7 @@ export default function App() {
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<RegisterClub />} />
             <Route path="/table/:token" element={<PublicTableQR />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
