@@ -112,8 +112,26 @@ export default function TimerAlertListener() {
       });
     };
 
-    const handleSessionEnded = (alert) => {
+    const handleSessionEnded = async (alert) => {
       if (!alert?.id || seenEndedSessions.has(alert.id)) return;
+
+      // Timer-ended events can arrive after staff have already generated the
+      // final bill. Only show the popup while the referenced session is active.
+      const sessionId = alert.session_id || alert.session?.id;
+      if (sessionId) {
+        try {
+          const { data } = await api.get("/sessions/active");
+          if (disposed || !Array.isArray(data) || !data.some((item) => item.id === sessionId)) {
+            seenEndedSessions.add(alert.id);
+            return;
+          }
+        } catch (error) {
+          // If the status check fails, don't discard a legitimate timer alert.
+          console.warn("Could not verify ended session status:", error);
+        }
+      }
+
+      if (disposed || seenEndedSessions.has(alert.id)) return;
       if (repeatTimerRef.current) {
         window.clearTimeout(repeatTimerRef.current);
         repeatTimerRef.current = null;
@@ -182,6 +200,17 @@ export default function TimerAlertListener() {
       };
     };
 
+    const handleSessionFinalized = (event) => {
+      const finalizedId = event?.detail?.sessionId;
+      if (!finalizedId) return;
+      setActiveAlert((current) => {
+        if (!current || current.kind !== "ended") return current;
+        const alertSessionId = current.session_id || current.session?.id;
+        return alertSessionId === finalizedId ? null : current;
+      });
+    };
+    window.addEventListener("cueops:session-finalized", handleSessionFinalized);
+
     // Check immediately on mount, then periodically to recover any missed
     // WebSocket messages without requiring the user to refresh the page.
     checkPendingAlerts();
@@ -189,6 +218,7 @@ export default function TimerAlertListener() {
     connect();
     return () => {
       disposed = true;
+      window.removeEventListener("cueops:session-finalized", handleSessionFinalized);
       window.clearInterval(pendingPollTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (repeatTimerRef.current) window.clearTimeout(repeatTimerRef.current);

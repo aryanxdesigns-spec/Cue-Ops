@@ -1789,8 +1789,8 @@ async def public_table_qr_status(raw_token: str):
 @app.post("/api/public/table-qr/{raw_token}/verify")
 async def verify_public_table_qr_pin(raw_token: str, body: dict = Body(...)):
     pin = str(body.get("pin") or "").strip()
-    if not re.fullmatch(r"\d{6}", pin):
-        raise HTTPException(status_code=400, detail="Enter the six-digit PIN")
+    if not re.fullmatch(r"\d{4}", pin):
+        raise HTTPException(status_code=400, detail="Enter the four-digit PIN")
     record, tenant_db = await _resolve_public_table_qr(raw_token)
     table = await tenant_db.tables.find_one(
         {"id": record["table_id"], "qr_enabled": {"$ne": False}},

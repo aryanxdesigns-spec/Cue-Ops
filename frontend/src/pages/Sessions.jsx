@@ -605,6 +605,11 @@ export default function Sessions() {
         if (Number(creditDetails.paymentReceived || 0) > 0) {
           toast.success(`Payment received: ${inr(creditDetails.paymentReceived)}`);
         }
+        // Tell the global timer listener that this session has been billed.
+        // Its "session ended" popup must not remain over the final bill.
+        window.dispatchEvent(new CustomEvent("cueops:session-finalized", {
+          detail: { sessionId },
+        }));
         setBillingSessionId(null);
         setEndModal(null);
         setBillingResumeSessionId(null);
@@ -624,6 +629,10 @@ export default function Sessions() {
       });
       data = response.data;
       toast.success(`Session ended. Bill ${data.invoice_no}`);
+      // Dismiss any timer-completed popup belonging to this billed session.
+      window.dispatchEvent(new CustomEvent("cueops:session-finalized", {
+        detail: { sessionId },
+      }));
       setBillingSessionId(null);
       setEndModal(null);
       await load();
@@ -966,23 +975,23 @@ export default function Sessions() {
                     <div className="grid grid-cols-2 gap-3">
                       {canExtend && (timerPromptTarget.managed_game_name
                         ? (timerPromptTarget.managed_fixed_options || []).map((option) => (
-                          <button key={option.duration_minutes} onClick={() => extendTimer(timerPromptTarget, Number(option.duration_minutes))} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
+                          <button key={option.duration_minutes} onClick={() => extendTimer(timerPromptTarget, Number(option.duration_minutes))} className="min-w-0 h-11 rounded-xl bg-green-700 hover:bg-green-800 px-2 text-white text-sm font-semibold">
                             Add {option.duration_minutes} min · ₹{option.price}
                           </button>
                         ))
                         : [30, 60].map((minutes) => (
-                          <button key={minutes} onClick={() => extendTimer(timerPromptTarget, minutes)} className="h-11 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold">
+                          <button key={minutes} onClick={() => extendTimer(timerPromptTarget, minutes)} className="min-w-0 h-11 rounded-xl bg-green-700 hover:bg-green-800 px-2 text-white text-sm font-semibold">
                             Add {minutes} min
                           </button>
                         )))}
+                      {canResume && (timerPromptTarget.managed_game_name
+                        ? timerPromptTarget.managed_time_based_enabled
+                        : timerPromptTarget.game_type !== "pool" && timerPromptTarget.game_type !== "ps5") && (
+                        <button onClick={() => continueTimer(timerPromptTarget)} className="min-w-0 h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2 text-amber-200 text-sm font-semibold">
+                          Continue normally
+                        </button>
+                      )}
                     </div>
-                    {canResume && (timerPromptTarget.managed_game_name
-                      ? timerPromptTarget.managed_time_based_enabled
-                      : timerPromptTarget.game_type !== "pool" && timerPromptTarget.game_type !== "ps5") && (
-                      <button onClick={() => continueTimer(timerPromptTarget)} className="w-full h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 font-semibold">
-                        Continue normally · time-based pricing
-                      </button>
-                    )}
                     {canEnd && <button onClick={() => endExpiredTimer(timerPromptTarget)} className="w-full h-11 rounded-xl bg-red-900/50 hover:bg-red-900/70 border border-red-800 text-red-100 font-semibold">
                       {i18n.t("sessions.stopGenerateBill")}
                     </button>}

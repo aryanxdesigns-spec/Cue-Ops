@@ -173,7 +173,7 @@ export default function PublicTableQR() {
 
   const verifyPin = async (event) => {
     event.preventDefault();
-    if (pin.length !== 6) return;
+    if (pin.length !== 4) return;
     setBusy(true);
     setNotice("");
     try {
@@ -190,7 +190,7 @@ export default function PublicTableQR() {
     } catch (e) {
       setNotice("");
       toast.error(e.message || "Incorrect PIN. Please try again.", {
-        description: "Check the six-digit PIN shared by the staff.",
+        description: "Check the four-digit PIN shared by the staff.",
         duration: 4500,
       });
     } finally {
@@ -255,13 +255,13 @@ export default function PublicTableQR() {
         {!customer ? (
           <section className="rounded-2xl border border-white/10 bg-[#151515] p-5">
             <div className="flex items-center gap-2 font-semibold"><LockKeyhole className="h-4 w-4 text-zinc-400" /> Customer access</div>
-            <p className="mt-2 text-sm text-zinc-400">Enter the six-digit PIN given to you by the staff to view your bill and order snacks.</p>
+            <p className="mt-2 text-sm text-zinc-400">Enter the four-digit PIN given to you by the staff to view your bill and order snacks.</p>
             <form onSubmit={verifyPin} className="mt-4 space-y-3">
-              <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="Enter 6-digit PIN"
-                className="h-12 w-full rounded-xl border border-white/15 bg-black px-4 text-center text-xl tracking-[0.5em] outline-none focus:border-emerald-500" />
-              <button disabled={busy || pin.length !== 6 || table.status !== "running"} className="h-12 w-full rounded-xl bg-emerald-700 font-semibold disabled:opacity-40">
+              <input inputMode="numeric" autoComplete="one-time-code" maxLength={4} value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="Enter 4-digit PIN"
+                className="h-12 w-full rounded-xl border border-white/15 bg-black px-4 text-center text-xl tracking-[0.35em] outline-none focus:border-emerald-500" />
+              <button disabled={busy || pin.length !== 4 || table.status !== "running"} className="h-12 w-full rounded-xl bg-emerald-700 font-semibold disabled:opacity-40">
                 {busy ? "Verifying..." : "Continue with PIN"}
               </button>
             </form>

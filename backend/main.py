@@ -6620,7 +6620,7 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         if developer_access_allowed and developer_timing_value.get("enabled")
         else 1
     )
-    table_qr_pin = f"{secrets.randbelow(1000000):06d}"
+    table_qr_pin = f"{secrets.randbelow(10000):04d}"
     session_id_for_pin = str(uuid.uuid4())
     session = {
         "id": session_id_for_pin,
