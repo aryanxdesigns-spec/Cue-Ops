@@ -1,26 +1,3 @@
-# Secrets / local environment
-.env
-.env.*
-!.env.example
-!.env.saas.example
-**/.env
-**/.env.*
-!**/.env.example
-!**/.env.saas.example
-
-# Dependencies and build output
-node_modules/
-**/node_modules/
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-frontend/build/
-.DS_Store
-
-# QA generated artifacts
-qa/reports/
-qa/.pytest_cache/
-**/__pycache__/
-*.zip
-.pytest_cache/
+# Never commit local test credentials
+tests/.env.test.local
+tests/.env.test.qa

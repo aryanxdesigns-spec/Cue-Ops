@@ -7,14 +7,16 @@ export default function CafeLayout() {
   const { can } = useAuth();
   const canViewMenu = can("view_snacks");
   const canViewOrders = can("view_food_orders");
+  const canViewKitchen = can("view_kitchen");
 
-  if (!canViewMenu && !canViewOrders) {
+  if (!canViewMenu && !canViewOrders && !canViewKitchen) {
     return <Navigate to="/dashboard" replace />;
   }
 
   const tabs = [
     ...(canViewMenu ? [{ to: "menu", label: "Menu & Inventory", icon: BookOpen }] : []),
-    ...(canViewOrders ? [{ to: "orders", label: "Orders", icon: ClipboardList }, { to: "kitchen", label: "Kitchen", icon: ChefHat }] : []),
+    ...(canViewOrders ? [{ to: "orders", label: "Orders", icon: ClipboardList }] : []),
+    ...(canViewKitchen ? [{ to: "kitchen", label: "Kitchen", icon: ChefHat }] : []),
   ];
 
   return (

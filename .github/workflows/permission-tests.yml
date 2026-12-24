@@ -1,0 +1,39 @@
+name: CueOps Permission Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  static:  # No database or credentials required
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile backend and test files
+        run: python -m py_compile backend/main.py tests/permission_model_smoke.py tests/permission_api_suite.py tests/run_permission_checks.py
+      - name: Run permission model smoke tests
+        run: python tests/permission_model_smoke.py
+  qa-api:  # Optional live QA integration; secrets must be configured in GitHub
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure QA test accounts
+        env:
+          CUEOPS_QA_BASE_URL: ${{ secrets.CUEOPS_QA_BASE_URL }}
+          CUEOPS_QA_OWNER_EMAIL: ${{ secrets.CUEOPS_QA_OWNER_EMAIL }}
+          CUEOPS_QA_OWNER_PASSWORD: ${{ secrets.CUEOPS_QA_OWNER_PASSWORD }}
+          CUEOPS_QA_FULL_STAFF_EMAIL: ${{ secrets.CUEOPS_QA_FULL_STAFF_EMAIL }}
+          CUEOPS_QA_FULL_STAFF_PASSWORD: ${{ secrets.CUEOPS_QA_FULL_STAFF_PASSWORD }}
+          CUEOPS_QA_VIEW_ONLY_STAFF_EMAIL: ${{ secrets.CUEOPS_QA_VIEW_ONLY_STAFF_EMAIL }}
+          CUEOPS_QA_VIEW_ONLY_STAFF_PASSWORD: ${{ secrets.CUEOPS_QA_VIEW_ONLY_STAFF_PASSWORD }}
+          CUEOPS_QA_NO_ACCESS_STAFF_EMAIL: ${{ secrets.CUEOPS_QA_NO_ACCESS_STAFF_EMAIL }}
+          CUEOPS_QA_NO_ACCESS_STAFF_PASSWORD: ${{ secrets.CUEOPS_QA_NO_ACCESS_STAFF_PASSWORD }}
+          SAAS_QA_MODE: '1'
+          SAAS_QA_CLUSTER_CONFIRMATION: I_CREATED_A_SEPARATE_QA_CLUSTER
+        run: python tests/permission_api_suite.py --target qa

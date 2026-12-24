@@ -49,13 +49,13 @@ const navItems = [
     labelKey: "nav.tables",
     perm: "view_tables",
   },
-  { to: "/live-tv", icon: Tv, label: "Live TV" },
+  { to: "/live-tv", icon: Tv, label: "Live TV", perm: "view_live_tv" },
   {
     to: "/ps5",
     icon: Gamepad2,
     label: "Bookings",
     labelKey: "nav.bookings",
-    perm: "view_ps5",
+    perm: "view_bookings",
   },
   {
     to: "/memberships",
@@ -381,7 +381,7 @@ export default function AppLayout() {
   }, [profileOpen]);
 
   const visibleNavItems = navItems.filter((i) => {
-    if (i.to === "/cafe") return can("view_snacks") || can("view_food_orders");
+    if (i.to === "/cafe") return can("view_snacks") || can("view_food_orders") || can("view_kitchen");
     if (i.to === "/ps5" && !moduleEnabled("bookings")) return false;
     if (i.to === "/memberships" && !moduleEnabled("memberships")) return false;
     if (i.to === "/credit" && !moduleEnabled("credit_management")) return false;

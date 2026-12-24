@@ -11,7 +11,7 @@ const stages = [
 
 export default function Kitchen() {
   const { can } = useAuth();
-  const canUpdate = can("food_orders_complete");
+  const canUpdate = can("kitchen_update_status");
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");

@@ -1,0 +1,1 @@
+{"uuid": "bf93b7a4-31db-43c0-bbfd-ef3d7a460d2b", "befores": [{"name": "bookings", "status": "passed", "start": 1797209513297, "stop": 1797209513297}], "afters": [{"name": "bookings::<lambda>", "start": 1797209514124}], "start": 1797209513297, "stop": 1797209514124}

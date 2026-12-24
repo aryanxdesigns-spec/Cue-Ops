@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { MonitorPlay, Plus, Tv, Pencil, Trash2, ExternalLink, Copy, X, Check, ChevronRight, LayoutGrid, Radio, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 const DISPLAY_OPTIONS = [
   { key: "available_tables", title: "Available tables", description: "Show tables customers can play on." },
@@ -69,6 +70,8 @@ function Toggle({ checked, onChange, label, description }) {
 }
 
 export default function LiveTVOverview() {
+  const { can } = useAuth();
+  const canCreate = can("live_tv_create");
   const [tables, setTables] = useState([]);
   const [gameOptions, setGameOptions] = useState([]);
   const [tvs, setTvs] = useState([]);
@@ -172,9 +175,9 @@ export default function LiveTVOverview() {
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-theme-primary sm:text-3xl">Live TV</h1>
           <p className="mt-1 text-sm text-theme-muted">Create display screens to show live club activity to your customers.</p>
         </div>
-        <button type="button" onClick={() => setShowCreate(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-500 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-[var(--app-bg)]">
+        {canCreate && <button type="button" onClick={() => setShowCreate(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-green-500 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 focus:ring-offset-[var(--app-bg)]">
           <Plus size={17} /> Create TV
-        </button>
+        </button>}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -223,12 +226,12 @@ export default function LiveTVOverview() {
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--border-default)] bg-[var(--surface-raised)] text-theme-secondary"><MonitorPlay size={29} /></div>
             <h3 className="mt-4 text-base font-semibold text-theme-primary">Create your first TV</h3>
             <p className="mt-1 max-w-md text-sm leading-6 text-theme-muted">Choose which games, tables and club information should appear on a customer-facing display.</p>
-            <button type="button" onClick={() => setShowCreate(true)} className="mt-5 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2.5 text-sm font-semibold text-theme-primary transition hover:border-green-700/50"><Plus size={16} /> Create TV</button>
+            {canCreate && <button type="button" onClick={() => setShowCreate(true)} className="mt-5 inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2.5 text-sm font-semibold text-theme-primary transition hover:border-green-700/50"><Plus size={16} /> Create TV</button>}
           </div>
         )}
       </section>
 
-      {showCreate && (
+      {showCreate && canCreate && (
         <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCreate(false); }}>
           <form onSubmit={submit} className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-card)] shadow-2xl">
             <div className="flex items-start justify-between border-b border-[var(--border-default)] px-5 py-4 sm:px-6">

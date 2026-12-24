@@ -1,0 +1,1 @@
+{"uuid": "68cbe172-c3e1-49e5-8c04-aee555247eb8", "befores": [{"name": "tax_percent", "status": "passed", "start": 1797207300004, "stop": 1797207300005}], "afters": [{"name": "tax_percent::<lambda>", "start": 1797207301048}], "start": 1797207300004, "stop": 1797207301048}

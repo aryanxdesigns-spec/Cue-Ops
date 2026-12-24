@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import api, { formatApiErrorDetail } from "@/lib/api";
 import { toast } from "sonner";
+import { useAuth } from "@/lib/auth";
 import { Plus, Pencil, Trash2, X } from "lucide-react";
 
 const SIZE_OPTIONS = [
@@ -11,6 +12,11 @@ const SIZE_OPTIONS = [
 ];
 
 export default function TableManagement() {
+  const { can } = useAuth();
+  const canCreate = can("table_types_create");
+  const canEdit = can("table_types_edit");
+  const canDelete = can("table_types_delete");
+  const canAssignGames = can("table_types_assign_games");
   const [types, setTypes] = useState([]);
   const [games, setGames] = useState([]);
   const [form, setForm] = useState(null);
@@ -65,8 +71,10 @@ export default function TableManagement() {
       }
 
       if (form.id) {
+        if (!canEdit) return toast.error("You do not have permission to edit table configurations.");
         await api.put(`/table-types/${form.id}`, payload);
       } else {
+        if (!canCreate || !canAssignGames) return toast.error("Creating a table configuration requires create and assign-games permissions.");
         await api.post("/table-types", payload);
       }
 
@@ -89,6 +97,7 @@ export default function TableManagement() {
     }
 
     try {
+      if (!canDelete) return toast.error("You do not have permission to delete table configurations.");
       await api.delete(`/table-types/${item.id}`);
       toast.success("Table type updated");
       await load();
@@ -109,7 +118,7 @@ export default function TableManagement() {
           </p>
         </div>
 
-        <button
+        {canCreate && canAssignGames && <button
           onClick={() =>
             setForm({
               name: "",
@@ -122,7 +131,7 @@ export default function TableManagement() {
         >
           <Plus className="w-4 h-4" />
           Add Table Type
-        </button>
+        </button>}
       </div>
 
       {loading ? (
@@ -149,7 +158,7 @@ export default function TableManagement() {
                 </div>
 
                 <div className="flex gap-2">
-                  <button
+                  {canEdit && <button
                     aria-label={`Edit ${t.name}`}
                     onClick={() =>
                       setForm({
@@ -160,15 +169,15 @@ export default function TableManagement() {
                     className="rounded-lg border border-theme p-2 text-theme-secondary hover:text-white"
                   >
                     <Pencil className="w-4 h-4" />
-                  </button>
+                  </button>}
 
-                  <button
+                  {canDelete && <button
                     aria-label={`Deactivate ${t.name}`}
                     onClick={() => remove(t)}
                     className="rounded-lg border border-theme p-2 text-theme-secondary hover:text-red-400"
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </button>}
                 </div>
               </div>
 
@@ -270,6 +279,7 @@ export default function TableManagement() {
                           checked={(
                             form.supported_games || []
                           ).includes(gameKey)}
+                          disabled={!canAssignGames}
                           onChange={(e) =>
                             setForm({
                               ...form,

@@ -1686,6 +1686,15 @@ app.include_router(
     dependencies=[Depends(bind_tenant_database)],
 )
 
+# The legacy router excludes this route from normal tenant HTTP mounting.
+# Its WebSocket handler performs its own SaaS token, tenant, permission and
+# maintenance checks, so mount it separately without the HTTP tenant dependency.
+app.add_api_websocket_route(
+    "/api/ws/alerts",
+    legacy_club_api.staff_alerts_websocket,
+    name="saas_staff_alerts_websocket",
+)
+
 
 def _table_qr_token_hash(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

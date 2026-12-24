@@ -1,0 +1,1 @@
+{"uuid": "e804cf25-040b-4965-9f85-11b0c696ef16", "children": ["6dbb4990-b059-4209-ab6d-98a9b669bcfd"], "befores": [{"name": "club_admin_page", "status": "passed", "start": 1797194529623, "stop": 1797194530703}], "afters": [{"name": "club_admin_page::<lambda>", "start": 1797194532029}], "start": 1797194529623, "stop": 1797194532029}

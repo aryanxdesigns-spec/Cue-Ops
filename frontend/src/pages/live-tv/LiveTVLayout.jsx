@@ -20,7 +20,7 @@ const links = [
 ];
 
 export default function LiveTVLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, can } = useAuth();
   const { i18n } = useTranslation();
   const isHindi = (i18n.resolvedLanguage || i18n.language || "en").toLowerCase().startsWith("hi");
   const navigate = useNavigate();
@@ -90,7 +90,7 @@ export default function LiveTVLayout() {
           aria-label="Live TV navigation"
           className="flex-1 min-h-0 px-3 py-4 space-y-1 overflow-y-auto overscroll-contain"
         >
-          {links.map(({ to, label, labelHi, icon: Icon, end }) => (
+          {links.filter(({ to }) => to === "/live-tv" ? can("view_live_tv") : can("live_tv_create") || can("live_tv_edit") || can("live_tv_delete") || can("live_tv_rotate_link")).map(({ to, label, labelHi, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}

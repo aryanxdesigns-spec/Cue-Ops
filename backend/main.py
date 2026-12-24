@@ -267,7 +267,7 @@ def _dt_seconds_since(value, now, multiplier=1):
         return 0.0
     try:
         start = datetime.fromisoformat(value)
-        speed = max(1.0, min(60.0, float(multiplier or 1)))
+        speed = max(1.0, min(120.0, float(multiplier or 1)))
         return max(0.0, (now - start).total_seconds()) * speed
     except (TypeError, ValueError):
         return 0.0
@@ -1139,123 +1139,96 @@ async def mongodb_latency(
         )
 
 
-# Staff permissions: one module-level access switch plus focused action permissions.
-# Existing manage_* permissions are migrated by normalize_permissions for compatibility.
+# CueOps granular staff permissions. New permissions are opt-in; legacy permissions
+# are retained as compatibility aliases during migration.
 DEFAULT_STAFF_PERMISSIONS = {
-    # Module access (view-only access is enabled by default).
-    "view_dashboard": True,
-    "view_tables": True,
-    "view_ps5": True,
-    "view_bookings": True,
-    "view_memberships": True,
-    "view_sessions": True,
-    "view_snacks": True,
-    "view_food_orders": True,
-    "view_expenses": True,
-    "view_reports": True,
-    "view_settings": True,
-    "view_credit": True,
-    "view_staff": False,  # Staff management remains admin-only.
-    "view_activity_log": False,
-
-    # Tables
-    "tables_create": False,
-    "tables_edit": False,
-    "tables_delete": False,
-
-    # PS5 bookings and stations
-    "ps5_create_booking": False,
-    "ps5_cancel_booking": False,
-    "bookings_create": False,
-    "bookings_cancel": False,
-    "ps5_stations_create": False,
-    "ps5_stations_edit": False,
-    "ps5_stations_delete": False,
-
-    # Memberships
-    "memberships_create_member": False,
-    "memberships_edit_member": False,
-    "memberships_delete_member": False,
-    "memberships_manage_packages": False,
-
-    # Sessions
-    "sessions_start": False,
-    "sessions_pause": False,
-    "sessions_resume": False,
-    "sessions_extend": False,
-    "sessions_end": False,
-    "sessions_clear": False,
-    "sessions_add_snacks": False,
-    "sessions_remove_snacks": False,
-
-    # Snacks and categories
-    "snacks_create": False,
-    "snacks_edit": False,
-    "snacks_delete": False,
+    "view_dashboard": True, "view_tables": True, "view_bookings": True,
+    "view_memberships": True, "view_sessions": True, "view_snacks": True,
+    "view_food_orders": True, "view_kitchen": True, "view_expenses": True,
+    "view_reports": True, "view_settings": True, "view_credit": True,
+    "view_games": True, "view_table_types": True,
+    "view_qr": True, "view_activity_log": False,
+    "view_staff": False,
+    "view_dashboard_financials": False, "view_revenue": False,
+    "view_profit": False, "view_qr_pin": False,
+    "view_customer_sensitive_data": False,
+    "reports_export": False, "credit_export": False, "credit_import": False,
+    "tables_create": False, "tables_edit": False, "tables_delete": False,
+    "table_types_create": False, "table_types_edit": False, "table_types_delete": False,
+    "table_types_assign_games": False,
+    "games_create": False, "games_edit": False, "games_deactivate": False,
+    "games_manage_pricing": False,
+    "qr_download_print": False, "qr_enable_disable": False, "qr_regenerate": False,
+    "bookings_create": False, "bookings_cancel": False,
+    "ps5_create_booking": False, "ps5_cancel_booking": False,
+    "sessions_start": False, "sessions_pause": False, "sessions_resume": False,
+    "sessions_extend": False, "sessions_end": False, "sessions_clear": False,
+    "sessions_add_snacks": False, "sessions_remove_snacks": False,
+    "memberships_create_member": False, "memberships_edit_member": False,
+    "memberships_delete_member": False, "memberships_manage_packages": False,
+    "snacks_create": False, "snacks_edit": False, "snacks_delete": False,
     "snacks_manage_categories": False,
-
-    # Food orders
     "food_orders_create": False,
-    "food_orders_complete": False,
-    "food_orders_cancel": False,
-    "food_orders_attach": False,
-    "food_orders_start_table": False,
-
-    # Expenses
-    "expenses_create": False,
-    "expenses_edit": False,
-    "expenses_delete": False,
+    "food_orders_complete": False, "food_orders_cancel": False,
+    "food_orders_attach": False, "food_orders_start_table": False,
+    "kitchen_approve_orders": False, "kitchen_update_status": False,
+    "expenses_create": False, "expenses_edit": False, "expenses_delete": False,
     "expenses_manage_setup": False,
-
-    # Reports: separate financial visibility
-    "view_revenue": True,
-    "view_profit": True,
-
-    # Settings
+    "credit_create_customer": False, "credit_edit_customer": False,
+    "credit_delete_customer": False, "credit_record_payment": False,
     "settings_update": False,
-
-    # Credit management
-    "credit_create_customer": False,
-    "credit_edit_customer": False,
-    "credit_delete_customer": False,
-    "credit_record_payment": False,
+    "view_happy_hours": False, "happy_hours_create": False,
+    "happy_hours_edit": False, "happy_hours_delete": False,
+    "view_live_tv": False, "live_tv_create": False, "live_tv_edit": False,
+    "live_tv_delete": False, "live_tv_rotate_link": False,
+    "view_staff": False, "staff_create": False, "staff_edit": False,
+    "staff_deactivate": False, "staff_manage_roles": False,
+    "staff_assign_permissions": False, "staff_reset_password": False,
+    # Legacy station keys remain accepted for old records but are not exposed as a
+    # separate PS5 resource permission in the new UI.
+    "view_ps5": True, "ps5_stations_create": False,
+    "ps5_stations_edit": False, "ps5_stations_delete": False,
 }
 ALL_PERMISSIONS = list(DEFAULT_STAFF_PERMISSIONS.keys())
 
-PERMISSION_PARENT = {
-    **{key: "view_tables" for key in ("tables_create", "tables_edit", "tables_delete")},
-    **{key: "view_ps5" for key in ("ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete")},
-    **{key: "view_bookings" for key in ("bookings_create", "bookings_cancel")},
-    **{key: "view_memberships" for key in ("memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages")},
-    **{key: "view_sessions" for key in ("sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_clear", "sessions_add_snacks", "sessions_remove_snacks")},
-    **{key: "view_snacks" for key in ("snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories")},
-    **{key: "view_food_orders" for key in ("food_orders_create", "food_orders_complete", "food_orders_cancel", "food_orders_attach", "food_orders_start_table")},
-    **{key: "view_expenses" for key in ("expenses_create", "expenses_edit", "expenses_delete", "expenses_manage_setup")},
-    "view_revenue": "view_reports",
-    "view_profit": "view_reports",
-    "settings_update": "view_settings",
-    **{key: "view_credit" for key in ("credit_create_customer", "credit_edit_customer", "credit_delete_customer", "credit_record_payment")},
-}
+PERMISSION_PARENT = {}
+def _bind_permission_parent(parent, children):
+    for child in children:
+        PERMISSION_PARENT[child] = parent
+_bind_permission_parent("view_tables", ("tables_create", "tables_edit", "tables_delete"))
+_bind_permission_parent("view_table_types", ("table_types_create", "table_types_edit", "table_types_delete", "table_types_assign_games"))
+_bind_permission_parent("view_games", ("games_create", "games_edit", "games_deactivate", "games_manage_pricing"))
+_bind_permission_parent("view_bookings", ("bookings_create", "bookings_cancel", "ps5_create_booking", "ps5_cancel_booking"))
+_bind_permission_parent("view_sessions", ("sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_clear", "sessions_add_snacks", "sessions_remove_snacks"))
+_bind_permission_parent("view_memberships", ("memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages"))
+_bind_permission_parent("view_snacks", ("snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories"))
+_bind_permission_parent("view_food_orders", ("food_orders_create", "food_orders_complete", "food_orders_cancel", "food_orders_attach", "food_orders_start_table"))
+_bind_permission_parent("view_kitchen", ("kitchen_approve_orders", "kitchen_update_status"))
+_bind_permission_parent("view_expenses", ("expenses_create", "expenses_edit", "expenses_delete", "expenses_manage_setup"))
+_bind_permission_parent("view_credit", ("credit_create_customer", "credit_edit_customer", "credit_delete_customer", "credit_record_payment", "credit_export", "credit_import"))
+_bind_permission_parent("view_reports", ("view_revenue", "view_profit", "reports_export"))
+_bind_permission_parent("view_dashboard", ("view_dashboard_financials",))
+_bind_permission_parent("view_qr", ("qr_download_print", "qr_enable_disable", "qr_regenerate", "view_qr_pin"))
 
-# Old broad permissions are converted to their equivalent granular permissions.
-# This preserves existing staff access until an admin chooses a more restricted setup.
+_bind_permission_parent("view_settings", ("settings_update",))
+_bind_permission_parent("view_happy_hours", ("happy_hours_create", "happy_hours_edit", "happy_hours_delete"))
+_bind_permission_parent("view_live_tv", ("live_tv_create", "live_tv_edit", "live_tv_delete", "live_tv_rotate_link"))
+_bind_permission_parent("view_staff", ("staff_create", "staff_edit", "staff_deactivate", "staff_manage_roles", "staff_assign_permissions", "staff_reset_password"))
+
 LEGACY_MANAGE_TO_ACTIONS = {
     "manage_tables": ("tables_create", "tables_edit", "tables_delete"),
-    "manage_ps5": ("ps5_create_booking", "ps5_cancel_booking", "bookings_create", "bookings_cancel", "ps5_stations_create", "ps5_stations_edit", "ps5_stations_delete"),
+    "manage_ps5": ("bookings_create", "bookings_cancel", "ps5_create_booking", "ps5_cancel_booking", "tables_create", "tables_edit", "tables_delete"),
     "manage_memberships": ("memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages"),
     "manage_sessions": ("sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_add_snacks", "sessions_remove_snacks"),
     "manage_snacks": ("snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories"),
-    "manage_food_orders": ("food_orders_create", "food_orders_complete", "food_orders_cancel", "food_orders_attach", "food_orders_start_table"),
+    "manage_food_orders": ("food_orders_create", "food_orders_complete", "food_orders_cancel", "food_orders_attach", "food_orders_start_table", "kitchen_approve_orders", "kitchen_update_status"),
     "manage_expenses": ("expenses_create", "expenses_edit", "expenses_delete", "expenses_manage_setup"),
-    "manage_settings": ("settings_update",),
+    "manage_settings": ("settings_update", "games_create", "games_edit", "games_deactivate", "games_manage_pricing", "table_types_create", "table_types_edit", "table_types_delete", "table_types_assign_games"),
 }
-
 
 def normalize_permissions(raw):
     raw = raw or {}
     normalized = {key: bool(raw.get(key, DEFAULT_STAFF_PERMISSIONS[key])) for key in ALL_PERMISSIONS}
-
-    # One-time compatibility mapping for users who had the old broad manage toggles.
     for legacy_key, action_keys in LEGACY_MANAGE_TO_ACTIONS.items():
         if raw.get(legacy_key):
             for action_key in action_keys:
@@ -1263,44 +1236,50 @@ def normalize_permissions(raw):
                     normalized[action_key] = True
     if raw.get("clear_session") and "sessions_clear" not in raw:
         normalized["sessions_clear"] = True
-
-    # An explicitly disabled parent always wins and blocks every child action.
+    # Migrate the retired PS5-station permission family into the unified physical
+    # table permissions. PS5 bookings remain under the separate bookings module.
+    legacy_station_map = {"ps5_stations_create": "tables_create", "ps5_stations_edit": "tables_edit", "ps5_stations_delete": "tables_delete"}
+    for legacy_key, current_key in legacy_station_map.items():
+        if raw.get(legacy_key) and current_key not in raw:
+            normalized[current_key] = True
+    if raw.get("view_ps5"):
+        if "view_tables" not in raw: normalized["view_tables"] = True
+        if "view_bookings" not in raw: normalized["view_bookings"] = True
     for child, parent in PERMISSION_PARENT.items():
         if parent in raw and not bool(raw.get(parent)):
             normalized[child] = False
-
-    # If a child is enabled while the parent was not explicitly disabled,
-    # ensure its module is available. The editor also applies this rule client-side.
     for child, parent in PERMISSION_PARENT.items():
         if normalized.get(child) and parent not in raw:
             normalized[parent] = True
-
-    # Turning a module off disables every child permission, including financial views.
     for child, parent in PERMISSION_PARENT.items():
         if not normalized.get(parent, False):
             normalized[child] = False
-
-    # Staff administration is intentionally restricted to administrators.
-    normalized["view_staff"] = False
+    # Only the owner/admin can ever be granted the administrator role. Delegated
+    # staff-management permissions never confer admin or owner capabilities.
     return normalized
-
 
 def has_permission(user: dict, perm: str) -> bool:
     if user.get("role") == "admin":
         return True
-    if perm == "view_staff":
-        return False
     permissions = normalize_permissions(user.get("permissions"))
+    if perm not in permissions:
+        return False
     parent = PERMISSION_PARENT.get(perm)
     if parent and not permissions.get(parent, False):
         return False
     return bool(permissions.get(perm, False))
 
-
 def require_permission(perm: str):
     def _dep(user=Depends(get_current_user)):
         if not has_permission(user, perm):
             raise HTTPException(status_code=403, detail=f"Permission denied: {perm}")
+        return user
+    return _dep
+
+def require_any_permission(*permissions: str):
+    def _dep(user=Depends(get_current_user)):
+        if not any(has_permission(user, permission) for permission in permissions):
+            raise HTTPException(status_code=403, detail="Permission denied: " + " or ".join(permissions))
         return user
     return _dep
 
@@ -1386,46 +1365,120 @@ async def _developer_mode_is_allowed(user):
 # ---- Developer timing controls (tenant-scoped; only users with settings_update) ----
 class DeveloperTimingUpdate(BaseModel):
     enabled: bool = False
-    multiplier: int = Field(default=1, ge=1, le=60)
+    multiplier: int = Field(default=1, ge=1, le=120)
 
 
 @api.get("/settings/developer-timing")
 async def get_developer_timing(user=Depends(require_permission("settings_update"))):
     if not await _developer_mode_is_allowed(user):
-        return {"enabled": False, "multiplier": 1, "allowed_multipliers": [1, 5, 10, 30, 60], "access_allowed": False}
+        return {"enabled": False, "multiplier": 1, "allowed_multipliers": [1, 60, 100, 120], "access_allowed": False}
     saved = await db.settings.find_one({"key": "developer_timing"}, {"_id": 0})
     value = (saved or {}).get("value") or {}
     return {
         "enabled": bool(value.get("enabled", False)),
         "multiplier": int(value.get("multiplier", 1) or 1),
-        "allowed_multipliers": [1, 5, 10, 30, 60],
+        "allowed_multipliers": [1, 60, 100, 120],
         "access_allowed": True,
     }
+
+
+def _session_billable_elapsed_seconds(session, end):
+    """Return elapsed billable seconds across any number of live speed changes."""
+    accumulated = max(0.0, float(session.get("test_time_accumulated_seconds", 0) or 0))
+    start_raw = session.get("start_time")
+    if not start_raw:
+        return accumulated
+    start = datetime.fromisoformat(start_raw)
+    paused = max(0.0, float(session.get("paused_seconds", 0) or 0))
+    if session.get("is_paused") and session.get("pause_started_at"):
+        paused += max(0.0, (end - datetime.fromisoformat(session["pause_started_at"])).total_seconds())
+    multiplier = max(1.0, min(120.0, float(session.get("test_time_multiplier", 1) or 1)))
+    return accumulated + max(0.0, (end - start).total_seconds() - paused) * multiplier
+
+
+async def _apply_live_developer_multiplier(new_multiplier, now):
+    """Rebase active sessions at `now`, preserving all time accrued at the old speed."""
+    cursor = db.sessions.find({"status": "active"}, {"_id": 0})
+    async for session in cursor:
+        old_multiplier = max(1.0, min(120.0, float(session.get("test_time_multiplier", 1) or 1)))
+        updates = {}
+
+        # Membership credit is settled first using the old multiplier. This advances
+        # its cursor and ledger before the new speed becomes effective.
+        if session.get("billing_type") == "membership" and not session.get("is_paused"):
+            session = await _settle_membership_usage(session, now)
+
+        # Timer-based sessions have their own segment anchors. Freeze their current
+        # segment at the old speed, then restart it at the new speed if still running.
+        if session.get("game_timer_enabled"):
+            session = await _sync_game_timer(session, now)
+            if session.get("status") != "active":
+                continue
+            if not session.get("is_paused"):
+                frozen = _pause_game_timer(session, now)
+                session.update(frozen)
+                updates.update(frozen)
+                # Resume only if the timer is still in a running state.
+                if session.get("timer_mode") in ("countdown", "countup"):
+                    resumed = _resume_game_timer({**session, **frozen}, now)
+                    session.update(resumed)
+                    updates.update(resumed)
+
+        # Non-timer billing uses a session-level elapsed clock. Accumulate the
+        # already-earned seconds before resetting its wall-clock anchor.
+        if not session.get("game_timer_enabled"):
+            prior = max(0.0, float(session.get("test_time_accumulated_seconds", 0) or 0))
+            start_raw = session.get("start_time")
+            if start_raw:
+                start = datetime.fromisoformat(start_raw)
+                paused = max(0.0, float(session.get("paused_seconds", 0) or 0))
+                if session.get("is_paused") and session.get("pause_started_at"):
+                    paused += max(0.0, (now - datetime.fromisoformat(session["pause_started_at"])).total_seconds())
+                prior += max(0.0, (now - start).total_seconds() - paused) * old_multiplier
+            updates.update({
+                "test_time_accumulated_seconds": prior,
+                "start_time": iso(now),
+                "paused_seconds": 0,
+                "pause_started_at": iso(now) if session.get("is_paused") else None,
+            })
+
+        # For memberships, move the credit cursor to the change boundary so future
+        # credit consumption uses only the new multiplier. Paused sessions reset it
+        # on resume, so leave their cursor untouched here.
+        if session.get("billing_type") == "membership" and not session.get("is_paused"):
+            updates["membership_usage_cursor"] = iso(now)
+        updates["test_time_multiplier"] = int(new_multiplier)
+        await db.sessions.update_one(
+            {"id": session["id"], "status": "active"},
+            {"$set": updates},
+        )
 
 
 @api.put("/settings/developer-timing")
 async def update_developer_timing(body: DeveloperTimingUpdate, user=Depends(require_permission("settings_update"))):
     if not await _developer_mode_is_allowed(user):
         raise HTTPException(status_code=403, detail="Developer Mode access is disabled for this club by Super Admin")
-    if body.multiplier not in (1, 5, 10, 30, 60):
-        raise HTTPException(status_code=400, detail="Choose 1x, 5x, 10x, 30x or 60x")
+    if body.multiplier not in (1, 60, 100, 120):
+        raise HTTPException(status_code=400, detail="Choose 1x, 60x, 100x or 120x")
     value = {"enabled": bool(body.enabled), "multiplier": body.multiplier if body.enabled else 1}
+    change_now = now_utc()
+    await _apply_live_developer_multiplier(value["multiplier"], change_now)
     await db.settings.update_one(
         {"key": "developer_timing"},
-        {"$set": {"key": "developer_timing", "value": value, "updated_at": iso(now_utc()), "updated_by": user.get("id")}},
+        {"$set": {"key": "developer_timing", "value": value, "updated_at": iso(change_now), "updated_by": user.get("id")}},
         upsert=True,
     )
     await _record_endpoint_activity(user, "settings.developer_timing_updated", "settings", "Updated developer timing settings", locals())
-    return {"ok": True, **value}
+    return {"ok": True, **value, "applied_to_active_sessions": True}
 
 
 # ---- Game pricing settings (admin only) ----
 @api.get("/settings/game-pricing")
-async def get_game_pricing(user=Depends(require_permission("view_settings"))):
+async def get_game_pricing(user=Depends(require_permission("view_games"))):
     return await _get_game_pricing()
 
 @api.put("/settings/game-pricing")
-async def update_game_pricing(body: GamePricingUpdate, user=Depends(require_permission("settings_update"))):
+async def update_game_pricing(body: GamePricingUpdate, user=Depends(require_permission("games_manage_pricing"))):
     p = body.pricing or {}
     try:
         for game in ("snooker", "mini_snooker"):
@@ -1544,14 +1597,22 @@ def _normalize_game_payload(payload: dict) -> dict:
 
 
 @api.get("/games")
-async def list_games(user=Depends(require_permission("view_settings"))):
+async def list_games(user=Depends(require_permission("view_games"))):
     return await db.games.find({}, {"_id": 0}).sort("created_at", 1).to_list(1000)
 
 
 
 @api.get("/happy-hours")
-async def list_happy_hours(user=Depends(require_permission("view_settings"))):
+async def list_happy_hours(user=Depends(require_permission("view_happy_hours"))):
     return await db.happy_hours.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.get("/happy-hours/options")
+async def happy_hours_options(user=Depends(require_permission("view_happy_hours"))):
+    games = await db.games.find(
+        {"status": "active"}, {"_id": 0, "id": 1, "name": 1, "status": 1}
+    ).sort("name", 1).to_list(500)
+    return {"games": games}
 
 
 async def _validate_happy_hours_games(game_ids: List[str]):
@@ -1597,7 +1658,7 @@ async def _validate_happy_hours_schedule(
 @api.post("/happy-hours", status_code=201)
 async def create_happy_hours(
     body: HappyHoursPackageIn,
-    user=Depends(require_permission("settings_update")),
+    user=Depends(require_permission("happy_hours_create")),
 ):
     if body.start_time >= body.end_time:
         raise HTTPException(status_code=400, detail="End time must be later than start time")
@@ -1624,7 +1685,7 @@ async def create_happy_hours(
 async def update_happy_hours(
     package_id: str,
     body: HappyHoursPackageIn,
-    user=Depends(require_permission("settings_update")),
+    user=Depends(require_permission("happy_hours_edit")),
 ):
     existing = await db.happy_hours.find_one({"id": package_id}, {"_id": 0})
     if not existing:
@@ -1650,7 +1711,7 @@ async def update_happy_hours(
 @api.delete("/happy-hours/{package_id}")
 async def delete_happy_hours(
     package_id: str,
-    user=Depends(require_permission("settings_update")),
+    user=Depends(require_permission("happy_hours_delete")),
 ):
     result = await db.happy_hours.delete_one({"id": package_id})
     if result.deleted_count == 0:
@@ -1662,8 +1723,10 @@ async def delete_happy_hours(
 @api.post("/games", status_code=201)
 async def create_game(
     payload: dict = Body(...),
-    user=Depends(require_permission("settings_update"))
+    user=Depends(require_permission("games_create"))
 ):
+    if not has_permission(user, "games_manage_pricing"):
+        raise HTTPException(status_code=403, detail="Permission denied: games_manage_pricing")
     game = _normalize_game_payload(payload)
 
     duplicate = await db.games.find_one(
@@ -1696,11 +1759,13 @@ async def create_game(
 
 
 @api.put("/games/{game_id}")
-async def update_game(game_id: str, payload: dict = Body(...), user=Depends(require_permission("settings_update"))):
+async def update_game(game_id: str, payload: dict = Body(...), user=Depends(require_permission("games_edit"))):
     existing = await db.games.find_one({"id": game_id}, {"_id": 0})
     if not existing:
         raise HTTPException(status_code=404, detail="Game not found")
     game = _normalize_game_payload(payload)
+    if game.get("player_options") != existing.get("player_options") and not has_permission(user, "games_manage_pricing"):
+        raise HTTPException(status_code=403, detail="Permission denied: games_manage_pricing")
     duplicate = await db.games.find_one({"normalized_name": game["normalized_name"], "id": {"$ne": game_id}}, {"_id": 1})
     if duplicate:
         raise HTTPException(status_code=409, detail="A game with this name already exists")
@@ -1711,7 +1776,7 @@ async def update_game(game_id: str, payload: dict = Body(...), user=Depends(requ
 
 
 @api.delete("/games/{game_id}")
-async def delete_or_deactivate_game(game_id: str, user=Depends(require_permission("settings_update"))):
+async def delete_or_deactivate_game(game_id: str, user=Depends(require_permission("games_deactivate"))):
     """
     Permanently remove a game only when no tenant data depends on it.
     Otherwise preserve the game and deactivate it so existing records remain valid.
@@ -2162,28 +2227,18 @@ async def logout(user=Depends(get_current_user)):
     await record_activity(user, "auth.logout", "staff", f"{user.get('name') or user.get('email') or 'User'} logged out")
     return {"ok": True}
 
-# ---- Users (admin) ----
-@api.get("/users")
-async def list_users(user=Depends(require_admin)):
-    users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(1000)
-    module_access = await _get_club_module_access(user)
-    for target in users:
-        if target.get("role") == "admin":
-            raw_permissions = {key: True for key in ALL_PERMISSIONS}
-        else:
-            raw_permissions = target.get("permissions")
-        target["permissions"] = _apply_module_access_to_permissions(raw_permissions, module_access)
-    return users
-
+# ---- Staff, custom roles and delegated permission administration ----
 class UserIn(BaseModel):
     name: str
     email: EmailStr
     password: str
     role: str = "staff"
     permissions: Optional[dict] = None
+    custom_role_id: Optional[str] = None
 
 class PermissionsUpdate(BaseModel):
     permissions: dict
+    custom_role_id: Optional[str] = None
 
 class PasswordResetAdmin(BaseModel):
     password: str
@@ -2191,182 +2246,154 @@ class PasswordResetAdmin(BaseModel):
 class UserNameUpdate(BaseModel):
     name: str
 
-
-class SelfProfileUpdate(BaseModel):
+class CustomRoleIn(BaseModel):
     name: str
+    description: str = ""
+    permissions: dict
 
 
-class ChangePasswordRequest(BaseModel):
-    current_password: str
-    new_password: str
+def _staff_manager(user, permission):
+    if user.get("role") == "admin":
+        return
+    if not has_permission(user, permission):
+        raise HTTPException(status_code=403, detail=f"Permission denied: {permission}")
 
-
-class UserPreferencesUpdate(BaseModel):
-    timezone: str = "Asia/Kolkata"
-    date_format: str = "DD/MM/YYYY"
-    time_format: str = "12h"
-    theme: str = "dark"
-    language: str = "en"
-
-    @field_validator("timezone")
-    @classmethod
-    def validate_timezone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except Exception:
-            raise ValueError("Choose a valid IANA timezone")
-        return value
-
-    @field_validator("date_format")
-    @classmethod
-    def validate_date_format(cls, value: str) -> str:
-        if value not in {"DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD MMM YYYY", "MMM DD, YYYY"}:
-            raise ValueError("Unsupported date format")
-        return value
-
-    @field_validator("time_format")
-    @classmethod
-    def validate_time_format(cls, value: str) -> str:
-        if value not in {"12h", "24h"}:
-            raise ValueError("Unsupported time format")
-        return value
-
-    @field_validator("theme")
-    @classmethod
-    def validate_theme(cls, value: str) -> str:
-        if value not in {"dark", "light", "system"}:
-            raise ValueError("Unsupported theme")
-        return value
-
-    @field_validator("language")
-    @classmethod
-    def validate_language(cls, value: str) -> str:
-        # Keep this allow-list aligned with src/i18n.js.
-        normalized = value.strip().lower()
-        if normalized not in {"en", "hi"}:
-            raise ValueError("Unsupported language. Choose English or Hindi.")
-        return normalized
-
-
-@api.put("/profile/me")
-async def update_my_profile(body: SelfProfileUpdate, user=Depends(get_current_user)):
-    name = " ".join((body.name or "").strip().split())
-    if not name:
-        raise HTTPException(status_code=400, detail="Name is required")
-    if len(name) > 60:
-        raise HTTPException(status_code=400, detail="Name must be 60 characters or fewer")
-    await db.users.update_one(
-        {"id": user["id"]},
-        {"$set": {"name": name, "updated_at": iso(now_utc())}},
-    )
-    _invalidate_user_cache(user["id"])
-    updated = await db.users.find_one(
-        {"id": user["id"]}, {"_id": 0, "password_hash": 0}
-    )
-    if not updated:
-        raise HTTPException(status_code=404, detail="User not found")
-    if updated.get("role") == "admin":
-        updated["permissions"] = {key: True for key in ALL_PERMISSIONS}
-    else:
-        updated["permissions"] = normalize_permissions(updated.get("permissions"))
-    if SAAS_MODE:
-        updated["club_id"] = user.get("club_id")
-    await _record_endpoint_activity(user, "profile.updated", "staff", "Updated own profile", locals())
-    return updated
-
-
-@api.put("/auth/change-password")
-async def change_my_password(body: ChangePasswordRequest, user=Depends(get_current_user)):
-    target = await db.users.find_one({"id": user["id"]})
-    if not target or not verify_password(body.current_password, target.get("password_hash", "")):
-        raise HTTPException(status_code=400, detail="Current password is incorrect")
-    validate_password_strength(body.new_password)
-    if body.current_password == body.new_password:
-        raise HTTPException(status_code=400, detail="New password must be different")
-    await db.users.update_one(
-        {"id": user["id"]},
-        {"$set": {"password_hash": hash_password(body.new_password), "updated_at": iso(now_utc())}},
-    )
-    _invalidate_user_cache(user["id"])
-    await _record_endpoint_activity(user, "auth.password_changed", "staff", "Changed own password", locals())
-    return {"ok": True, "message": "Password changed successfully"}
-
-
-@api.get("/settings/preferences")
-async def get_my_preferences(user=Depends(get_current_user)):
-    saved = await db.settings.find_one(
-        {"key": "user_preferences", "user_id": user["id"]},
-        {"_id": 0, "value": 1},
-    )
-    value = (saved or {}).get("value") or {
-        "timezone": "Asia/Kolkata", "date_format": "DD/MM/YYYY",
-        "time_format": "12h", "theme": "dark", "language": "en"
-    }
-    # Normalize legacy preferences from the former 23-language selector.
-    if value.get("language") not in {"en", "hi"}:
-        value["language"] = "en"
-    return value
-
-
-@api.put("/settings/preferences")
-async def update_my_preferences(body: UserPreferencesUpdate, user=Depends(get_current_user)):
-    value = body.model_dump()
-    await db.settings.update_one(
-        {"key": "user_preferences", "user_id": user["id"]},
-        {"$set": {"key": "user_preferences", "user_id": user["id"], "value": value, "updated_at": iso(now_utc())}},
-        upsert=True,
-    )
-    await _record_endpoint_activity(user, "settings.preferences_updated", "settings", "Updated personal preferences", locals())
-    return value
-
-@api.put("/users/{user_id}/password")
-async def admin_reset_password(user_id: str, body: PasswordResetAdmin, user=Depends(require_admin)):
-    target = await db.users.find_one({"id": user_id})
+async def _get_staff_target(user_id):
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not target:
-        raise HTTPException(status_code=404, detail="User not found")
-    validate_password_strength(body.password)
-    await db.users.update_one({"id": user_id}, {"$set": {"password_hash": hash_password(body.password)}})
-    await _record_endpoint_activity(user, "staff.password_reset", "staff", "Reset staff password", locals())
-    return {"ok": True, "message": f"Password reset for {target['email']}"}
-
-@api.put("/users/{user_id}/name")
-async def update_user_name(user_id: str, body: UserNameUpdate, user=Depends(require_admin)):
-    name = " ".join((body.name or "").strip().split())
-    if not name:
-        raise HTTPException(status_code=400, detail="Name is required")
-    if len(name) > 60:
-        raise HTTPException(status_code=400, detail="Name must be 60 characters or fewer")
-
-    target = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
-    if not target:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    await db.users.update_one({"id": user_id}, {"$set": {"name": name, "updated_at": iso(now_utc())}})
-    _invalidate_user_cache(user_id)
-    target["name"] = name
-    target["updated_at"] = iso(now_utc())
-    await _record_endpoint_activity(user, "staff.name_updated", "staff", "Updated user name", locals())
+        raise HTTPException(status_code=404, detail="Staff member not found")
     return target
 
+def _assert_delegated_target(actor, target):
+    if actor.get("role") == "admin":
+        return
+    if target.get("role") == "admin":
+        raise HTTPException(status_code=403, detail="Delegated managers cannot manage administrators")
+    if target.get("id") == actor.get("id"):
+        raise HTTPException(status_code=403, detail="You cannot change your own staff access")
+    actor_level = int(actor.get("staff_management_level", 1 if has_permission(actor, "view_staff") else 0) or 0)
+    target_level = int(target.get("staff_management_level", 1 if has_permission(target, "view_staff") else 0) or 0)
+    if target_level >= actor_level and target_level > 0:
+        raise HTTPException(status_code=403, detail="You cannot manage an equal or higher-level manager")
+
+def _validate_delegated_permissions(actor, permissions):
+    normalized = normalize_permissions(permissions)
+    if actor.get("role") == "admin":
+        return normalized
+    actor_perms = normalize_permissions(actor.get("permissions"))
+    forbidden = [key for key, enabled in normalized.items() if enabled and not actor_perms.get(key, False)]
+    if forbidden:
+        raise HTTPException(status_code=403, detail="Cannot grant permissions you do not hold: " + ", ".join(forbidden[:8]))
+    # A delegated manager cannot delegate staff administration or financial/secret
+    # permissions unless explicitly granted those exact permissions themselves.
+    return normalized
+
+@api.get("/users")
+async def list_users(user=Depends(get_current_user)):
+    _staff_manager(user, "view_staff")
+    user_query = {} if user.get("role") == "admin" else {"role": {"$ne": "admin"}}
+    users = await db.users.find(user_query, {"_id": 0, "password_hash": 0}).to_list(1000)
+    module_access = await _get_club_module_access(user)
+    for target in users:
+        raw = {key: True for key in ALL_PERMISSIONS} if target.get("role") == "admin" else target.get("permissions")
+        target["permissions"] = _apply_module_access_to_permissions(raw, module_access)
+        target["custom_role"] = target.get("custom_role_name")
+    return users
+
+@api.get("/permissions/available")
+async def available_permissions(user=Depends(get_current_user)):
+    _staff_manager(user, "view_staff")
+    module_access = await _get_club_module_access(user)
+    allowed = ALL_PERMISSIONS if user.get("role") == "admin" else [k for k in ALL_PERMISSIONS if has_permission(user, k)]
+    return {"permissions": ALL_PERMISSIONS, "defaults": _apply_module_access_to_permissions(DEFAULT_STAFF_PERMISSIONS, module_access), "module_access": module_access, "grantable_permissions": allowed}
+
+@api.get("/staff-roles")
+async def list_staff_roles(user=Depends(get_current_user)):
+    _staff_manager(user, "view_staff")
+    roles = await db.staff_roles.find({}, {"_id": 0}).to_list(500)
+    if user.get("role") != "admin":
+        actor_permissions = normalize_permissions(user.get("permissions"))
+        roles = [role for role in roles if all(not enabled or actor_permissions.get(key, False) for key, enabled in (role.get("permissions") or {}).items())]
+    return roles
+
+@api.post("/staff-roles")
+async def create_staff_role(body: CustomRoleIn, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_manage_roles")
+    name = " ".join(body.name.split())
+    if not name or len(name) > 50:
+        raise HTTPException(status_code=400, detail="Role name must be 1–50 characters")
+    permissions = _validate_delegated_permissions(user, body.permissions)
+    if await db.staff_roles.find_one({"name_lower": name.casefold()}):
+        raise HTTPException(status_code=409, detail="A role with this name already exists")
+    role = {"id": str(uuid.uuid4()), "name": name, "name_lower": name.casefold(), "description": body.description[:240], "permissions": permissions, "created_by": user["id"], "created_at": iso(now_utc()), "updated_at": iso(now_utc())}
+    await db.staff_roles.insert_one(role.copy())
+    await record_activity(user, "staff.role_created", "staff", f"Created custom role {name}", {"role_id": role["id"]})
+    role.pop("_id", None)
+    return role
+
+@api.put("/staff-roles/{role_id}")
+async def update_staff_role(role_id: str, body: CustomRoleIn, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_manage_roles")
+    role = await db.staff_roles.find_one({"id": role_id}, {"_id": 0})
+    if not role:
+        raise HTTPException(status_code=404, detail="Custom role not found")
+    permissions = _validate_delegated_permissions(user, body.permissions)
+    name = " ".join(body.name.split())
+    if not name or len(name) > 50:
+        raise HTTPException(status_code=400, detail="Role name must be 1–50 characters")
+    duplicate = await db.staff_roles.find_one({"name_lower": name.casefold(), "id": {"$ne": role_id}}, {"_id": 1})
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A role with this name already exists")
+    await db.staff_roles.update_one({"id": role_id}, {"$set": {"name": name, "name_lower": name.casefold(), "description": body.description[:240], "permissions": permissions, "updated_at": iso(now_utc())}})
+    module_access = await _get_club_module_access(user)
+    assigned = await db.users.find({"custom_role_id": role_id}, {"_id": 0, "id": 1, "permission_overrides": 1}).to_list(1000)
+    for member in assigned:
+        effective = dict(permissions)
+        for key, value in (member.get("permission_overrides") or {}).items():
+            if key in ALL_PERMISSIONS:
+                effective[key] = bool(value)
+        effective = _apply_module_access_to_permissions(effective, module_access)
+        await db.users.update_one({"id": member["id"]}, {"$set": {"permissions": effective, "custom_role_name": name, "staff_management_level": 1 if effective.get("view_staff") else 0, "updated_at": iso(now_utc())}})
+        _invalidate_user_cache(member["id"])
+    await record_activity(user, "staff.role_updated", "staff", f"Updated custom role {name}", {"role_id": role_id})
+    return await db.staff_roles.find_one({"id": role_id}, {"_id": 0})
+
+@api.delete("/staff-roles/{role_id}")
+async def delete_staff_role(role_id: str, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_manage_roles")
+    role = await db.staff_roles.find_one({"id": role_id}, {"_id": 0})
+    if not role:
+        raise HTTPException(status_code=404, detail="Custom role not found")
+    if await db.users.count_documents({"custom_role_id": role_id}):
+        raise HTTPException(status_code=409, detail="This role is assigned to staff. Reassign them before deleting it.")
+    await db.staff_roles.delete_one({"id": role_id})
+    await record_activity(user, "staff.role_deleted", "staff", f"Deleted custom role {role.get('name')}", {"role_id": role_id})
+    return {"deleted": 1}
 
 @api.post("/users")
-async def create_user(body: UserIn, user=Depends(require_admin)):
+async def create_user(body: UserIn, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_create")
+    if body.role != "staff":
+        raise HTTPException(status_code=403, detail="Only the club owner can create administrator accounts")
     validate_password_strength(body.password)
     email = body.email.lower()
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already exists")
-    perms = body.permissions if body.permissions is not None else DEFAULT_STAFF_PERMISSIONS.copy()
-    # normalize keys
+    role = None
+    if body.custom_role_id:
+        _staff_manager(user, "staff_assign_permissions")
+        role = await db.staff_roles.find_one({"id": body.custom_role_id}, {"_id": 0})
+        if not role:
+            raise HTTPException(status_code=404, detail="Custom role not found")
+        perms = _validate_delegated_permissions(user, role.get("permissions") or {})
+    else:
+        requested = body.permissions if body.permissions is not None else DEFAULT_STAFF_PERMISSIONS.copy()
+        if user.get("role") != "admin" and body.permissions is None:
+            actor_permissions = normalize_permissions(user.get("permissions"))
+            requested = {key: bool(value and actor_permissions.get(key, False)) for key, value in requested.items()}
+        perms = _validate_delegated_permissions(user, requested)
     perms = _apply_module_access_to_permissions(perms, await _get_club_module_access(user))
-    new_user = {
-        "id": str(uuid.uuid4()),
-        "name": body.name,
-        "email": email,
-        "password_hash": hash_password(body.password),
-        "role": body.role,
-        "permissions": perms,
-        "created_at": iso(now_utc()),
-    }
+    new_user = {"id": str(uuid.uuid4()), "name": body.name, "email": email, "password_hash": hash_password(body.password), "role": "staff", "permissions": perms, "custom_role_id": body.custom_role_id, "custom_role_name": role.get("name") if role else None, "permission_overrides": {}, "staff_management_level": 1 if perms.get("view_staff") else 0, "created_at": iso(now_utc())}
     await db.users.insert_one(new_user.copy())
     await record_activity(user, "staff.created", "staff", f"Created staff account {new_user['name']}", {"target_user_id": new_user["id"]})
     try:
@@ -2375,42 +2402,69 @@ async def create_user(body: UserIn, user=Depends(require_admin)):
         await db.users.delete_one({"id": new_user["id"]})
         logger.exception("Could not sync new staff login identity")
         raise HTTPException(status_code=500, detail="Could not finish creating this user")
-    return {k: v for k, v in new_user.items() if k != "password_hash"}
+    return {k: v for k, v in new_user.items() if k not in {"password_hash", "_id"}}
 
 @api.put("/users/{user_id}/permissions")
-async def update_permissions(user_id: str, body: PermissionsUpdate, user=Depends(require_admin)):
-    target = await db.users.find_one({"id": user_id}, {"_id": 0})
-    if not target:
-        raise HTTPException(status_code=404, detail="User not found")
-    module_access = await _get_club_module_access(user)
-    perms = _apply_module_access_to_permissions(body.permissions, module_access)
-    print("=" * 50)
-    print("UPDATING USER:", user_id)
-    print("NEW PERMISSIONS:", perms)
-    print("=" * 50)
-    await db.users.update_one({"id": user_id}, {"$set": {"permissions": perms}})
+async def update_permissions(user_id: str, body: PermissionsUpdate, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_assign_permissions")
+    target = await _get_staff_target(user_id)
+    _assert_delegated_target(user, target)
+    custom_role = None
+    permission_overrides = {}
+    if body.custom_role_id:
+        custom_role = await db.staff_roles.find_one({"id": body.custom_role_id}, {"_id": 0})
+        if not custom_role:
+            raise HTTPException(status_code=404, detail="Custom role not found")
+        role_permissions = normalize_permissions(custom_role.get("permissions") or {})
+        requested_permissions = normalize_permissions(body.permissions)
+        permission_overrides = {key: requested_permissions[key] for key in ALL_PERMISSIONS if requested_permissions[key] != role_permissions[key]}
+        perms = _validate_delegated_permissions(user, requested_permissions)
+    else:
+        perms = _validate_delegated_permissions(user, body.permissions)
+    perms = _apply_module_access_to_permissions(perms, await _get_club_module_access(user))
+    await db.users.update_one({"id": user_id}, {"$set": {"permissions": perms, "custom_role_id": body.custom_role_id, "custom_role_name": custom_role.get("name") if custom_role else None, "permission_overrides": permission_overrides, "staff_management_level": 1 if perms.get("view_staff") else 0, "updated_at": iso(now_utc())}})
     await record_activity(user, "staff.permissions_updated", "staff", f"Updated permissions for {target.get('name') or target.get('email')}", {"target_user_id": user_id, "permissions": perms})
     _invalidate_user_cache(user_id)
     target["permissions"] = perms
+    target["custom_role_id"] = body.custom_role_id
+    target["custom_role_name"] = custom_role.get("name") if custom_role else None
     target.pop("password_hash", None)
     return target
 
-@api.get("/permissions/available")
-async def available_permissions(user=Depends(require_admin)):
-    module_access = await _get_club_module_access(user)
-    return {
-        "permissions": ALL_PERMISSIONS,
-        "defaults": _apply_module_access_to_permissions(DEFAULT_STAFF_PERMISSIONS, module_access),
-        "module_access": module_access,
-    }
+@api.put("/users/{user_id}/password")
+async def admin_reset_password(user_id: str, body: PasswordResetAdmin, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_reset_password")
+    target = await _get_staff_target(user_id)
+    _assert_delegated_target(user, target)
+    validate_password_strength(body.password)
+    await db.users.update_one({"id": user_id}, {"$set": {"password_hash": hash_password(body.password), "updated_at": iso(now_utc())}})
+    _invalidate_user_cache(user_id)
+    await _record_endpoint_activity(user, "staff.password_reset", "staff", "Reset staff password", {"target_user_id": user_id})
+    return {"ok": True, "message": f"Password reset for {target['email']}"}
+
+@api.put("/users/{user_id}/name")
+async def update_user_name(user_id: str, body: UserNameUpdate, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_edit")
+    target = await _get_staff_target(user_id)
+    _assert_delegated_target(user, target)
+    name = " ".join((body.name or "").strip().split())
+    if not name or len(name) > 60:
+        raise HTTPException(status_code=400, detail="Name must be 1–60 characters")
+    await db.users.update_one({"id": user_id}, {"$set": {"name": name, "updated_at": iso(now_utc())}})
+    _invalidate_user_cache(user_id)
+    target["name"] = name
+    target["updated_at"] = iso(now_utc())
+    target.pop("password_hash", None)
+    await _record_endpoint_activity(user, "staff.name_updated", "staff", "Updated user name", {"target_user_id": user_id})
+    return target
 
 @api.delete("/users/{user_id}")
-async def delete_user(user_id: str, user=Depends(require_admin)):
-    if user_id == user["id"]:
-        raise HTTPException(status_code=400, detail="Cannot delete self")
-    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1})
-    if not target:
-        return {"deleted": 0}
+async def delete_user(user_id: str, user=Depends(get_current_user)):
+    _staff_manager(user, "staff_deactivate")
+    if user_id == user.get("id"):
+        raise HTTPException(status_code=400, detail="Cannot delete your own account")
+    target = await _get_staff_target(user_id)
+    _assert_delegated_target(user, target)
     await _deactivate_saas_login_identity(target)
     res = await db.users.delete_one({"id": user_id})
     await record_activity(user, "staff.deleted", "staff", f"Deleted staff account {target.get('email')}", {"target_user_id": user_id})
@@ -2642,7 +2696,7 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
     await _assert_club_module_enabled(user, "bookings")
     if body.membership_id:
         await _assert_club_module_enabled(user, "memberships")
-    if not (has_permission(user, "bookings_create") or has_permission(user, "ps5_create_booking")):
+    if not has_permission(user, "bookings_create"):
         raise HTTPException(status_code=403, detail="Permission denied: bookings_create")
     customer_name = (body.customer_name or "").strip()
     if not customer_name:
@@ -2755,7 +2809,7 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
 
 @api.post("/bookings/{booking_id}/cancel")
 async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
-    if not (has_permission(user, "bookings_cancel") or has_permission(user, "ps5_cancel_booking")):
+    if not has_permission(user, "bookings_cancel"):
         raise HTTPException(status_code=403, detail="Permission denied: bookings_cancel")
     booking = await db.ps5_bookings.find_one({"id": booking_id})
     if not booking:
@@ -2770,7 +2824,7 @@ async def cancel_booking(booking_id: str, user=Depends(get_current_user)):
 
 
 @api.get("/ps5-bookings")
-async def list_ps5_bookings(user=Depends(require_permission("view_ps5"))):
+async def list_ps5_bookings(user=Depends(require_permission("view_bookings"))):
     now = now_utc()
     await _ps5_mark_no_shows(now)
     rows = await db.ps5_bookings.find(
@@ -2784,7 +2838,7 @@ async def list_ps5_bookings(user=Depends(require_permission("view_ps5"))):
 
 
 @api.post("/ps5-bookings")
-async def create_ps5_booking(body: PS5BookingCreate, user=Depends(require_permission("ps5_create_booking"))):
+async def create_ps5_booking(body: PS5BookingCreate, user=Depends(require_permission("bookings_create"))):
     customer_name = body.customer_name.strip()
     if not customer_name:
         raise HTTPException(status_code=400, detail="Customer name is required")
@@ -2933,7 +2987,7 @@ async def create_ps5_booking(body: PS5BookingCreate, user=Depends(require_permis
 
 
 @api.post("/ps5-bookings/{booking_id}/cancel")
-async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("ps5_cancel_booking"))):
+async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("bookings_cancel"))):
     booking = await db.ps5_bookings.find_one({"id": booking_id})
     if not booking:
         raise HTTPException(status_code=404, detail="PS5 booking not found")
@@ -2955,15 +3009,17 @@ async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("p
 
 
 @api.get("/table-types")
-async def list_table_types(user=Depends(require_permission("view_settings"))):
+async def list_table_types(user=Depends(require_permission("view_table_types"))):
     return await db.table_types.find({}, {"_id": 0}).sort("name", 1).to_list(500)
 
 
 @api.post("/table-types")
 async def create_table_type(
     body: TableTypeIn,
-    user=Depends(require_permission("settings_update"))
+    user=Depends(require_permission("table_types_create"))
 ):
+    if not has_permission(user, "table_types_assign_games"):
+        raise HTTPException(status_code=403, detail="Permission denied: table_types_assign_games")
     name = " ".join((body.name or "").strip().split())
     games = list(dict.fromkeys(
         (g or "").strip().lower()
@@ -3040,18 +3096,13 @@ async def create_table_type(
 async def update_table_type(
     type_id: str,
     body: TableTypeUpdate,
-    user=Depends(require_permission("settings_update"))
+    user=Depends(require_permission("table_types_edit"))
 ):
-    current = await db.table_types.find_one(
-        {"id": type_id},
-        {"_id": 0}
-    )
-
+    current = await db.table_types.find_one({"id": type_id}, {"_id": 0})
     if not current:
-        raise HTTPException(
-            status_code=404,
-            detail="Table type not found"
-        )
+        raise HTTPException(status_code=404, detail="Table type not found")
+    if body.supported_games is not None and body.supported_games != current.get("supported_games") and not has_permission(user, "table_types_assign_games"):
+        raise HTTPException(status_code=403, detail="Permission denied: table_types_assign_games")
 
     update = {
         k: v
@@ -3138,7 +3189,7 @@ async def update_table_type(
 
 
 @api.delete("/table-types/{type_id}")
-async def deactivate_table_type(type_id: str, user=Depends(require_permission("settings_update"))):
+async def deactivate_table_type(type_id: str, user=Depends(require_permission("table_types_delete"))):
     current = await db.table_types.find_one({"id": type_id}, {"_id": 0})
     if not current:
         raise HTTPException(status_code=404, detail="Table type not found")
@@ -3156,15 +3207,11 @@ async def list_tables(user=Depends(get_current_user)):
     # member does not have the standalone Tables or PS5 sidebar module.
     can_start_sessions = has_permission(user, "sessions_start")
     can_view_tables = has_permission(user, "view_tables") or can_start_sessions
-    can_view_ps5 = has_permission(user, "view_ps5") or can_start_sessions
-    if not can_view_tables and not can_view_ps5:
-        raise HTTPException(status_code=403, detail="Permission denied: view_tables or view_ps5")
+    can_view_all_tables = can_view_tables
+    if not can_view_all_tables:
+        raise HTTPException(status_code=403, detail="Permission denied: view_tables")
 
     tables = await db.tables.find({}, {"_id": 0}).sort("table_number", 1).to_list(1000)
-    if not can_view_tables:
-        tables = [table for table in tables if table.get("game_type") == "ps5"]
-    elif not can_view_ps5:
-        tables = [table for table in tables if table.get("game_type") != "ps5"]
 
     # Every table gets one permanent, opaque public QR identity. The platform
     # registry maps only its SHA-256 hash to a tenant; the raw token is returned
@@ -3219,6 +3266,8 @@ async def list_tables(user=Depends(get_current_user)):
             old_game = table.get("game_type", "snooker")
             table["table_size"] = "small" if old_game in ("pool", "mini_snooker") else "large"
             table["supported_games"] = ["pool", "mini_snooker"] if table["table_size"] == "small" else ["snooker"]
+        if not has_permission(user, "view_qr"):
+            table.pop("qr_public_token", None)
     return tables
 
 @api.post("/tables")
@@ -3266,10 +3315,13 @@ async def create_table(body: TableIn, user=Depends(require_permission("tables_cr
         "record_type": "table", "record_id": t["id"], "table_number": t["table_number"],
         "new": {k: v for k, v in t.items() if k not in {"qr_public_token"}},
     })
-    return {k: v for k, v in t.items() if k != "_id"}
+    response = {k: v for k, v in t.items() if k != "_id"}
+    if not has_permission(user, "view_qr"):
+        response.pop("qr_public_token", None)
+    return response
 
 @api.patch("/tables/{table_id}/qr")
-async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=Depends(require_permission("tables_edit"))):
+async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=Depends(require_permission("qr_enable_disable"))):
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
         raise HTTPException(status_code=400, detail="QR enabled must be true or false")
@@ -3282,7 +3334,7 @@ async def update_table_qr_settings(table_id: str, body: dict = Body(...), user=D
 
 
 @api.post("/tables/{table_id}/qr/regenerate")
-async def regenerate_table_qr(table_id: str, user=Depends(require_permission("tables_edit"))):
+async def regenerate_table_qr(table_id: str, user=Depends(require_permission("qr_regenerate"))):
     table = await db.tables.find_one({"id": table_id}, {"_id": 0, "qr_public_token": 1})
     if not table:
         raise HTTPException(status_code=404, detail="Table not found")
@@ -3310,7 +3362,7 @@ async def regenerate_table_qr(table_id: str, user=Depends(require_permission("ta
 
 
 @api.post("/ps5-stations")
-async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission("ps5_stations_create"))):
+async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission("tables_create"))):
     table_number = body.table_number.strip()
     table_name = body.table_name.strip()
 
@@ -3349,7 +3401,7 @@ async def create_ps5_station(body: PS5StationIn, user=Depends(require_permission
 async def update_ps5_station(
     station_id: str,
     body: PS5StationUpdate,
-    user=Depends(require_permission("ps5_stations_edit")),
+    user=Depends(require_permission("tables_edit")),
 ):
     station = await db.tables.find_one(
         {"id": station_id, "game_type": "ps5"},
@@ -3446,7 +3498,7 @@ async def delete_table(table_id: str, user=Depends(get_current_user)):
     if not table:
         raise HTTPException(status_code=404, detail="Table not found")
 
-    required_permission = "ps5_stations_delete" if table.get("game_type") == "ps5" else "tables_delete"
+    required_permission = "tables_delete"
     if not has_permission(user, required_permission):
         raise HTTPException(status_code=403, detail=f"Permission denied: {required_permission}")
 
@@ -3724,7 +3776,7 @@ async def _live_tv_validate_tables(config: dict):
 
 
 @api.get("/live-tv/options")
-async def live_tv_options(user=Depends(require_permission("settings_update"))):
+async def live_tv_options(user=Depends(require_permission("view_live_tv"))):
     games = await _live_tv_available_games()
     tables = await db.tables.find(
         {},
@@ -3747,7 +3799,7 @@ def _live_tv_public_url(token: str, request: Request) -> str:
 
 
 @api.get("/live-tv")
-async def list_live_tvs(request: Request, user=Depends(require_permission("settings_update"))):
+async def list_live_tvs(request: Request, user=Depends(require_permission("view_live_tv"))):
     rows = await db.live_tvs.find(
         {"status": {"$ne": "deleted"}},
         {"_id": 0, "id": 1, "tv_number": 1, "name": 1, "games": 1,
@@ -3761,7 +3813,7 @@ async def list_live_tvs(request: Request, user=Depends(require_permission("setti
 
 
 @api.post("/live-tv")
-async def create_live_tv(body: LiveTVConfigIn, request: Request, user=Depends(require_permission("settings_update"))):
+async def create_live_tv(body: LiveTVConfigIn, request: Request, user=Depends(require_permission("live_tv_create"))):
     config = _live_tv_clean_config(body)
     await _live_tv_validate_tables(config)
     await db.live_tvs.create_index("id", unique=True, name="uq_live_tv_id")
@@ -3829,7 +3881,7 @@ async def create_live_tv(body: LiveTVConfigIn, request: Request, user=Depends(re
 
 
 @api.put("/live-tv/{tv_id}")
-async def update_live_tv(tv_id: str, body: LiveTVConfigIn, user=Depends(require_permission("settings_update"))):
+async def update_live_tv(tv_id: str, body: LiveTVConfigIn, user=Depends(require_permission("live_tv_edit"))):
     config = _live_tv_clean_config(body)
     await _live_tv_validate_tables(config)
     result = await db.live_tvs.update_one(
@@ -3843,7 +3895,7 @@ async def update_live_tv(tv_id: str, body: LiveTVConfigIn, user=Depends(require_
 
 
 @api.delete("/live-tv/{tv_id}")
-async def delete_live_tv(tv_id: str, user=Depends(require_permission("settings_update"))):
+async def delete_live_tv(tv_id: str, user=Depends(require_permission("live_tv_delete"))):
     tv = await db.live_tvs.find_one({"id": tv_id, "status": {"$ne": "deleted"}}, {"_id": 0, "id": 1, "public_token": 1})
     if not tv:
         raise HTTPException(status_code=404, detail="TV configuration not found")
@@ -3863,7 +3915,7 @@ async def delete_live_tv(tv_id: str, user=Depends(require_permission("settings_u
 
 
 @api.post("/live-tv/{tv_id}/rotate-link")
-async def rotate_live_tv_link(tv_id: str, request: Request, user=Depends(require_permission("settings_update"))):
+async def rotate_live_tv_link(tv_id: str, request: Request, user=Depends(require_permission("live_tv_rotate_link"))):
     tv = await db.live_tvs.find_one(
         {"id": tv_id, "status": "active"},
         {"_id": 0, "id": 1, "public_token": 1},
@@ -4371,7 +4423,7 @@ async def list_pending_food_orders(
     return orders
 
 @api.get("/sessions/food-approvals/pending")
-async def list_pending_session_food_approvals(user=Depends(require_permission("view_food_orders"))):
+async def list_pending_session_food_approvals(user=Depends(require_any_permission("view_kitchen", "view_food_orders"))):
     sessions = await db.sessions.find(
         {"status": "active", "snacks": {"$elemMatch": {"fulfillment_type": "preparation", "approval_status": "pending_approval"}}},
         {"_id": 0, "id": 1, "table_id": 1, "table_number": 1, "customer_name": 1, "snacks": 1, "started_at": 1, "created_at": 1}
@@ -4401,7 +4453,7 @@ async def list_pending_session_food_approvals(user=Depends(require_permission("v
 
 
 @api.patch("/sessions/{session_id}/snacks/{line_id}/approval")
-async def decide_session_food_approval(session_id: str, line_id: str, body: dict, user=Depends(require_permission("food_orders_complete"))):
+async def decide_session_food_approval(session_id: str, line_id: str, body: dict, user=Depends(require_any_permission("kitchen_approve_orders", "food_orders_complete"))):
     decision = str(body.get("decision", "")).strip().lower()
     if decision not in ("accept", "reject"):
         raise HTTPException(status_code=400, detail="Decision must be accept or reject")
@@ -4438,7 +4490,7 @@ async def decide_session_food_approval(session_id: str, line_id: str, body: dict
 
 
 @api.get("/food-orders/kitchen")
-async def list_kitchen_orders(user=Depends(require_permission("view_food_orders"))):
+async def list_kitchen_orders(user=Depends(require_permission("view_kitchen"))):
     # Only completed Food Only sales belong directly in the kitchen queue.
     # Saved-for-later orders remain pending until attached to an active table;
     # attached table orders are served from the session snacks below to avoid duplicates.
@@ -4472,7 +4524,7 @@ async def list_kitchen_orders(user=Depends(require_permission("view_food_orders"
     return result
 
 @api.patch("/food-orders/{order_id}/items/{line_id}/kitchen-status")
-async def update_kitchen_item_status(order_id: str, line_id: str, body: dict, user=Depends(require_permission("food_orders_complete"))):
+async def update_kitchen_item_status(order_id: str, line_id: str, body: dict, user=Depends(require_permission("kitchen_update_status"))):
     next_status = str(body.get("status", "")).strip().lower()
     source_type = str(body.get("source_type", "food_order")).strip().lower()
     allowed = {"new": {"preparing"}, "preparing": {"ready"}, "ready": {"served"}}
@@ -4885,7 +4937,8 @@ async def start_table_from_food_order(
 
     await _session_with_details(updated_session)
     # Pass the one-time PIN back only in this authenticated staff response.
-    updated_session["qr_access_pin"] = session.get("qr_access_pin")
+    if has_permission(user, "view_qr_pin"):
+        updated_session["qr_access_pin"] = session.get("qr_access_pin")
 
     await _record_endpoint_activity(user, "food_order.table_started", "sessions", "Started table session from food order", locals())
     return updated_session
@@ -5014,7 +5067,10 @@ async def _settle_membership_usage(session, until=None):
     else:
         daily_cap = int(membership.get("shared_daily_minutes") or membership.get("daily_minutes") or 120) * 60
         daily_bucket = usage
-    remaining_seconds = (end - cursor).total_seconds(); point = cursor
+    # Developer timing also accelerates membership-credit consumption during testing.
+    # The cursor remains a real timestamp; only the credited play duration is scaled.
+    test_multiplier = max(1.0, min(120.0, float(session.get("test_time_multiplier", 1) or 1)))
+    remaining_seconds = (end - cursor).total_seconds() * test_multiplier; point = cursor
     exhausted_at = expiry if requested_end > expiry else None
     total_available = max(0.0, total_cap - total_used)
     if total_available <= 0: exhausted_at = cursor
@@ -5022,7 +5078,7 @@ async def _settle_membership_usage(session, until=None):
         local_point = point.astimezone(get_club_timezone())
         midnight = (local_point.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
         segment_end = min(end, midnight)
-        segment_seconds = max(0, (segment_end - point).total_seconds())
+        segment_seconds = max(0, (segment_end - point).total_seconds()) * test_multiplier
         key = _membership_day_key(point)
         already = float(daily_bucket.get(key, 0) or 0)
         credited = min(segment_seconds, max(0.0, daily_cap - already), total_available)
@@ -5032,7 +5088,7 @@ async def _settle_membership_usage(session, until=None):
             game_days[key] = float(game_days.get(key, 0) or 0) + credited
         total_available -= credited
         if credited < segment_seconds or total_available <= 0:
-            exhausted_at = point + timedelta(seconds=credited); break
+            exhausted_at = point + timedelta(seconds=credited / test_multiplier); break
         point = segment_end; remaining_seconds -= segment_seconds
     if game_id and (total_mode == "per_game" or daily_mode == "per_game"):
         game_usage[game_id] = game_days
@@ -5903,39 +5959,107 @@ async def staff_alerts_websocket(websocket: WebSocket):
 
 
 def _timer_alert_remaining(session, segment, now):
+    """Return remaining seconds for the active fixed timer block."""
     duration = int(segment.get("duration_seconds") or int(segment.get("duration_minutes") or 0) * 60)
     if duration <= 0:
         return None, None
     elapsed = float(segment.get("played_seconds", 0) or 0)
     if segment.get("started_at") and not session.get("is_paused"):
-        elapsed += _dt_seconds_since(segment.get("started_at"), now, session.get("test_time_multiplier", 1))
+        elapsed += _dt_seconds_since(
+            segment.get("started_at"), now, session.get("test_time_multiplier", 1)
+        )
     remaining = max(0, int(math.ceil(duration - elapsed)))
-    threshold = min(duration * 0.25, 10 * 60)
-    return remaining, threshold
+    return remaining, 5 * 60
+
+
+async def _membership_timer_alert_remaining(session, now):
+    """Predict usable membership time without settling or mutating membership credits."""
+    if session.get("is_paused") or not session.get("membership_id"):
+        return None
+    membership = await db.memberships.find_one(
+        {"id": session["membership_id"]}, {"_id": 0}
+    )
+    if not membership or not membership.get("expires_at"):
+        return None
+    game_id = session.get("membership_game_id") or session.get("game_id")
+    try:
+        state = await _membership_status(membership, at=now, game_id=game_id)
+        cursor = datetime.fromisoformat(
+            session.get("membership_usage_cursor") or session.get("start_time")
+        )
+        multiplier = max(1.0, min(120.0, float(session.get("test_time_multiplier", 1) or 1)))
+        elapsed = _dt_seconds_since(iso(cursor), now, multiplier)
+        local_now_value = now.astimezone(get_club_timezone())
+        local_midnight = local_now_value.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start_utc = local_midnight.astimezone(timezone.utc)
+        current_day_cursor = max(cursor, day_start_utc)
+        daily_elapsed = _dt_seconds_since(iso(current_day_cursor), now, multiplier)
+        expiry_remaining = max(
+            0, int((datetime.fromisoformat(membership["expires_at"]) - now).total_seconds())
+        )
+        daily_remaining = max(0, int(state.get("remaining_seconds_today", 0)) - int(daily_elapsed))
+        total_remaining = max(0, int(state.get("remaining_total_seconds", 0)) - int(elapsed))
+        return min(daily_remaining, total_remaining, expiry_remaining)
+    except (TypeError, ValueError, KeyError):
+        logger.exception("Could not calculate membership timer alert for session %s", session.get("id"))
+        return None
 
 
 async def _scan_timer_alerts_once_for_current_tenant():
     now = now_utc()
     cursor = db.sessions.find(
-        {"status": "active", "game_timer_enabled": True, "timer_mode": {"$in": ["countdown", "awaiting_decision"]}},
-        {"_id": 0, "id": 1, "game_type": 1, "table_number": 1, "is_paused": 1, "game_billing_segments": 1}
+        {
+            "status": "active",
+            "$or": [
+                {"game_timer_enabled": True, "timer_mode": {"$in": ["countdown", "awaiting_decision"]}},
+                {"billing_type": "membership"},
+            ],
+        },
+        {
+            "_id": 0, "id": 1, "game_type": 1, "table_number": 1,
+            "is_paused": 1, "game_timer_enabled": 1, "timer_mode": 1,
+            "game_billing_segments": 1, "billing_type": 1, "membership_id": 1,
+            "membership_game_id": 1, "game_id": 1, "membership_usage_cursor": 1,
+            "start_time": 1, "test_time_multiplier": 1,
+        },
     )
     async for session in cursor:
-        segments = session.get("game_billing_segments") or []
-        segment = next((x for x in reversed(segments) if x.get("kind") == "fixed"), None)
-        if not segment or not segment.get("id"):
+        if session.get("is_paused"):
             continue
-        remaining, threshold = _timer_alert_remaining(session, segment, now)
-        if remaining is None or remaining > threshold:
+
+        timer_block_id = None
+        remaining = None
+        if session.get("billing_type") == "membership":
+            timer_block_id = f"membership-session-{session['id']}"
+            remaining = await _membership_timer_alert_remaining(session, now)
+            if remaining is None or remaining > 5 * 60:
+                continue
+        elif session.get("game_timer_enabled"):
+            segments = session.get("game_billing_segments") or []
+            segment = next(
+                (x for x in reversed(segments) if x.get("kind") == "fixed" and x.get("id")),
+                None,
+            )
+            if not segment:
+                continue
+            timer_block_id = segment["id"]
+            remaining, threshold = _timer_alert_remaining(session, segment, now)
+            if remaining is None or remaining > threshold:
+                continue
+        else:
             continue
+
         alert = {
-            "id": str(uuid.uuid4()), "timer_block_id": segment["id"],
+            "id": str(uuid.uuid4()),
+            "timer_block_id": timer_block_id,
             "session_id": session["id"],
+            "alert_type": "membership" if session.get("billing_type") == "membership" else "fixed_timer",
             "game_type": "PS5" if (session.get("game_type") or "").lower() == "ps5" else (session.get("game_type") or "snooker").replace("_", " ").title(),
             "table_number": session.get("table_number") or "Unknown",
-            "remaining_seconds": remaining,
-            "remaining_display": f"{remaining // 60:02d}:{remaining % 60:02d}",
-            "message": "Please inform the customer.", "created_at": iso(now),
+            "remaining_seconds": max(0, int(remaining)),
+            "remaining_display": f"{max(0, int(remaining)) // 60:02d}:{max(0, int(remaining)) % 60:02d}",
+            "message": "Please inform the customer.",
+            "created_at": iso(now),
         }
         try:
             await db.timer_alerts.insert_one(alert)
@@ -6067,7 +6191,9 @@ async def active_sessions(user=Depends(require_permission("view_sessions"))):
     managed_game_map = {g.get("normalized_name"): g for g in managed_games if g.get("normalized_name")}
 
     for r in rows:
-        r["qr_access_pin"] = _decrypt_qr_pin(r.pop("qr_pin_encrypted", None))
+        encrypted_pin = r.pop("qr_pin_encrypted", None)
+        if has_permission(user, "view_qr_pin"):
+            r["qr_access_pin"] = _decrypt_qr_pin(encrypted_pin)
         if r.get("game_timer_enabled"):
             r = await _sync_game_timer(r, now_utc())
         if r.get("billing_type") == "membership" and not r.get("is_paused"):
@@ -6132,7 +6258,7 @@ async def get_session(session_id: str, user=Depends(require_permission("view_ses
         s = await _settle_membership_usage(s, now_utc())
 
     encrypted_pin = s.pop("qr_pin_encrypted", None)
-    if s.get("status") == "active":
+    if s.get("status") == "active" and has_permission(user, "view_qr_pin"):
         s["qr_access_pin"] = _decrypt_qr_pin(encrypted_pin)
 
     await _session_with_details(s)
@@ -6491,7 +6617,7 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     developer_access_allowed = await _developer_mode_is_allowed(user)
     test_time_multiplier = (
         int(developer_timing_value.get("multiplier", 1) or 1)
-        if developer_access_allowed and developer_timing_value.get("enabled") and body.billing_type != "membership"
+        if developer_access_allowed and developer_timing_value.get("enabled")
         else 1
     )
     table_qr_pin = f"{secrets.randbelow(1000000):06d}"
@@ -6503,6 +6629,7 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "qr_pin_attempts": 0,
         "qr_pin_locked_until": None,
         "test_time_multiplier": test_time_multiplier,
+        "test_time_accumulated_seconds": 0.0,
         "table_id": table["id"],
         "table_number": table["table_number"],
         "customer_name": (
@@ -6689,7 +6816,8 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     session["table"] = table
     # The PIN is returned once to the authenticated staff member who starts
     # the session. It is never persisted in plaintext or exposed by QR status.
-    session["qr_access_pin"] = table_qr_pin
+    if has_permission(user, "view_qr_pin"):
+        session["qr_access_pin"] = table_qr_pin
     return session
 
 @api.post("/sessions/{session_id}/timer/continue")
@@ -7148,7 +7276,7 @@ async def finalize_preview(session_id: str, user=Depends(require_permission("ses
             (end - datetime.fromisoformat(s["pause_started_at"])).total_seconds(),
         )
 
-    duration_seconds = max(0, (end - start).total_seconds() - paused_seconds) * float(s.get("test_time_multiplier", 1) or 1)
+    duration_seconds = _session_billable_elapsed_seconds(s, end)
     duration_minutes = int(duration_seconds / 60)
     rate = float(s.get("rate_used", 0))
 
@@ -7220,10 +7348,7 @@ async def end_session(session_id: str, body: SessionEnd, user=Depends(require_pe
             (end - pause_started).total_seconds()
         )
 
-    duration_seconds = max(
-        0,
-        (end - start_dt).total_seconds() - paused_seconds
-    ) * float(s.get("test_time_multiplier", 1) or 1)
+    duration_seconds = _session_billable_elapsed_seconds(s, end)
 
     duration_minutes = int(duration_seconds / 60)
     rate = float(s.get("rate_used", 0))
@@ -7732,6 +7857,8 @@ async def khata_overview(user=Depends(require_module_permission("view_credit", "
     customer_map = {c["id"]: c for c in customer_docs}
     for entry in recent:
         entry["customer"] = customer_map.get(entry.get("customer_id"), {})
+        if not has_permission(user, "view_customer_sensitive_data"):
+            entry["customer"].pop("mobile", None)
         entry["amount"] = _paise_to_money(entry.get("amount_paise", 0))
         if entry.get("type") == "payment_received":
             advance_added_paise = int(entry.get("advance_created_paise", 0) or 0)
@@ -7763,6 +7890,10 @@ async def khata_list_customers(search: str = Query(default="", max_length=100), 
         query["$or"] = [{"name": {"$regex": escaped, "$options": "i"}}, {"mobile": {"$regex": escaped, "$options": "i"}}, {"customer_code": {"$regex": escaped, "$options": "i"}}]
     rows = await db.customers.find(query, {"_id": 0}).sort("name", 1).limit(limit).to_list(limit)
     for row in rows:
+        if not has_permission(user, "view_customer_sensitive_data"):
+            row["mobile"] = None
+            row["email"] = None
+            row["address"] = None
         due_paise = int(row.get("outstanding_paise", 0) or 0)
         advance_paise = int(row.get("advance_paise", 0) or 0)
         net_paise = due_paise - advance_paise
@@ -7817,7 +7948,7 @@ def _credit_customer_rows_for_sheet(rows, fields):
 async def khata_export_customers(
     fields: str = Query(default="name,mobile,customer_code,balance"),
     search: str = Query(default="", max_length=100),
-    user=Depends(require_module_permission("view_credit", "credit_management")),
+    user=Depends(require_module_permission("credit_export", "credit_management")),
 ):
     selected = list(dict.fromkeys(part.strip() for part in fields.split(",") if part.strip()))
     if not selected or any(field not in CREDIT_CUSTOMER_EXPORT_FIELDS for field in selected):
@@ -7852,7 +7983,7 @@ async def khata_export_customers(
 
 @api.get("/credit/customers/import-template")
 async def khata_customer_import_template(
-    user=Depends(require_module_permission("credit_create_customer", "credit_management")),
+    user=Depends(require_module_permission("credit_import", "credit_management")),
 ):
     workbook = Workbook()
     sheet = workbook.active
@@ -7916,7 +8047,7 @@ async def khata_customer_import_template(
 @api.post("/credit/customers/import")
 async def khata_preview_customer_import(
     request: Request,
-    user=Depends(require_module_permission("credit_create_customer", "credit_management")),
+    user=Depends(require_module_permission("credit_import", "credit_management")),
 ):
     """Parse and validate an Excel upload without writing any customer data."""
     raw = await request.body()
@@ -8308,6 +8439,9 @@ async def khata_customer_detail(customer_id: str, user=Depends(require_module_pe
     customer["advance"] = _paise_to_money(summary["advance_paise"])
     customer["lifetime_credit"] = _paise_to_money(summary["lifetime_credit_paise"])
     customer["lifetime_payments"] = _paise_to_money(summary["lifetime_payments_paise"])
+    if not has_permission(user, "view_customer_sensitive_data"):
+        for field in ("mobile", "email", "address"):
+            customer.pop(field, None)
     return {"customer": customer, "invoices": invoices, "ledger": ledger}
 
 
@@ -9071,7 +9205,7 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
     )
 
     today_sessions = len(completed_today) + active_table_sessions + active_ps5_sessions
-    return {
+    response = {
         "today_revenue": today_revenue,
         "today_expenses": today_expenses,
         "cash_collected": cash_collected_today,
@@ -9089,6 +9223,10 @@ async def dashboard_stats(user=Depends(require_permission("view_dashboard"))):
         "total_tables": len(regular_tables),
         "total_ps5": len(ps5_stations),
     }
+    if not has_permission(user, "view_dashboard_financials"):
+        for key in ("today_revenue", "today_expenses", "cash_collected", "credit_added", "credit_recovered", "membership_revenue", "snacks_revenue"):
+            response[key] = None
+    return response
 
 @api.get("/dashboard/charts")
 async def dashboard_charts(user=Depends(require_permission("view_dashboard"))):
@@ -9219,6 +9357,9 @@ async def dashboard_charts(user=Depends(require_permission("view_dashboard"))):
 
     snack_sales = [{"name": x["_id"], "qty": x["qty"], "revenue": round(x["revenue"], 2)} for x in snacks_agg]
     peak = [{"hour": f"{x['_id']:02d}:00", "sessions": x["count"]} for x in hours_agg]
+    if not has_permission(user, "view_dashboard_financials"):
+        for item in daily: item["revenue"] = None
+        for item in snack_sales: item["revenue"] = None
     return {"daily": daily, "snack_sales": snack_sales, "peak_hours": peak}
 
 @api.get("/dashboard/recent")
@@ -9519,7 +9660,7 @@ async def reports(
     })
 
 
-    return {
+    response = {
         "period": period,
         "start": iso(d_start),
         "end": iso(d_end),
@@ -9540,6 +9681,23 @@ async def reports(
         "total_customers": customers,
         "sessions": sessions,
     }
+    if not has_permission(user, "view_revenue"):
+        for key in ("total_revenue", "table_revenue", "snack_revenue", "food_only_revenue", "membership_revenue", "customer_credit_revenue"):
+            response[key] = None
+        response["membership_payments"] = []
+        response["customer_credit_payments"] = []
+        response["best_snacks"] = [{"name": item.get("name"), "qty": item.get("qty"), "revenue": None} for item in best_snacks]
+        response["best_tables"] = [{**item, "revenue": None} for item in best_tables]
+        response["snack_details"] = []
+        for row in response["sessions"]:
+            for key in ("table_amount", "snacks_amount", "total_amount", "final_total", "amount_paid"):
+                row.pop(key, None)
+    if not has_permission(user, "view_customer_sensitive_data"):
+        for row in response["sessions"]:
+            row.pop("customer_name", None)
+        for row in response["snack_details"]:
+            row.pop("customer_name", None)
+    return response
 
 # ---- Expense Category Management ----
 

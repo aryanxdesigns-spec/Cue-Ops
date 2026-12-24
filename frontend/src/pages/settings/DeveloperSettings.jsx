@@ -3,11 +3,11 @@ import { Code2, Gauge, Save, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import api, { formatApiErrorDetail } from "@/lib/api";
 
-const SPEEDS = [1, 5, 10, 30, 60];
+const SPEEDS = [1, 60, 100, 120];
 
 export default function DeveloperSettings() {
   const [enabled, setEnabled] = useState(false);
-  const [multiplier, setMultiplier] = useState(10);
+  const [multiplier, setMultiplier] = useState(1);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [accessAllowed, setAccessAllowed] = useState(true);
@@ -19,7 +19,7 @@ export default function DeveloperSettings() {
         if (!alive) return;
         setAccessAllowed(data.access_allowed !== false);
         setEnabled(Boolean(data.enabled));
-        setMultiplier(Number(data.multiplier || 1));
+        setMultiplier([1, 60, 100, 120].includes(Number(data.multiplier)) ? Number(data.multiplier) : 1);
       })
       .catch((error) => {
         if (alive) toast.error(formatApiErrorDetail(error.response?.data?.detail) || "Could not load developer settings");
@@ -36,7 +36,7 @@ export default function DeveloperSettings() {
         multiplier: enabled ? multiplier : 1,
       });
       setEnabled(Boolean(data.enabled));
-      setMultiplier(Number(data.multiplier || 1));
+      setMultiplier([1, 60, 100, 120].includes(Number(data.multiplier)) ? Number(data.multiplier) : 1);
       toast.success("Developer timing settings saved");
     } catch (error) {
       toast.error(formatApiErrorDetail(error.response?.data?.detail) || "Could not save developer settings");
@@ -77,7 +77,7 @@ export default function DeveloperSettings() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-white">Accelerated session timing</h2>
-            <p className="text-sm text-theme-muted mt-1">Applies to new normal-billing sessions started after you save.</p>
+            <p className="text-sm text-theme-muted mt-1">Applies immediately to all active sessions and all new sessions after you save.</p>
           </div>
           <button
             type="button"
@@ -103,7 +103,7 @@ export default function DeveloperSettings() {
           <div className="flex items-center gap-2 text-sm font-semibold text-theme-secondary">
             <Gauge className="w-4 h-4 text-green-400" /> Session speed
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {SPEEDS.map((speed) => (
               <button
                 key={speed}
@@ -131,7 +131,7 @@ export default function DeveloperSettings() {
         <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
           <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div className="text-xs text-amber-100/80 leading-relaxed">
-            Testing only. Membership sessions are intentionally excluded so real membership credits are not consumed faster. Existing sessions keep the speed they started with. Turn this off and save before using the club for real customers.
+            Testing only. Speed changes take effect immediately for running and paused sessions. This also accelerates membership-credit consumption, including daily and total credit limits. Turn this off and save before using the club for real customers.
           </div>
         </div>
 

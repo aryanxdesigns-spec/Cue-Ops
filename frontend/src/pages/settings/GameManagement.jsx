@@ -408,7 +408,11 @@ export default function GameManagement() {
   const { can, moduleEnabled } = useAuth();
   const bookingsEnabled = moduleEnabled("bookings");
   const membershipsEnabled = moduleEnabled("memberships");
-  const canManageSettings = can("settings_update");
+  const canCreateGame = can("games_create");
+  const canEditGame = can("games_edit");
+  const canDeactivateGame = can("games_deactivate");
+  const canManageGamePricing = can("games_manage_pricing");
+  const canManageSettings = canCreateGame || canEditGame || canDeactivateGame || canManageGamePricing;
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -454,7 +458,7 @@ export default function GameManagement() {
   };
 
   const saveGame = async (payload) => {
-    if (!canManageSettings) return toast.error("You do not have permission to manage games.");
+    if (editorMode === "edit" ? !canEditGame : (!canCreateGame || !canManageGamePricing)) return toast.error("Game creation requires create-game and manage-pricing permissions.");
     setSaving(true);
     try {
       const { data } = editorMode === "edit" && editorGame?.id ? await api.put(`/games/${editorGame.id}`, payload) : await api.post("/games", payload);
@@ -471,7 +475,7 @@ export default function GameManagement() {
   };
 
   const deleteGame = async (game) => {
-    if (!canManageSettings) return;
+    if (!canDeactivateGame) return;
     if (!window.confirm(`Delete "${game.name}" if it has no dependent records? If it is referenced by sessions, bookings, memberships or tables, it will be deactivated instead.`)) return;
     try {
       const { data } = await api.delete(`/games/${game.id}`);
@@ -495,15 +499,15 @@ export default function GameManagement() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-10">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-3"><Gamepad2 className="h-6 w-6 text-green-400" /><h1 className="text-2xl font-bold text-white">Game Management</h1></div><p className="mt-2 text-sm text-gray-400">Create and configure games, fixed-duration packages and time-based pricing.</p></div>{canManageSettings && <button type="button" onClick={openCreate} className="inline-flex h-11 items-center gap-2 rounded-xl bg-green-700 px-5 text-sm font-semibold text-white hover:bg-green-600"><Plus className="h-4 w-4" /> Create Game</button>}</div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-3"><Gamepad2 className="h-6 w-6 text-green-400" /><h1 className="text-2xl font-bold text-white">Game Management</h1></div><p className="mt-2 text-sm text-gray-400">Create and configure games, fixed-duration packages and time-based pricing.</p></div>{canCreateGame && canManageGamePricing && <button type="button" onClick={openCreate} className="inline-flex h-11 items-center gap-2 rounded-xl bg-green-700 px-5 text-sm font-semibold text-white hover:bg-green-600"><Plus className="h-4 w-4" /> Create Game</button>}</div>
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold text-white">Your Games</h2><p className="text-xs text-gray-500">{games.length} game{games.length === 1 ? "" : "s"} configured for this club</p></div><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search games..." className="h-10 w-full max-w-xs rounded-lg border border-[#303030] bg-[#0d0d0d] px-3 text-sm text-white outline-none focus:border-green-600" /></div>
-        {filteredGames.length === 0 ? <div className="rounded-2xl border border-dashed border-[#383838] bg-[#141414] px-5 py-14 text-center"><Gamepad2 className="mx-auto h-10 w-10 text-gray-500" /><h3 className="mt-3 font-semibold text-white">{games.length ? "No matching games" : "No games created yet"}</h3><p className="mt-1 text-sm text-gray-500">{games.length ? "Try another game name." : "Create your first game and configure its player counts and pricing."}</p>{!games.length && canManageSettings && <button type="button" onClick={openCreate} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-600"><Plus className="h-4 w-4" /> Create First Game</button>}</div> : <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{filteredGames.map((game) => <article key={game.id} className="rounded-2xl border border-[#292929] bg-[#141414] p-5">
+        {filteredGames.length === 0 ? <div className="rounded-2xl border border-dashed border-[#383838] bg-[#141414] px-5 py-14 text-center"><Gamepad2 className="mx-auto h-10 w-10 text-gray-500" /><h3 className="mt-3 font-semibold text-white">{games.length ? "No matching games" : "No games created yet"}</h3><p className="mt-1 text-sm text-gray-500">{games.length ? "Try another game name." : "Create your first game and configure its player counts and pricing."}</p>{!games.length && canCreateGame && canManageGamePricing && <button type="button" onClick={openCreate} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-green-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-green-600"><Plus className="h-4 w-4" /> Create First Game</button>}</div> : <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{filteredGames.map((game) => <article key={game.id} className="rounded-2xl border border-[#292929] bg-[#141414] p-5">
           <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-500/10"><Gamepad2 className="h-5 w-5 text-green-400" /></div><div><h3 className="font-bold text-white">{game.name}</h3><p className="text-xs text-gray-500">{game.player_options?.length || 0} player configuration(s)</p></div></div><span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${game.status === "active" ? "border-green-500/25 bg-green-500/10 text-green-400" : "border-gray-600 bg-gray-700/20 text-gray-400"}`}>{game.status === "active" ? "Active" : "Inactive"}</span></div>
           {game.description && <p className="mt-3 text-sm text-gray-400">{game.description}</p>}
           <div className="mt-4 space-y-2">{(game.player_options || []).map((player) => <div key={player.players} className="rounded-lg border border-[#292929] bg-[#0d0d0d] p-3"><p className="text-xs font-semibold text-gray-300">{player.players} {player.players === 1 ? "Player" : "Players"}</p><div className="mt-2 flex flex-wrap gap-2">{(player.pricing_options || []).map((option, index) => <span key={index} className="rounded-md bg-[#202020] px-2 py-1 text-[11px] text-gray-400">{option.type === "fixed_duration" ? `${option.duration_minutes} min · ₹${option.price}` : option.type === "time_based" ? `${option.billing_unit === "per_hour" ? "Hourly" : "Per minute"} · ₹${option.billing_unit === "per_hour" ? option.hour_rate : option.minute_rate}/${option.billing_unit === "per_hour" ? "hour" : "min"}` : `${option.type} · ₹${option.price}`}{option.enabled === false ? " · Disabled" : ""}</span>)}{!player.pricing_options?.length && <span className="text-xs text-gray-600">No pricing configured</span>}</div></div>)}</div>
-          {canManageSettings && <div className="mt-4 flex justify-end gap-2 border-t border-[#292929] pt-4"><button type="button" onClick={() => { setEditorGame(game); setEditorMode("edit"); setEditorOpen(true); }} className="inline-flex items-center gap-2 rounded-lg border border-[#383838] px-3 py-2 text-xs font-medium text-gray-300 hover:border-green-600 hover:text-green-400"><Pencil className="h-3.5 w-3.5" /> Edit</button><button type="button" onClick={() => openDuplicate(game)} className="inline-flex items-center gap-2 rounded-lg border border-[#383838] px-3 py-2 text-xs font-medium text-gray-300 hover:border-green-600 hover:text-green-400"><Copy className="h-3.5 w-3.5" /> Duplicate</button><button type="button" onClick={() => deleteGame(game)} className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10"><Trash2 className="h-3.5 w-3.5" /> Delete / Deactivate</button></div>}
+          {(canEditGame || canDeactivateGame) && <div className="mt-4 flex justify-end gap-2 border-t border-[#292929] pt-4">{canEditGame && <button type="button" onClick={() => { setEditorGame(game); setEditorMode("edit"); setEditorOpen(true); }} className="inline-flex items-center gap-2 rounded-lg border border-[#383838] px-3 py-2 text-xs font-medium text-gray-300 hover:border-green-600 hover:text-green-400"><Pencil className="h-3.5 w-3.5" /> Edit</button>}{canCreateGame && canManageGamePricing && <button type="button" onClick={() => openDuplicate(game)} className="inline-flex items-center gap-2 rounded-lg border border-[#383838] px-3 py-2 text-xs font-medium text-gray-300 hover:border-green-600 hover:text-green-400"><Copy className="h-3.5 w-3.5" /> Duplicate</button>}{canDeactivateGame && <button type="button" onClick={() => deleteGame(game)} className="inline-flex items-center gap-2 rounded-lg border border-red-500/20 px-3 py-2 text-xs font-medium text-red-400 hover:bg-red-500/10"><Trash2 className="h-3.5 w-3.5" /> Delete / Deactivate</button>}</div>}
         </article>)}</div>}
       </section>
 

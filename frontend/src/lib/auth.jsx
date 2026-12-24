@@ -18,54 +18,25 @@ import api, {
 const AuthContext = createContext(null);
 
 const PERMISSION_PARENT = {
-  tables_create: "view_tables",
-  tables_edit: "view_tables",
-  tables_delete: "view_tables",
-
-  ps5_create_booking: "view_ps5",
-  ps5_cancel_booking: "view_ps5",
-  ps5_stations_create: "view_ps5",
-  ps5_stations_edit: "view_ps5",
-  ps5_stations_delete: "view_ps5",
-
-  memberships_create_member: "view_memberships",
-  memberships_edit_member: "view_memberships",
-  memberships_delete_member: "view_memberships",
-  memberships_manage_packages: "view_memberships",
-
-  sessions_start: "view_sessions",
-  sessions_pause: "view_sessions",
-  sessions_resume: "view_sessions",
-  sessions_extend: "view_sessions",
-  sessions_end: "view_sessions",
-  sessions_clear: "view_sessions",
-  sessions_add_snacks: "view_sessions",
-  sessions_remove_snacks: "view_sessions",
-
-  snacks_create: "view_snacks",
-  snacks_edit: "view_snacks",
-  snacks_delete: "view_snacks",
-  snacks_manage_categories: "view_snacks",
-
-  food_orders_create: "view_food_orders",
-  food_orders_complete: "view_food_orders",
-  food_orders_cancel: "view_food_orders",
-  food_orders_attach: "view_food_orders",
-  food_orders_start_table: "view_food_orders",
-
-  expenses_create: "view_expenses",
-  expenses_edit: "view_expenses",
-  expenses_delete: "view_expenses",
-  expenses_manage_setup: "view_expenses",
-
-  view_revenue: "view_reports",
-  view_profit: "view_reports",
+  tables_create: "view_tables", tables_edit: "view_tables", tables_delete: "view_tables",
+  table_types_create: "view_table_types", table_types_edit: "view_table_types", table_types_delete: "view_table_types", table_types_assign_games: "view_table_types",
+  games_create: "view_games", games_edit: "view_games", games_deactivate: "view_games", games_manage_pricing: "view_games",
+  qr_download_print: "view_qr", qr_enable_disable: "view_qr", qr_regenerate: "view_qr", view_qr_pin: "view_qr",
+  bookings_create: "view_bookings", bookings_cancel: "view_bookings", ps5_create_booking: "view_bookings", ps5_cancel_booking: "view_bookings",
+  memberships_create_member: "view_memberships", memberships_edit_member: "view_memberships", memberships_delete_member: "view_memberships", memberships_manage_packages: "view_memberships",
+  sessions_start: "view_sessions", sessions_pause: "view_sessions", sessions_resume: "view_sessions", sessions_extend: "view_sessions", sessions_end: "view_sessions", sessions_clear: "view_sessions", sessions_add_snacks: "view_sessions", sessions_remove_snacks: "view_sessions",
+  snacks_create: "view_snacks", snacks_edit: "view_snacks", snacks_delete: "view_snacks", snacks_manage_categories: "view_snacks",
+  food_orders_create: "view_food_orders", food_orders_complete: "view_food_orders", food_orders_cancel: "view_food_orders", food_orders_attach: "view_food_orders", food_orders_start_table: "view_food_orders",
+  kitchen_approve_orders: "view_kitchen", kitchen_update_status: "view_kitchen",
+  expenses_create: "view_expenses", expenses_edit: "view_expenses", expenses_delete: "view_expenses", expenses_manage_setup: "view_expenses",
+  view_revenue: "view_reports", view_profit: "view_reports", reports_export: "view_reports",
+  view_dashboard_financials: "view_dashboard",
+  view_customer_sensitive_data: "view_credit", credit_import: "view_credit", credit_export: "view_credit",
+  credit_create_customer: "view_credit", credit_edit_customer: "view_credit", credit_delete_customer: "view_credit", credit_record_payment: "view_credit",
   settings_update: "view_settings",
-
-  credit_create_customer: "view_credit",
-  credit_edit_customer: "view_credit",
-  credit_delete_customer: "view_credit",
-  credit_record_payment: "view_credit",
+  happy_hours_create: "view_happy_hours", happy_hours_edit: "view_happy_hours", happy_hours_delete: "view_happy_hours",
+  live_tv_create: "view_live_tv", live_tv_edit: "view_live_tv", live_tv_delete: "view_live_tv", live_tv_rotate_link: "view_live_tv",
+  staff_create: "view_staff", staff_edit: "view_staff", staff_deactivate: "view_staff", staff_manage_roles: "view_staff", staff_assign_permissions: "view_staff", staff_reset_password: "view_staff",
 };
 
 const LEGACY_MANAGE_TO_ACTIONS = {
@@ -73,6 +44,8 @@ const LEGACY_MANAGE_TO_ACTIONS = {
   manage_ps5: [
     "ps5_create_booking",
     "ps5_cancel_booking",
+    "bookings_create",
+    "bookings_cancel",
     "ps5_stations_create",
     "ps5_stations_edit",
     "ps5_stations_delete",
@@ -115,68 +88,23 @@ const LEGACY_MANAGE_TO_ACTIONS = {
 };
 
 const PERMISSION_KEYS = [
-  "view_dashboard",
-  "view_tables",
-  "view_ps5",
-  "view_memberships",
-  "view_sessions",
-  "view_snacks",
-  "view_food_orders",
-  "view_expenses",
-  "view_reports",
-  "view_settings",
-  "view_credit",
-  "view_staff",
-  "view_activity_log",
-
-  "tables_create",
-  "tables_edit",
-  "tables_delete",
-
-  "ps5_create_booking",
-  "ps5_cancel_booking",
-  "ps5_stations_create",
-  "ps5_stations_edit",
-  "ps5_stations_delete",
-
-  "memberships_create_member",
-  "memberships_edit_member",
-  "memberships_delete_member",
-  "memberships_manage_packages",
-
-  "sessions_start",
-  "sessions_pause",
-  "sessions_resume",
-  "sessions_extend",
-  "sessions_end",
-  "sessions_clear",
-  "sessions_add_snacks",
-  "sessions_remove_snacks",
-
-  "snacks_create",
-  "snacks_edit",
-  "snacks_delete",
-  "snacks_manage_categories",
-
-  "food_orders_create",
-  "food_orders_complete",
-  "food_orders_cancel",
-  "food_orders_attach",
-  "food_orders_start_table",
-
-  "expenses_create",
-  "expenses_edit",
-  "expenses_delete",
-  "expenses_manage_setup",
-
-  "view_revenue",
-  "view_profit",
-  "settings_update",
-
-  "credit_create_customer",
-  "credit_edit_customer",
-  "credit_delete_customer",
-  "credit_record_payment",
+  "view_dashboard", "view_dashboard_financials", "view_tables", "view_bookings",
+  "view_memberships", "view_sessions", "view_snacks", "view_food_orders", "view_kitchen",
+  "view_expenses", "view_reports", "view_revenue", "view_profit", "reports_export",
+  "view_settings", "view_happy_hours", "happy_hours_create", "happy_hours_edit", "happy_hours_delete", "view_live_tv", "live_tv_create", "live_tv_edit", "live_tv_delete", "live_tv_rotate_link", "view_credit", "view_customer_sensitive_data", "credit_import", "credit_export",
+  "view_staff", "staff_create", "staff_edit", "staff_deactivate", "staff_manage_roles", "staff_assign_permissions", "staff_reset_password",
+  "view_activity_log", "view_games", "games_create", "games_edit", "games_deactivate", "games_manage_pricing",
+  "view_table_types", "table_types_create", "table_types_edit", "table_types_delete", "table_types_assign_games",
+  "view_qr", "qr_download_print", "qr_enable_disable", "qr_regenerate", "view_qr_pin",
+  "tables_create", "tables_edit", "tables_delete",
+  "bookings_create", "bookings_cancel", "ps5_create_booking", "ps5_cancel_booking",
+  "memberships_create_member", "memberships_edit_member", "memberships_delete_member", "memberships_manage_packages",
+  "sessions_start", "sessions_pause", "sessions_resume", "sessions_extend", "sessions_end", "sessions_clear", "sessions_add_snacks", "sessions_remove_snacks",
+  "snacks_create", "snacks_edit", "snacks_delete", "snacks_manage_categories",
+  "food_orders_create", "food_orders_complete", "food_orders_cancel", "food_orders_attach", "food_orders_start_table",
+  "kitchen_approve_orders", "kitchen_update_status",
+  "expenses_create", "expenses_edit", "expenses_delete", "expenses_manage_setup",
+  "credit_create_customer", "credit_edit_customer", "credit_delete_customer", "credit_record_payment",
 ];
 
 const ADMIN_PERMS = Object.fromEntries(
@@ -361,19 +289,14 @@ export function AuthProvider({ children }) {
 
       if (user.role === "admin") return true;
 
-      if (
-        requestedPerm === "view_staff" ||
-        requestedPerm === "manage_users"
-      ) {
-        return false;
-      }
-
       const permissions = user.permissions || {};
 
       const perm =
         requestedPerm === "clear_session"
           ? "sessions_clear"
-          : requestedPerm;
+          : requestedPerm === "food_orders_complete" && permissions.kitchen_approve_orders
+            ? "kitchen_approve_orders"
+            : requestedPerm;
 
       const parent = PERMISSION_PARENT[perm];
 

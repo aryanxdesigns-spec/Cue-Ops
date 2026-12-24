@@ -567,6 +567,7 @@ function OverviewTab({ params }) {
 
 /* Revenue */
 function RevenueTab({ params }) {
+  const { can } = useAuth();
   const { data: d, loading, error, retry } = useReport("/reports", params);
 
   const [sortOrder, setSortOrder] = useState("newest");
@@ -651,7 +652,8 @@ function RevenueTab({ params }) {
       </div>
       <div className="flex items-center justify-between">
         <div className="flex gap-2">
-          <button
+          {can("reports_export") && (
+        <button
             onClick={() => exportCSV(rows, `revenue-${Date.now()}.csv`)}
             data-testid="export-rev-csv"
             className="h-11 px-5 rounded-xl bg-theme-raised cueops-hover-surface border border-theme text-theme-primary font-semibold flex items-center gap-2"
@@ -659,6 +661,7 @@ function RevenueTab({ params }) {
             <Download className="w-4 h-4" />
             Excel
           </button>
+        )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -855,6 +858,7 @@ function RevenueTab({ params }) {
 
 /* Expenses */
 function ExpensesTab({ params }) {
+  const { can } = useAuth();
   const { data: d, loading, error, retry } = useReport("/reports/expenses", params);
   if (loading || error || !d) {
     return <ReportContentState loading={loading || (!error && !d)} error={error} retry={retry} />;
@@ -893,6 +897,7 @@ function ExpensesTab({ params }) {
         />
       </div>
       <div className="flex gap-2">
+        {can("reports_export") && (
         <button
           onClick={() => exportCSV(rows, `expenses-${Date.now()}.csv`)}
           data-testid="export-exp-csv"
@@ -900,6 +905,7 @@ function ExpensesTab({ params }) {
         >
           <Download className="w-4 h-4" /> Excel
         </button>
+        )}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Panel title="By Category">
@@ -1161,6 +1167,7 @@ function PnlTab({ params }) {
 
 /* Payments */
 function PaymentsTab({ params }) {
+  const { can } = useAuth();
   const { data: d, loading, error, retry } = useReport("/reports/payments", params);
   const [sortOrder, setSortOrder] = useState("newest");
 
@@ -1265,7 +1272,8 @@ function PaymentsTab({ params }) {
       </div>
       <div className="flex items-center justify-between">
         <div className="flex gap-2">
-          <button
+          {can("reports_export") && (
+        <button
             onClick={() => exportCSV(rows, `payments-${Date.now()}.csv`)}
             data-testid="export-payments-csv"
             className="h-11 px-5 rounded-xl bg-theme-raised cueops-hover-surface border border-theme text-theme-primary font-semibold flex items-center gap-2"
@@ -1273,6 +1281,7 @@ function PaymentsTab({ params }) {
             <Download className="w-4 h-4" />
             Excel
           </button>
+        )}
         </div>
 
         <div className="w-52">
@@ -1338,6 +1347,7 @@ function PaymentsTab({ params }) {
 /* Snacks */
 
 function SnacksTab({ params }) {
+  const { can } = useAuth();
   const { data: d, loading, error, retry } = useReport("/reports", params);
   const [sortOrder, setSortOrder] = useState("newest");
 
@@ -1396,6 +1406,7 @@ function SnacksTab({ params }) {
 
       <div className="flex items-center justify-between mb-4">
         {/* Excel */}
+        {can("reports_export") && (
         <button
           onClick={() => exportCSV(rows, `snacks-${Date.now()}.csv`)}
           data-testid="export-snacks-csv"
@@ -1404,6 +1415,7 @@ function SnacksTab({ params }) {
           <Download className="w-4 h-4" />
           Excel
         </button>
+        )}
 
         {/* Sorting */}
         <div className="w-52">

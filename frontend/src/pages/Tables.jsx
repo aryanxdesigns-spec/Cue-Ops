@@ -126,9 +126,9 @@ export default function Tables() {
   const canCreateTable = can("tables_create");
   const canEditTable = can("tables_edit");
   const canDeleteTable = can("tables_delete");
-  const canCreatePS5Station = can("ps5_stations_create");
-  const canEditPS5Station = can("ps5_stations_edit");
-  const canDeletePS5Station = can("ps5_stations_delete");
+  const canCreatePS5Station = can("tables_create");
+  const canEditPS5Station = can("tables_edit");
+  const canDeletePS5Station = can("tables_delete");
   const [tables, setTables] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -469,7 +469,7 @@ export default function Tables() {
                   </div>
                 ) : null}
                 <div className={`${active ? "mt-auto pt-3" : "mt-3"} flex w-full min-w-0 items-center gap-2`}>
-                  {t.qr_public_token && can("view_tables") && (
+                  {t.qr_public_token && can("view_qr") && (
                     <button
                       type="button"
                       data-testid={`table-qr-${t.table_number}`}
@@ -603,7 +603,7 @@ export default function Tables() {
 
       <div className="flex items-center gap-2 border-b border-[var(--border-default)] pb-3">
         <button type="button" onClick={() => setGameFilter("all")} className={`px-4 py-2 rounded-lg text-sm font-semibold ${gameFilter !== "qr" ? "bg-green-700 text-white" : "text-theme-secondary hover:bg-[var(--surface-hover)]"}`}>Tables & Stations</button>
-        <button type="button" data-testid="tables-qr-tab" onClick={() => setGameFilter("qr")} className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 ${gameFilter === "qr" ? "bg-green-700 text-white" : "text-theme-secondary hover:bg-[var(--surface-hover)]"}`}><QrCode className="w-4 h-4" /> QR Codes</button>
+        {can("view_qr") && <button type="button" data-testid="tables-qr-tab" onClick={() => setGameFilter("qr")} className={`px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 ${gameFilter === "qr" ? "bg-green-700 text-white" : "text-theme-secondary hover:bg-[var(--surface-hover)]"}`}><QrCode className="w-4 h-4" /> QR Codes</button>}
       </div>
       {gameFilter === "qr" ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -611,7 +611,7 @@ export default function Tables() {
             <div key={t.id} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-card)] p-4 flex items-center gap-3">
               <div className="w-16 h-16 rounded-lg bg-white p-1 shrink-0"><img src={`${API}/public/table-qr/${encodeURIComponent(t.qr_public_token)}/qr.svg`} alt={`QR for ${t.table_name}`} className="w-full h-full" /></div>
               <div className="min-w-0 flex-1"><div className="font-semibold text-theme-primary">{t.table_name}</div><div className="text-xs text-theme-muted">{t.game_type === "ps5" ? "PS5 Station" : "Table"} · {t.table_number}</div><div className={`text-xs mt-1 ${t.qr_enabled === false ? "text-red-400" : "text-green-400"}`}>{t.qr_enabled === false ? "Disabled" : "Enabled"}</div></div>
-              <button type="button" onClick={() => setQrTable(t)} className="h-9 px-3 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-sm font-semibold">Manage</button>
+              {can("view_qr") && <button type="button" onClick={() => setQrTable(t)} className="h-9 px-3 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-sm font-semibold">Manage</button>}
             </div>
           ))}
           {!tables.some((t) => t.qr_public_token) && <div className="col-span-full py-10 text-center text-sm text-theme-muted">No table QR codes found.</div>}
@@ -722,7 +722,7 @@ export default function Tables() {
             </div>
             <div className="text-sm font-semibold text-theme-primary">{qrTable.table_name}</div>
             <p className="text-xs text-theme-muted">Customers can scan to see this table's live status. Billing and food ordering require the session PIN.</p>
-            <div className="flex gap-2">
+            {can("qr_download_print") && <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -741,8 +741,8 @@ export default function Tables() {
               >
                 Print QR
               </button>
-            </div>
-            {canEditTable && <button type="button" onClick={async () => {
+            </div>}
+            {can("qr_regenerate") && <button type="button" onClick={async () => {
               if (!window.confirm("Regenerate this QR code? The old printed/shared QR will stop working immediately.")) return;
               try {
                 const { data } = await api.post(`/tables/${qrTable.id}/qr/regenerate`);
@@ -752,7 +752,7 @@ export default function Tables() {
                 toast.success("QR code regenerated. The old QR is now invalid.");
               } catch (error) { toast.error(formatApiErrorDetail(error.response?.data?.detail)); }
             }} className="w-full h-10 rounded-lg border border-amber-500/40 text-amber-300 text-sm font-semibold">Regenerate QR · Invalidate old code</button>}
-            <label className="flex items-center justify-between gap-3 text-sm text-theme-primary border-t border-[var(--border-default)] pt-3">
+            {can("qr_enable_disable") && <label className="flex items-center justify-between gap-3 text-sm text-theme-primary border-t border-[var(--border-default)] pt-3">
               <span>Enable customer QR access</span>
               <input
                 type="checkbox"
@@ -769,7 +769,7 @@ export default function Tables() {
                 }}
                 className="h-4 w-4 accent-green-600"
               />
-            </label>
+            </label>}
           </div>
           <div id="cueops-table-qr-print" aria-hidden="true">
             <div className="cueops-qr-print-content">
