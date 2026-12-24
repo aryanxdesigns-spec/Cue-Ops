@@ -773,22 +773,15 @@ export default function Tables() {
           </div>
           <div id="cueops-table-qr-print" aria-hidden="true">
             <div className="cueops-qr-print-content">
-              <img
-                src={`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`}
-                alt={`QR code for ${qrTable.table_name}`}
-                className="cueops-qr-print-image"
-              />
               <h1>{qrTable.table_number}</h1>
-              <h2>{qrTable.table_name}</h2>
-              <p>
-                {(Array.isArray(qrTable.supported_games) && qrTable.supported_games.length
-                  ? qrTable.supported_games
-                  : (Array.isArray(qrTable.games) && qrTable.games.length
-                    ? qrTable.games
-                    : [qrTable.game_type || (qrTable.table_size === "ps5" ? "ps5" : "snooker")]))
-                  .map((game) => String(game).replaceAll("_", " ").replace(/\\b\\w/g, (c) => c.toUpperCase()))
-                  .join(" · ")}
-              </p>
+              <h2>{String(qrTable.table_name || qrTable.name || "Table name not set").trim()}</h2>
+              <div className="cueops-qr-print-frame">
+                <img
+                  src={`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`}
+                  alt={`QR code for ${qrTable.table_name}`}
+                  className="cueops-qr-print-image"
+                />
+              </div>
             </div>
           </div>
           <style>{`
@@ -811,20 +804,51 @@ export default function Tables() {
                 z-index: 2147483647 !important;
               }
               .cueops-qr-print-content {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: 10px;
+                position: relative;
                 width: 100%;
+                height: 100%;
                 text-align: center;
                 font-family: Arial, sans-serif;
                 color: #000;
               }
-              .cueops-qr-print-image { width: 260px; height: 260px; object-fit: contain; }
-              .cueops-qr-print-content h1 { margin: 4px 0 0; font-size: 28pt; font-weight: 700; }
-              .cueops-qr-print-content h2 { margin: 0; font-size: 20pt; font-weight: 600; }
-              .cueops-qr-print-content p { margin: 0; font-size: 13pt; }
+              .cueops-qr-print-content h1 {
+                position: absolute;
+                top: 17%;
+                left: 0;
+                width: 100%;
+                margin: 0;
+                font-size: 48pt;
+                line-height: 1.1;
+                font-weight: 700;
+              }
+              .cueops-qr-print-content h2 {
+                position: absolute;
+                top: 23%;
+                z-index: 2;
+                left: 0;
+                width: 100%;
+                margin: 0;
+                font-size: 34pt;
+                line-height: 1.15;
+                font-weight: 600;
+              }
+              .cueops-qr-print-content p { display: none; }
+              .cueops-qr-print-frame {
+                position: absolute;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                width: 483px;
+                height: 483px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border: 3px solid #111;
+                border-radius: 41px;
+                background: #fff;
+                box-sizing: border-box;
+              }
+              .cueops-qr-print-image { display: block; width: 458px; height: 458px; object-fit: contain; }
             }
           `}</style>
         </Modal>
