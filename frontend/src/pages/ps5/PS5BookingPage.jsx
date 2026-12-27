@@ -8,9 +8,9 @@ import api, { formatApiErrorDetail, inr } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import PageState from "@/components/states/PageState";
 import PageSkeleton from "@/components/states/PageSkeleton";
+import PhoneNumberInput from "@/components/PhoneNumberInput";
 
 const money = (n) => inr(Number(n || 0));
-const DURATION_OPTIONS = [30, 60, 90, 120, 180, 240, 300, 360];
 const formatDuration = (minutes) => {
   if (minutes === 30) return "30 minutes";
   if (minutes < 60) return `${minutes} minutes`;
@@ -149,7 +149,6 @@ export default function PS5Bookings() {
   const [bookings, setBookings] = useState([]);
   const [activeSessions, setActiveSessions] = useState([]);
   const [memberships, setMemberships] = useState([]);
-  const [pricing, setPricing] = useState({ players: { 1: 129, 2: 199, 3: 299, 4: 369 } });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -161,7 +160,7 @@ export default function PS5Bookings() {
   }, []);
   const [form, setForm] = useState({
     game_type: "", table_id: "", start_date: dateKey(new Date()), start_time: initialTime,
-    duration_minutes: 60, customer_name: "", phone: "", player_count: 1,
+    duration_minutes: 0, customer_name: "", phone: "", player_count: 0,
     billing_type: "normal", membership_id: "", notes: ""
   });
 
@@ -193,21 +192,15 @@ export default function PS5Bookings() {
     0,
     Math.floor((Math.min(membershipDailyRemainingSeconds, membershipTotalRemainingSeconds) - membershipReservedSeconds) / 60)
   );
-  const availableDurations = form.billing_type === "membership"
-    ? [...new Set([
-        ...DURATION_OPTIONS.filter(n => n <= 120 && n <= membershipRemainingMinutes),
-        ...(membershipRemainingMinutes > 0 ? [membershipRemainingMinutes] : [])
-      ])].sort((a, b) => a - b)
-    : DURATION_OPTIONS;
+
 
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) { setLoading(true); setLoadError(null); }
     try {
-      const [t, b, p, s, g] = await Promise.all([
+      const [t, b, s, g] = await Promise.all([
         api.get("/tables"),
         api.get("/bookings"),
-        api.get("/settings/game-pricing"),
         api.get("/sessions/active"),
         api.get("/booking-games")
       ]);
@@ -216,13 +209,16 @@ export default function PS5Bookings() {
       setGames(enabledGames);
       setTables(rows);
       setBookings(Array.isArray(b.data) ? b.data : []);
-      setPricing(p.data || { ps5: { players: { 1: 129, 2: 199, 3: 299, 4: 369 } } });
       setActiveSessions(Array.isArray(s.data) ? s.data.filter(x => rows.some(t => t.id === x.table_id)) : []);
       setForm(current => {
         if (current.game_type || !enabledGames.length) return current;
         const firstGame = enabledGames[0];
         const firstType = (firstGame.normalized_name || firstGame.name || "").toLowerCase().replace(/\s+/g, "_");
-        return { ...current, game_type: firstType, player_count: firstType === "ps5" ? 1 : 2 };
+        const config = firstGame.booking_pricing || {};
+        const playerOptions = (config.mode === "custom" ? config.player_options : firstGame.player_options) || [];
+        const firstPlayer = playerOptions.find(row => (row.pricing_options || []).some(option => option.enabled !== false && option.type === "fixed_duration"));
+        const firstDuration = (firstPlayer?.pricing_options || []).find(option => option.enabled !== false && option.type === "fixed_duration")?.duration_minutes || 0;
+        return { ...current, game_type: firstType, player_count: Number(firstPlayer?.players || 0), duration_minutes: Number(firstDuration) };
       });
     } catch (e) {
       const message = formatApiErrorDetail(e.response?.data?.detail) || "Could not load bookings and availability.";
@@ -267,11 +263,32 @@ export default function PS5Bookings() {
 
   
   const gameTables = tables.filter(t => (t.supported_games || [t.game_type]).includes(form.game_type));
-  const gamePricing = pricing[form.game_type] || {};
-  const hourlyRate = form.game_type === "ps5"
-    ? Number(gamePricing.players?.[String(form.player_count)] || 0)
-    : Number(gamePricing.players?.[String(form.player_count)] || gamePricing.package_60 || gamePricing.package_30 || 0);
-  const estimated = form.billing_type === "membership" ? 0 : (form.game_type === "ps5" ? hourlyRate * Number(form.duration_minutes) / 60 : (form.game_type === "pool" ? (form.duration_minutes === 30 ? Number(gamePricing.package_30 || 0) : Number(gamePricing.package_60 || 0)) : hourlyRate + Math.max(0, Number(form.duration_minutes) - 30) * Number(gamePricing.extra_minute || 5)));
+  const bookingConfig = selectedGame?.booking_pricing || {};
+  const bookingPlayerOptions = bookingConfig.mode === "custom"
+    ? (bookingConfig.player_options || [])
+    : (selectedGame?.player_options || []);
+  const selectedPlayerPricing = bookingPlayerOptions.find(row => Number(row.players) === Number(form.player_count));
+  const activeBookingOptions = (selectedPlayerPricing?.pricing_options || []).filter(option => option.enabled !== false);
+  const availableDurations = [...new Set(activeBookingOptions
+    .filter(option => option.type === "fixed_duration")
+    .map(option => Number(option.duration_minutes))
+    .filter(value => Number.isFinite(value) && value > 0))]
+    .filter(value => form.billing_type !== "membership" || value <= membershipRemainingMinutes)
+    .sort((a, b) => a - b);
+  const selectedFixedPrice = activeBookingOptions.find(option =>
+    option.type === "fixed_duration" && Number(option.duration_minutes) === Number(form.duration_minutes)
+  );
+  const selectedTimeRate = activeBookingOptions.find(option => option.type === "time_based");
+  const baseBookingAmount = selectedFixedPrice
+    ? Number(selectedFixedPrice.price || 0)
+    : selectedTimeRate
+      ? Number((selectedTimeRate.billing_unit === "per_hour" ? selectedTimeRate.hour_rate : selectedTimeRate.minute_rate) || 0) *
+        (selectedTimeRate.billing_unit === "per_hour" ? Number(form.duration_minutes) / 60 : Number(form.duration_minutes))
+      : 0;
+  const bookingExtraCharge = bookingConfig.extra_charge_enabled === true
+    ? Number(bookingConfig.extra_charge_amount || 0)
+    : 0;
+  const estimated = form.billing_type === "membership" ? 0 : baseBookingAmount + bookingExtraCharge;
   const stationAvailability = useMemo(() => {
     const start = localDateTime(form.start_date, form.start_time);
     const end = new Date(start.getTime() + Number(form.duration_minutes) * 60000);
@@ -301,7 +318,13 @@ export default function PS5Bookings() {
           }, 0);
         const remaining = Math.max(0, Math.floor((limitSeconds - usedSeconds - reservedSeconds) / 60));
         if (next.duration_minutes > remaining) {
-          next.duration_minutes = [120, 90, 60, 30].find(n => n <= remaining) || remaining || 30;
+          const nextPlayer = bookingPlayerOptions.find(row => Number(row.players) === Number(next.player_count));
+          const nextDurations = (nextPlayer?.pricing_options || [])
+            .filter(option => option.enabled !== false && option.type === "fixed_duration")
+            .map(option => Number(option.duration_minutes))
+            .filter(value => Number.isFinite(value) && value > 0 && value <= remaining)
+            .sort((a, b) => a - b);
+          next.duration_minutes = nextDurations.at(-1) || 0;
         }
       }
     }
@@ -314,9 +337,11 @@ export default function PS5Bookings() {
       return toast.error("Memberships are disabled for this club.");
     }
     if (!form.game_type) return toast.error("Select a game enabled for bookings");
+    if (!selectedPlayerPricing) return toast.error("This game has no configured booking player pricing.");
+    if (!Number(form.duration_minutes) || !availableDurations.includes(Number(form.duration_minutes))) return toast.error("Select a duration configured for this game's bookings.");
     if (form.billing_type === "membership" && !gameMembershipEnabled) return toast.error("Membership bookings are not enabled for this game.");
     if (!form.customer_name.trim()) return toast.error("Enter the customer name");
-    if (form.phone && !/^\d{10}$/.test(form.phone)) return toast.error("Phone number must be exactly 10 digits");
+    if (!/^\+[1-9]\d{7,14}$/.test(String(form.phone || ""))) return toast.error("Enter a valid phone number, including the country code.");
     if (Number.isNaN(startAt.getTime())) return toast.error("Choose a valid date and time");
     if (isPastSelection) return toast.error("Booking start time cannot be in the past");
     if (form.billing_type === "membership" && !form.membership_id) return toast.error("Select a membership");
@@ -380,11 +405,24 @@ export default function PS5Bookings() {
       </div>
 
       <div className="w-full min-w-0 flex justify-center">
-        {canCreateBooking && <form onSubmit={submit} style={{ width: "100%", maxWidth: "1040px", marginInline: "auto" }} className="min-w-0 rounded-2xl border border-theme bg-[var(--surface-card)] p-5 space-y-4" id="new-booking-form">
-          <div className="flex items-center gap-2 font-semibold"><Plus className="w-4 h-4 text-green-400"/>New reservation</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-4">
+        {canCreateBooking && <form onSubmit={submit} style={{ width: "100%", maxWidth: "1160px", marginInline: "auto" }} className="booking-form min-w-0 rounded-2xl border border-theme bg-[var(--surface-card)] p-3 sm:p-4 space-y-2.5" id="new-booking-form">
+          <div className="flex items-center gap-2 text-sm font-semibold"><Plus className="w-4 h-4 text-green-400"/>New reservation</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-3 gap-y-2.5">
             <Field label="Game">
-              <select value={form.game_type} onChange={e=>changeForm({game_type:e.target.value,table_id:"",billing_type:"normal",membership_id:"",player_count:e.target.value === "ps5" ? 1 : 2,duration_minutes:e.target.value === "pool" ? 60 : 60})} className="booking-input">
+              <select
+                value={form.game_type}
+                disabled={!games.length}
+                onChange={e=>{
+                  const game = games.find(item => (item.normalized_name || item.name || "").toLowerCase().replace(/\s+/g, "_") === e.target.value);
+                  const config = game?.booking_pricing || {};
+                  const rows = config.mode === "custom" ? (config.player_options || []) : (game?.player_options || []);
+                  const player = rows.find(row => (row.pricing_options || []).some(option => option.enabled !== false && option.type === "fixed_duration"));
+                  const duration = (player?.pricing_options || []).find(option => option.enabled !== false && option.type === "fixed_duration")?.duration_minutes || 0;
+                  changeForm({game_type:e.target.value,table_id:"",billing_type:"normal",membership_id:"",player_count:Number(player?.players || 0),duration_minutes:Number(duration)});
+                }}
+                className="booking-input disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {!games.length && <option value="">No games enabled for bookings</option>}
                 {games.map(game => <option key={game.id || game.name} value={(game.normalized_name || game.name.toLowerCase()).replace(/\s+/g, "_")}>{game.name}</option>)}
               </select>
             </Field>
@@ -398,12 +436,12 @@ export default function PS5Bookings() {
                 onSelect={member => changeForm({
                   membership_id: member.id,
                   customer_name: member.member_name || "",
-                  phone: String(member.phone || "").replace(/\D/g, "").slice(-10)
+                  phone: String(member.phone || "")
                 })}
               />
             </Field>}
             <Field label="Customer name"><input required value={form.customer_name} onChange={e=>changeForm({customer_name:e.target.value})} className="booking-input" placeholder="Customer name"/></Field>
-            <Field label="Phone (optional)"><input type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={10} pattern="[0-9]{10}" value={form.phone} onChange={e=>changeForm({phone:e.target.value.replace(/\D/g, "").slice(0, 10)})} className="booking-input" placeholder="10-digit mobile number"/></Field>
+            <Field label="Phone number *"><PhoneNumberInput value={form.phone} onChange={({ phone }) => changeForm({ phone })} required /></Field>
             <Field label="Booking date">
               <DatePicker value={form.start_date} minDate={dateKey(new Date())} onChange={value=>changeForm({start_date:value,table_id:""})}/>
             </Field>
@@ -411,11 +449,11 @@ export default function PS5Bookings() {
               <TimePicker value={form.start_time} onChange={value=>changeForm({start_time:value})}/>
             </Field>
             <Field label="Duration">
-              <select value={form.duration_minutes} onChange={e=>changeForm({duration_minutes:Number(e.target.value)})} className="booking-input">{(form.game_type === "pool" ? [30,60] : (availableDurations.length ? availableDurations : [])).map(n=><option key={n} value={n}>{formatDuration(n)}</option>)}</select>
+              <select value={form.duration_minutes} onChange={e=>changeForm({duration_minutes:Number(e.target.value)})} className="booking-input" disabled={!availableDurations.length}>{availableDurations.map(n=><option key={n} value={n}>{formatDuration(n)}</option>)}</select>{!availableDurations.length && <span className="block text-[11px] text-amber-300 mt-1">No active booking durations are configured for this player count.</span>}
               {form.billing_type === "membership" && selectedMember && <span className="block text-[11px] text-theme-subtle mt-1">Daily allowance remaining for {form.start_date}: {membershipRemainingMinutes} minutes (maximum 120 minutes per day).</span>}
             </Field>
             <Field label="Number of players">
-              <select value={form.player_count} onChange={e=>changeForm({player_count:Number(e.target.value)})} className="booking-input">{(form.game_type === "ps5" ? [1,2,3,4] : [2,3,4,5,6]).map(n=><option key={n} value={n}>{n} {n===1?"player":"players"}</option>)}</select>
+              <select value={form.player_count} onChange={e=>{const count=Number(e.target.value);const row=bookingPlayerOptions.find(item=>Number(item.players)===count);const durations=(row?.pricing_options||[]).filter(option=>option.enabled!==false&&option.type==="fixed_duration").map(option=>Number(option.duration_minutes)).sort((a,b)=>a-b);changeForm({player_count:count,duration_minutes:durations[0]||0});}} className="booking-input" disabled={!bookingPlayerOptions.length}>{bookingPlayerOptions.filter(row=>(row.pricing_options||[]).some(option=>option.enabled!==false&&option.type==="fixed_duration")).map(row=><option key={row.players} value={row.players}>{row.players} {Number(row.players)===1?"player":"players"}</option>)}</select>
             </Field>
             <Field label="Station selection">
               <select value={form.table_id} onChange={e=>{changeForm({table_id:e.target.value});}} className="booking-input">
@@ -423,10 +461,10 @@ export default function PS5Bookings() {
                 {stationAvailability.map(({station,conflict})=><option key={station.id} value={station.id} disabled={!!conflict}>{station.table_number} · {conflict ? conflict.label : "Free for selected time"}</option>)}
               </select>
             </Field>
-            <div className="sm:col-span-2 xl:col-span-3 rounded-lg border border-theme bg-[var(--surface-input)] p-3 space-y-2">
-              <div className="text-[10px] uppercase tracking-wider font-semibold text-theme-subtle">Live station availability</div>
+            <div className="sm:col-span-2 xl:col-span-3 rounded-lg border border-theme bg-[var(--surface-input)] px-3 py-2 space-y-1.5">
+              <div className="text-[9px] uppercase tracking-wider font-semibold text-theme-subtle">Live station availability</div>
               {stationAvailability.map(({station, conflict, availableAt, statusLabel, statusType}) => (
-                <div key={station.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div key={station.id} className="flex flex-wrap items-center justify-between gap-2 text-[11px] leading-4">
                   <span className="font-semibold text-theme-secondary">{station.table_number}</span>
                   <span className={statusType === "blocked" ? "text-amber-300" : "text-green-400"}>
                     {statusLabel}
@@ -437,25 +475,47 @@ export default function PS5Bookings() {
                 </div>
               ))}
               {!stationAvailability.length && (
-                <p className="text-xs text-theme-subtle">No stations support this game.</p>
+                <p className="text-xs text-theme-subtle">
+                  {!games.length
+                    ? "No bookable tables are available right now. Enable Allow bookings for a game in Game Management, then assign that game to a table."
+                    : "No bookable tables are configured for this game. Assign this game to a table in Table Management."}
+                </p>
               )}
             </div>
           </div>
-          <Field label="Notes (optional)"><textarea rows={2} value={form.notes} onChange={e=>changeForm({notes:e.target.value})} className="booking-input h-auto" placeholder="Any booking notes"/></Field>
-          <div className="rounded-xl border border-green-800/40 bg-green-950/20 p-2.5 flex items-center justify-between gap-3">
-            <div><div className="text-xs text-theme-muted">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-theme-subtle mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-theme-subtle mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-theme-subtle mt-1">Rate basis: {money(hourlyRate)} · {String(form.game_type).replaceAll("_", " ")}</div>}</div>
+          <Field label="Notes (optional)"><textarea rows={1} value={form.notes} onChange={e=>changeForm({notes:e.target.value})} className="booking-input h-auto" placeholder="Any booking notes"/></Field>
+          <div className="rounded-xl border border-green-800/40 bg-green-950/20 px-3 py-2 flex items-center justify-between gap-3">
+            <div><div className="text-xs text-theme-muted">{form.billing_type === "membership" ? "Due when the actual session ends" : "Estimated booking charge"}</div><div className="text-xs text-theme-subtle mt-1">{form.duration_minutes} min · ends {fmt(endAt)}</div>{form.billing_type === "membership" && selectedMember && <div className="text-xs text-theme-subtle mt-1">No membership time is deducted until session start. Extra-player fee follows membership rules.</div>}{form.billing_type === "normal" && <div className="text-xs text-theme-subtle mt-1">Configured game price: {money(baseBookingAmount)}{bookingExtraCharge > 0 ? ` + ${money(bookingExtraCharge)} booking charge` : ""}</div>}</div>
             <div className="text-xl font-bold text-green-400">{form.billing_type === "membership" ? "₹0 advance" : money(estimated)}</div>
           </div>
-          <button disabled={saving || !gameTables.length || isPastSelection || (form.billing_type === "membership" && (membershipRemainingMinutes <= 0 || form.duration_minutes > membershipRemainingMinutes)) || (form.table_id && !!stationAvailability.find(x=>x.station.id===form.table_id)?.conflict) || (!form.table_id && !stationAvailability.some(x => !x.conflict))} className="w-full rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-50 py-2 font-semibold">{saving ? "Confirming…" : "Confirm booking"}</button>
+          <button disabled={saving || !gameTables.length || !selectedPlayerPricing || !availableDurations.includes(Number(form.duration_minutes)) || isPastSelection || (form.billing_type === "membership" && (membershipRemainingMinutes <= 0 || form.duration_minutes > membershipRemainingMinutes)) || (form.table_id && !!stationAvailability.find(x=>x.station.id===form.table_id)?.conflict) || (!form.table_id && !stationAvailability.some(x => !x.conflict))} className="w-full rounded-xl bg-green-700 hover:bg-green-600 disabled:opacity-50 py-2 text-sm font-semibold">{saving ? "Confirming…" : "Confirm booking"}</button>
         </form>}
 
       </div>
     </main>
     <style>{`
       .ps5-shell{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip;color:#f5f5f5}
-      
-      .ps5-main{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip}.ps5-main *{min-width:0;max-width:100%}.booking-input{width:100%;height:38px;padding:7px 10px;border-radius:9px;background:#0b0b0b;border:1px solid #303030;color:#f5f5f5;outline:none}.booking-input:focus{border-color:#15803d}.booking-input option{background:#111;color:#fff}.booking-input.h-auto{height:auto;min-height:56px;padding:7px 10px}.cueops-page .booking-input{background:var(--surface-input);border-color:var(--border-strong);color:var(--text-primary)}.cueops-page .booking-input option{background:var(--surface-card);color:var(--text-primary)}.date-control{width:auto;min-width:150px}
-      @media (min-width: 768px) and (min-height: 700px){.ps5-shell{height:calc(100vh - 120px);overflow:hidden}.ps5-main{height:100%;overflow:hidden}}
+      .ps5-main{display:block;width:100%;max-width:100%;min-width:0;overflow-x:clip}
+      .ps5-main *{min-width:0;max-width:100%}
+      .booking-form{display:flex;flex-direction:column;gap:10px}
+      .booking-form>*+*{margin-top:0}
+      .booking-form .booking-input{width:100%;height:34px;padding:6px 9px;border-radius:8px;font-size:13px;background:#0b0b0b;border:1px solid #303030;color:#f5f5f5;outline:none}
+      .booking-form .booking-input:focus{border-color:#15803d}
+      .booking-form .booking-input option{background:#111;color:#fff}
+      .booking-form .booking-input.h-auto{height:42px;min-height:42px;padding:7px 9px;resize:vertical}
+      .cueops-page .booking-input{background:var(--surface-input);border-color:var(--border-strong);color:var(--text-primary)}
+      .cueops-page .booking-input option{background:var(--surface-card);color:var(--text-primary)}
+      .date-control{width:auto;min-width:150px}
+      @media (min-width:768px) and (min-height:700px){
+        .ps5-shell{height:calc(100vh - 120px);overflow:hidden}
+        .ps5-main{height:100%;overflow:hidden}
+        .booking-form{max-height:calc(100% - 48px)}
+      }
+      @media (max-height:760px) and (min-width:768px){
+        .booking-form{gap:7px;padding:10px}
+        .booking-form .booking-input{height:32px}
+        .booking-form .booking-input.h-auto{height:36px;min-height:36px}
+      }
     `}</style>
   </div>;
 }
@@ -683,4 +743,4 @@ function TimePicker({ value, onChange }) {
   );
 }
 
-function Field({label,children}) { return <label className="block"><span className="block text-[11px] uppercase tracking-wider text-theme-muted font-semibold mb-1.5">{label}</span>{children}</label>; }
+function Field({label,children}) { return <label className="block min-w-0"><span className="block text-[10px] uppercase tracking-wider text-theme-muted font-semibold mb-1">{label}</span>{children}</label>; }

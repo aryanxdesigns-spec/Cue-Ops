@@ -16,6 +16,7 @@ import {
   ChevronDown,
   QrCode,
   Copy,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -150,7 +151,31 @@ export default function Tables() {
   const [ps5Modal, setPs5Modal] = useState(null);
   const [startModal, setStartModal] = useState(null); // table object
   const [qrTable, setQrTable] = useState(null);
+  const [clubName, setClubName] = useState("");
+  const [qrPaperSize, setQrPaperSize] = useState("A6");
+  const [qrPrintDetails, setQrPrintDetails] = useState(["club", "table", "number", "games"]);
   useTimer();
+
+  // The table list does not include tenant-level club metadata. Fetch it from
+  // the authenticated club profile endpoint so QR exports can show the real name.
+  useEffect(() => {
+    let active = true;
+    api.get("/club/me")
+      .then(({ data }) => {
+        if (!active) return;
+        const name = data?.club_name || data?.club?.name || data?.name || "";
+        setClubName(String(name).trim());
+      })
+      .catch((error) => {
+        console.warn("Could not load club name for QR printing:", error);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const qrClubName = String(
+    qrTable?.club_name || qrTable?.club?.name || qrTable?.clubName ||
+    qrTable?.business_name || clubName || ""
+  ).trim();
 
   // Dashboard shortcuts open this page with the relevant inventory pre-filtered.
   useEffect(() => {
@@ -722,25 +747,134 @@ export default function Tables() {
             </div>
             <div className="text-sm font-semibold text-theme-primary">{qrTable.table_name}</div>
             <p className="text-xs text-theme-muted">Customers can scan to see this table's live status. Billing and food ordering require the session PIN.</p>
-            {can("qr_download_print") && <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const url = `${window.location.origin}/table/${qrTable.qr_public_token}`;
-                  navigator.clipboard.writeText(url);
-                  toast.success("Table QR link copied");
-                }}
-                className="flex-1 h-10 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-primary text-sm font-semibold flex items-center justify-center gap-2"
-              >
-                <Copy className="w-4 h-4" /> Copy link
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="flex-1 h-10 rounded-lg bg-green-700 text-white text-sm font-semibold"
-              >
-                Print QR
-              </button>
+            {can("qr_download_print") && <div className="space-y-3 text-left">
+              <div className="grid grid-cols-3 gap-2">
+                {["A4", "A5", "A6"].map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={qrPaperSize === size}
+                    onClick={() => setQrPaperSize(size)}
+                    className={`h-10 rounded-lg border text-sm font-semibold transition-colors ${qrPaperSize === size ? "border-green-500 bg-green-700 text-white" : "border-[var(--border-default)] bg-[var(--surface-hover)] text-theme-secondary"}`}
+                  >{size}</button>
+                ))}
+              </div>
+              <div className="rounded-xl border border-[var(--border-default)] p-3 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-theme-muted">Details on print / download</div>
+                {[
+                  { id: "club", label: "Club name" },
+                  { id: "table", label: "Table name" },
+                  { id: "number", label: "Table number" },
+                  { id: "games", label: "Games played" },
+                ].map((item) => (
+                  <label key={item.id} className="flex items-center justify-between gap-3 text-sm text-theme-primary">
+                    <span>{item.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={qrPrintDetails.includes(item.id)}
+                      onChange={(event) => setQrPrintDetails((current) => event.target.checked
+                        ? [...current, item.id]
+                        : current.filter((value) => value !== item.id))}
+                      className="h-4 w-4 accent-green-600"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}/table/${qrTable.qr_public_token}`;
+                    navigator.clipboard.writeText(url);
+                    toast.success("Table QR link copied");
+                  }}
+                  className="flex-1 h-10 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-primary text-sm font-semibold flex items-center justify-center gap-2"
+                >
+                  <Copy className="w-4 h-4" /> Copy link
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const response = await fetch(`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`);
+                      if (!response.ok) throw new Error("Unable to load QR image");
+                      const svgBlob = await response.blob();
+                      const svgUrl = URL.createObjectURL(svgBlob);
+                      const qrImage = new Image();
+                      qrImage.onload = () => {
+                        const dimensions = { A4: [2480, 3508], A5: [1748, 2480], A6: [1240, 1748] };
+                        const [width, height] = dimensions[qrPaperSize];
+                        const canvas = document.createElement("canvas");
+                        canvas.width = width;
+                        canvas.height = height;
+                        const context = canvas.getContext("2d");
+                        context.fillStyle = "#ffffff";
+                        context.fillRect(0, 0, width, height);
+                        const margin = Math.round(width * 0.09);
+                        const centerX = width / 2;
+                        const selectedLines = [];
+                        if (qrPrintDetails.includes("club")) {
+                          if (qrClubName) selectedLines.push(qrClubName);
+                        }
+                        if (qrPrintDetails.includes("table") && (qrTable.table_name || qrTable.name)) selectedLines.push(String(qrTable.table_name || qrTable.name));
+                        if (qrPrintDetails.includes("number") && qrTable.table_number != null) selectedLines.push(`Table ${qrTable.table_number}`);
+                        if (qrPrintDetails.includes("games")) {
+                          const games = Array.isArray(qrTable.supported_games) && qrTable.supported_games.length
+                            ? qrTable.supported_games
+                            : [qrTable.game_type || (qrTable.table_size === "ps5" ? "PS5" : "")].filter(Boolean);
+                          if (games.length) selectedLines.push(`Games: ${games.map((game) => String(game).replaceAll("_", " ")).join(", ")}`);
+                        }
+                        const top = Math.round(height * 0.17);
+                        const lineGap = Math.round(width * 0.055);
+                        context.textAlign = "center";
+                        context.textBaseline = "middle";
+                        context.fillStyle = "#111111";
+                        selectedLines.forEach((line, index) => {
+                          const isLast = index === selectedLines.length - 1;
+                          const fontSize = Math.round(width * (isLast && line.startsWith("Games:") ? 0.025 : 0.04));
+                          context.font = `${isLast && line.startsWith("Games:") ? "500" : "700"} ${fontSize}px Arial, sans-serif`;
+                          context.fillText(line, centerX, top + index * lineGap, width - margin * 2);
+                        });
+                        const qrSize = Math.round(width * 0.58);
+                        const framePadding = Math.round(width * 0.025);
+                        const frameSize = qrSize + framePadding * 2;
+                        const frameY = Math.round(height * 0.52 - frameSize / 2);
+                        context.lineWidth = Math.max(4, Math.round(width * 0.0025));
+                        context.strokeStyle = "#111111";
+                        context.beginPath();
+                        context.roundRect(centerX - frameSize / 2, frameY, frameSize, frameSize, Math.round(width * 0.035));
+                        context.stroke();
+                        context.drawImage(qrImage, centerX - qrSize / 2, frameY + framePadding, qrSize, qrSize);
+                        URL.revokeObjectURL(svgUrl);
+                        canvas.toBlob((blob) => {
+                          if (!blob) { toast.error("Could not create QR image"); return; }
+                          const downloadUrl = URL.createObjectURL(blob);
+                          const anchor = document.createElement("a");
+                          anchor.href = downloadUrl;
+                          anchor.download = `CueOps-${String(qrTable.table_number || "Table").replace(/[^a-z0-9-_]/gi, "-")}-${qrPaperSize}.png`;
+                          document.body.appendChild(anchor);
+                          anchor.click();
+                          anchor.remove();
+                          URL.revokeObjectURL(downloadUrl);
+                          toast.success(`${qrPaperSize} QR image downloaded`);
+                        }, "image/png");
+                      };
+                      qrImage.onerror = () => { URL.revokeObjectURL(svgUrl); toast.error("Could not read QR image"); };
+                      qrImage.src = svgUrl;
+                    } catch (error) {
+                      toast.error(error.message || "Unable to download QR image");
+                    }
+                  }}
+                  className="flex-1 h-10 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-default)] text-theme-primary text-sm font-semibold flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" /> Download {qrPaperSize}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="flex-1 h-10 rounded-lg bg-green-700 text-white text-sm font-semibold"
+                >Print QR</button>
+              </div>
             </div>}
             {can("qr_regenerate") && <button type="button" onClick={async () => {
               if (!window.confirm("Regenerate this QR code? The old printed/shared QR will stop working immediately.")) return;
@@ -771,10 +905,19 @@ export default function Tables() {
               />
             </label>}
           </div>
-          <div id="cueops-table-qr-print" aria-hidden="true">
+          <div id="cueops-table-qr-print" aria-hidden="true" data-paper-size={qrPaperSize}>
             <div className="cueops-qr-print-content">
-              <h1>{qrTable.table_number}</h1>
-              <h2>{String(qrTable.table_name || qrTable.name || "Table name not set").trim()}</h2>
+              <div className="cueops-qr-print-details">
+                {qrPrintDetails.includes("club") && qrClubName && <div className="cueops-qr-print-club">{qrClubName}</div>}
+                {qrPrintDetails.includes("table") && <div className="cueops-qr-print-table">{String(qrTable.table_name || qrTable.name || "Table name not set").trim()}</div>}
+                {qrPrintDetails.includes("number") && <div className="cueops-qr-print-number">Table {qrTable.table_number}</div>}
+                {qrPrintDetails.includes("games") && (() => {
+                  const games = Array.isArray(qrTable.supported_games) && qrTable.supported_games.length
+                    ? qrTable.supported_games
+                    : [qrTable.game_type || (qrTable.table_size === "ps5" ? "PS5" : "")].filter(Boolean);
+                  return games.length ? <div className="cueops-qr-print-games">Games: {games.map((game) => String(game).replaceAll("_", " ")).join(", ")}</div> : null;
+                })()}
+              </div>
               <div className="cueops-qr-print-frame">
                 <img
                   src={`${API}/public/table-qr/${encodeURIComponent(qrTable.qr_public_token)}/qr.svg`}
@@ -787,7 +930,8 @@ export default function Tables() {
           <style>{`
             #cueops-table-qr-print { display: none; }
             @media print {
-              @page { margin: 0; size: auto; }
+              @page { margin: 0; size: ${qrPaperSize} portrait; }
+              html, body { width: 100%; height: 100%; margin: 0 !important; padding: 0 !important; }
               body * { visibility: hidden !important; }
               #cueops-table-qr-print,
               #cueops-table-qr-print * { visibility: visible !important; }
@@ -804,51 +948,23 @@ export default function Tables() {
                 z-index: 2147483647 !important;
               }
               .cueops-qr-print-content {
-                position: relative;
-                width: 100%;
-                height: 100%;
-                text-align: center;
-                font-family: Arial, sans-serif;
-                color: #000;
+                width: 100%; height: 100%; box-sizing: border-box;
+                padding: 8% 8%; display: flex; flex-direction: column;
+                align-items: center; justify-content: center; gap: 42px;
+                text-align: center; font-family: Arial, sans-serif; color: #000;
               }
-              .cueops-qr-print-content h1 {
-                position: absolute;
-                top: 17%;
-                left: 0;
-                width: 100%;
-                margin: 0;
-                font-size: 48pt;
-                line-height: 1.1;
-                font-weight: 700;
-              }
-              .cueops-qr-print-content h2 {
-                position: absolute;
-                top: 23%;
-                z-index: 2;
-                left: 0;
-                width: 100%;
-                margin: 0;
-                font-size: 34pt;
-                line-height: 1.15;
-                font-weight: 600;
-              }
-              .cueops-qr-print-content p { display: none; }
+              .cueops-qr-print-details { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 0 0 auto; }
+              .cueops-qr-print-club { font-size: 25pt; font-weight: 700; }
+              .cueops-qr-print-table { font-size: 22pt; font-weight: 700; }
+              .cueops-qr-print-number { font-size: 17pt; font-weight: 600; }
+              .cueops-qr-print-games { font-size: 11pt; font-weight: 500; }
               .cueops-qr-print-frame {
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-                width: 483px;
-                height: 483px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border: 3px solid #111;
-                border-radius: 41px;
-                background: #fff;
-                box-sizing: border-box;
+                width: 62vw; height: 62vw; max-width: 70%; max-height: 48%;
+                display: flex; align-items: center; justify-content: center;
+                border: 3px solid #111; border-radius: 28px;
+                background: #fff; box-sizing: border-box; padding: 3%;
               }
-              .cueops-qr-print-image { display: block; width: 458px; height: 458px; object-fit: contain; }
+              .cueops-qr-print-image { display: block; width: 100%; height: 100%; object-fit: contain; }
             }
           `}</style>
         </Modal>

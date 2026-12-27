@@ -12,6 +12,12 @@ const emptyGame = () => ({
   status: "active",
   membership_enabled: false,
   booking_enabled: false,
+  booking_pricing: {
+    mode: "sync",
+    extra_charge_enabled: false,
+    extra_charge_amount: 0,
+    player_options: [],
+  },
   player_options: [{ players: 1, pricing_options: [] }],
 });
 
@@ -42,6 +48,12 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
       ...source,
       membership_enabled: source.membership_enabled === true,
       booking_enabled: source.booking_enabled === true,
+      booking_pricing: {
+        mode: source.booking_pricing?.mode === "custom" ? "custom" : "sync",
+        extra_charge_enabled: source.booking_pricing?.extra_charge_enabled === true,
+        extra_charge_amount: Number(source.booking_pricing?.extra_charge_amount || 0),
+        player_options: (source.booking_pricing?.player_options || []).map(normalizePlayer),
+      },
       player_options: (source.player_options || []).map(normalizePlayer),
     };
   });
@@ -53,7 +65,8 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
   const [newFixedPlayerCount, setNewFixedPlayerCount] = useState("");
   const [duplicateFixedSource, setDuplicateFixedSource] = useState("1");
   const [duplicateFixedTarget, setDuplicateFixedTarget] = useState("");
-  const [newDuration, setNewDuration] = useState("30");
+  const [newDuration, setNewDuration] = useState("");
+  const [newBookingDuration, setNewBookingDuration] = useState("");
 
   const players = [...game.player_options].sort((a, b) => a.players - b.players);
   const fixedDurations = [...new Set(players.flatMap((player) =>
@@ -279,6 +292,18 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
     event.preventDefault();
     const payload = {
       ...game,
+      booking_pricing: {
+        ...(game.booking_pricing || {}),
+        mode: game.booking_pricing?.mode === "custom" ? "custom" : "sync",
+        extra_charge_enabled: game.booking_pricing?.extra_charge_enabled === true,
+        extra_charge_amount: Number(game.booking_pricing?.extra_charge_amount || 0),
+        player_options: (game.booking_pricing?.player_options || []).map(player => ({
+          ...player,
+          pricing_options: (player.pricing_options || []).map(option => option.type === "time_based"
+            ? { ...option, minute_rate: Number(option.minute_rate || 0), hour_rate: Number(option.hour_rate || 0) }
+            : { ...option, duration_minutes: Number(option.duration_minutes), price: Number(option.price || 0) })
+        }))
+      },
       player_options: game.player_options.map((player) => ({
         ...player,
         pricing_options: player.pricing_options.map((option) => option.type === "time_based" ? {
@@ -327,6 +352,110 @@ function GameEditor({ initialGame, mode = "create", onClose, onSave, saving, boo
               {!bookingsEnabled && !membershipsEnabled && <p className="text-xs text-gray-500">Bookings and Memberships are disabled for this club.</p>}
             </div>
           </section>
+
+          {bookingsEnabled && game.booking_enabled && <section className="space-y-3 rounded-xl border border-green-800/40 bg-[#0d0d0d] p-4">
+            <div>
+              <h3 className="font-semibold text-white">Booking pricing</h3>
+              <p className="text-xs text-gray-500">Bookings use this game's configured prices. No global fallback prices or durations are applied.</p>
+            </div>
+            <label className="block">
+              <span className={labelClass}>Booking price source</span>
+              <select value={game.booking_pricing?.mode || "sync"} onChange={(e) => setGame(old => ({
+                ...old,
+                booking_pricing: { ...(old.booking_pricing || {}), mode: e.target.value }
+              }))} className={fieldClass}>
+                <option value="sync">Sync with normal game pricing</option>
+                <option value="custom">Use separate booking pricing</option>
+              </select>
+            </label>
+            {game.booking_pricing?.mode === "custom" && <div className="space-y-3 rounded-lg border border-[#292929] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-gray-300">Separate booking prices</p>
+                <button type="button" onClick={() => setGame(old => ({
+                  ...old,
+                  booking_pricing: {
+                    ...(old.booking_pricing || {}),
+                    player_options: JSON.parse(JSON.stringify(old.player_options || []))
+                  }
+                }))} className="rounded-lg border border-blue-700/50 px-3 py-2 text-xs font-semibold text-blue-300">
+                  <Copy className="mr-1 inline h-3.5 w-3.5"/> Copy normal prices
+                </button>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="block"><span className={labelClass}>Adjust copied prices (%)</span><input type="number" step="0.01" value={game.booking_pricing?.adjustment_percent ?? ""} onChange={e => setGame(old => ({...old, booking_pricing:{...(old.booking_pricing||{}), adjustment_percent:e.target.value === "" ? "" : Number(e.target.value)}}))} placeholder="e.g. 10 or -5" className="h-9 w-36 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white"/></label>
+                <button type="button" onClick={() => setGame(old => {
+                  const percent = Number(old.booking_pricing?.adjustment_percent || 0);
+                  const copied = JSON.parse(JSON.stringify(old.player_options || []));
+                  const adjusted = copied.map(player => ({...player, pricing_options:(player.pricing_options||[]).map(option => ({
+                    ...option,
+                    ...(option.type === "fixed_duration" ? {price: Math.max(0, Number(option.price || 0) * (1 + percent / 100))} : {}),
+                    ...(option.type === "time_based" ? {minute_rate: Math.max(0, Number(option.minute_rate || 0) * (1 + percent / 100)), hour_rate: Math.max(0, Number(option.hour_rate || 0) * (1 + percent / 100))} : {})
+                  }))}));
+                  return {...old, booking_pricing:{...(old.booking_pricing||{}), player_options:adjusted}};
+                })} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400">Copy with adjustment</button>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="block"><span className={labelClass}>Add booking duration (minutes)</span><input type="number" min="1" max="10080" value={newBookingDuration} onChange={e => setNewBookingDuration(e.target.value)} placeholder="Duration" className="h-9 w-36 rounded-lg border border-[#303030] bg-[#090909] px-2 text-sm text-white"/></label>
+                <button type="button" onClick={() => {
+                  const duration = Number(newBookingDuration);
+                  if (!Number.isInteger(duration) || duration <= 0 || duration > 10080) return toast.error("Enter a valid duration in minutes.");
+                  setGame(old => ({...old, booking_pricing:{...(old.booking_pricing||{}), player_options:(old.booking_pricing?.player_options||[]).map(player => ({
+                    ...player,
+                    pricing_options:(player.pricing_options||[]).some(option => option.type === "fixed_duration" && Number(option.duration_minutes) === duration)
+                      ? player.pricing_options
+                      : [...(player.pricing_options||[]), {type:"fixed_duration",duration_minutes:duration,price:0,enabled:true}]
+                  }))}}));
+                  setNewBookingDuration("");
+                }} className="h-9 rounded-lg border border-green-700/50 px-3 text-xs font-semibold text-green-400">Add to all player counts</button>
+              </div>
+              {(game.booking_pricing?.player_options || []).length === 0 ? <p className="text-xs text-amber-300">No booking prices configured. Copy normal prices or add pricing to this game's normal pricing first.</p> :
+                <div className="space-y-2">{(game.booking_pricing.player_options || []).map(player => <div key={player.players} className="rounded-lg border border-[#292929] p-3">
+                  <p className="mb-2 text-xs font-semibold text-gray-300">{player.players} {player.players === 1 ? "player" : "players"}</p>
+                  <div className="flex flex-wrap gap-2">{(player.pricing_options || []).filter(option => option.enabled !== false).map((option, index) => <label key={`${player.players}-${index}`} className="flex items-center gap-2 rounded-md bg-[#191919] px-2 py-1.5 text-xs text-gray-300">
+                    <span>{option.type === "fixed_duration" ? `${option.duration_minutes} min ₹` : option.billing_unit === "per_hour" ? "Hourly ₹" : "Per min ₹"}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={option.type === "fixed_duration" ? option.price : option.billing_unit === "per_hour" ? option.hour_rate : option.minute_rate}
+                      onChange={e => {
+                        const value = e.target.value === "" ? 0 : Number(e.target.value);
+                        setGame(old => {
+                          const bookingPricing = old.booking_pricing || {};
+                          return {
+                            ...old,
+                            booking_pricing: {
+                              ...bookingPricing,
+                              player_options: (bookingPricing.player_options || []).map(row => {
+                                if (row.players !== player.players) return row;
+                                return {
+                                  ...row,
+                                  pricing_options: (row.pricing_options || []).map((item, i) => {
+                                    if (i !== index) return item;
+                                    if (item.type === "fixed_duration") return { ...item, price: value };
+                                    if (item.billing_unit === "per_hour") return { ...item, hour_rate: value };
+                                    return { ...item, minute_rate: value };
+                                  }),
+                                };
+                              }),
+                            },
+                          };
+                        });
+                      }}
+                      className="w-20 rounded border border-[#303030] bg-[#090909] px-2 py-1 text-white"
+                    />
+                    {option.type === "fixed_duration" && <button type="button" onClick={() => setGame(old => ({...old,booking_pricing:{...(old.booking_pricing||{}),player_options:(old.booking_pricing?.player_options||[]).map(row => row.players !== player.players ? row : ({...row,pricing_options:row.pricing_options.filter((item,i) => i !== index)}))}}))} className="text-red-400" title="Remove this booking duration"><X className="h-3.5 w-3.5"/></button>}
+                  </label>)}</div>
+                </div>)}</div>}
+            </div>}
+            <div className="rounded-lg border border-[#292929] p-3">
+              <label className="flex items-center justify-between gap-3 text-sm text-gray-200">
+                <span><span className="block">Add extra booking charge</span><span className="text-xs text-gray-500">Applied once to each paid booking.</span></span>
+                <input type="checkbox" checked={game.booking_pricing?.extra_charge_enabled === true} onChange={e => setGame(old => ({...old, booking_pricing:{...(old.booking_pricing||{}),extra_charge_enabled:e.target.checked}}))} className="h-4 w-4 accent-green-600"/>
+              </label>
+              {game.booking_pricing?.extra_charge_enabled && <label className="mt-3 block"><span className={labelClass}>Extra booking charge (₹)</span><input type="number" min="0" step="0.01" value={game.booking_pricing?.extra_charge_amount ?? 0} onChange={e => setGame(old => ({...old,booking_pricing:{...(old.booking_pricing||{}),extra_charge_amount:e.target.value === "" ? 0 : Number(e.target.value)}}))} className={fieldClass}/></label>}
+            </div>
+          </section>}
 
           <section className="space-y-3 rounded-xl border border-[#303030] bg-[#0d0d0d] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

@@ -4,13 +4,6 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { Plus, Pencil, Trash2, X } from "lucide-react";
 
-const SIZE_OPTIONS = [
-  ["large", "Large"],
-  ["medium", "Medium"],
-  ["small", "Small"],
-  ["ps", "PS"],
-];
-
 export default function TableManagement() {
   const { can } = useAuth();
   const canCreate = can("table_types_create");
@@ -19,14 +12,17 @@ export default function TableManagement() {
   const canAssignGames = can("table_types_assign_games");
   const [types, setTypes] = useState([]);
   const [games, setGames] = useState([]);
+  const [sizes, setSizes] = useState([]);
+  const [sizeForm, setSizeForm] = useState(null);
   const [form, setForm] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
     try {
-      const [typeResponse, gameResponse] = await Promise.all([
+      const [typeResponse, gameResponse, sizeResponse] = await Promise.all([
         api.get("/table-types"),
         api.get("/games"),
+        api.get("/table-sizes"),
       ]);
 
       setTypes(
@@ -35,11 +31,10 @@ export default function TableManagement() {
 
       setGames(
         Array.isArray(gameResponse.data)
-          ? gameResponse.data.filter(
-              (game) => game.status !== "inactive"
-            )
+          ? gameResponse.data.filter((game) => game.status !== "inactive")
           : []
       );
+      setSizes(Array.isArray(sizeResponse.data) ? sizeResponse.data : []);
     } catch (e) {
       toast.error(
         formatApiErrorDetail(e.response?.data?.detail)
@@ -57,10 +52,25 @@ export default function TableManagement() {
     e.preventDefault();
 
     try {
+      // Persist one canonical game key format regardless of whether an
+      // existing table type was saved with spaces or underscores.
+      const selectedGameKeys = new Set(
+        (form.supported_games || [])
+          .map((value) => String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_"))
+          .filter(Boolean)
+      );
+      // Resolve selections against the currently loaded active Game Management
+      // records. This drops stale legacy values that no longer have a game.
+      const supportedGames = [...new Set(
+        games
+          .map((game) => (game.normalized_name || game.name || "").trim().toLowerCase().replace(/[\s-]+/g, "_"))
+          .filter((gameKey) => gameKey && selectedGameKeys.has(gameKey))
+      )];
+
       const payload = {
         name: form.name.trim(),
         size: form.size,
-        supported_games: form.supported_games,
+        supported_games: supportedGames,
         status: form.status || "active",
       };
 
@@ -122,7 +132,7 @@ export default function TableManagement() {
           onClick={() =>
             setForm({
               name: "",
-              size: "large",
+              size: sizes[0]?.key || "",
               supported_games: [],
               status: "active",
             })
@@ -133,6 +143,17 @@ export default function TableManagement() {
           Add Table Type
         </button>}
       </div>
+
+      <section className="rounded-xl border border-theme bg-[var(--surface-card)] p-4">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">Physical sizes / categories</h2>
+            <p className="text-xs text-theme-muted">Manage the size labels used by table types.</p>
+          </div>
+          {canCreate && <button type="button" onClick={() => setSizeForm({ id: null, name: "" })} className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-3 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Add size</button>}
+        </div>
+        {sizes.length ? <div className="flex flex-wrap gap-2">{sizes.map((item) => <div key={item.id} className="flex items-center gap-2 rounded-lg border border-theme px-3 py-2 text-sm"><span>{item.name}</span>{canEdit && <button type="button" aria-label={`Edit ${item.name}`} onClick={() => setSizeForm({ id: item.id, name: item.name })} className="text-theme-secondary hover:text-white"><Pencil className="h-3.5 w-3.5" /></button>}</div>)}</div> : <p className="text-sm text-theme-subtle">No sizes configured yet.</p>}
+      </section>
 
       {loading ? (
         <p className="text-theme-muted">Loading table types…</p>
@@ -153,7 +174,7 @@ export default function TableManagement() {
                     {t.name}
                   </h2>
                   <p className="mt-1 text-xs uppercase tracking-wider text-theme-subtle">
-                    {t.size} · {t.status}
+                    {sizes.find((item) => item.key === t.size)?.name || t.size} · {t.status}
                   </p>
                 </div>
 
@@ -189,7 +210,11 @@ export default function TableManagement() {
                   >
                     {games.find(
                       (game) =>
-                        game.name.trim().toLowerCase() === g
+                        (game.normalized_name || game.name)
+                          .trim()
+                          .toLowerCase()
+                          .replace(/\s+/g, "_") ===
+                        String(g).trim().toLowerCase().replace(/\s+/g, "_")
                     )?.name || g}
                   </span>
                 ))}
@@ -238,18 +263,17 @@ export default function TableManagement() {
             <label className="block text-sm text-theme-secondary">
               Physical Size / Category
               <select
-                value={form.size}
-                onChange={(e) =>
-                  setForm({ ...form, size: e.target.value })
-                }
+                required
+                value={form.size || ""}
+                onChange={(e) => setForm({ ...form, size: e.target.value })}
                 className="mt-2 h-11 w-full rounded-lg border border-theme bg-[var(--surface-input)] px-3 text-white"
               >
-                {SIZE_OPTIONS.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
+                <option value="" disabled>Select a configured size</option>
+                {sizes.map((item) => (
+                  <option key={item.id} value={item.key}>{item.name}</option>
                 ))}
               </select>
+              {!sizes.length && <p className="mt-2 text-xs text-amber-400">Create a size below before saving a table type.</p>}
             </label>
 
             <div>
@@ -265,9 +289,13 @@ export default function TableManagement() {
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {games.map((game) => {
-                    const gameKey = game.name
+                    const gameKey = (game.normalized_name || game.name)
                       .trim()
-                      .toLowerCase();
+                      .toLowerCase()
+                      .replace(/\s+/g, "_");
+                    const selectedGameKeys = (form.supported_games || []).map(
+                      (value) => String(value).trim().toLowerCase().replace(/\s+/g, "_")
+                    );
 
                     return (
                       <label
@@ -276,9 +304,7 @@ export default function TableManagement() {
                       >
                         <input
                           type="checkbox"
-                          checked={(
-                            form.supported_games || []
-                          ).includes(gameKey)}
+                          checked={selectedGameKeys.includes(gameKey)}
                           disabled={!canAssignGames}
                           onChange={(e) =>
                             setForm({
@@ -288,9 +314,9 @@ export default function TableManagement() {
                                     ...(form.supported_games || []),
                                     gameKey,
                                   ]
-                                : (
-                                    form.supported_games || []
-                                  ).filter((x) => x !== gameKey),
+                                : (form.supported_games || []).filter(
+                                    (value) => String(value).trim().toLowerCase().replace(/\s+/g, "_") !== gameKey
+                                  ),
                             })
                           }
                         />
@@ -322,6 +348,27 @@ export default function TableManagement() {
           </form>
         </div>
       )}
+      {sizeForm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" onClick={() => setSizeForm(null)}>
+          <form className="w-full max-w-sm space-y-4 rounded-2xl border border-theme bg-[var(--surface-card)] p-5" onClick={(e) => e.stopPropagation()} onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const payload = { name: sizeForm.name.trim() };
+              if (!payload.name) return toast.error("Enter a size name");
+              if (sizeForm.id) await api.put(`/table-sizes/${sizeForm.id}`, payload);
+              else await api.post("/table-sizes", payload);
+              toast.success(sizeForm.id ? "Size updated" : "Size created");
+              setSizeForm(null);
+              await load();
+            } catch (error) { toast.error(formatApiErrorDetail(error.response?.data?.detail)); }
+          }}>
+            <div className="flex items-center justify-between"><h3 className="font-semibold">{sizeForm.id ? "Edit size" : "Add size"}</h3><button type="button" onClick={() => setSizeForm(null)}><X className="h-5 w-5" /></button></div>
+            <label className="block text-sm text-theme-secondary">Size name<input autoFocus required value={sizeForm.name} onChange={(e) => setSizeForm({ ...sizeForm, name: e.target.value })} placeholder="e.g. Tournament size" className="mt-2 h-11 w-full rounded-lg border border-theme bg-[var(--surface-input)] px-3 text-white" /></label>
+            <button className="h-11 w-full rounded-xl bg-green-700 font-semibold text-white">{sizeForm.id ? "Save changes" : "Add size"}</button>
+          </form>
+        </div>
+      )}
+
     </div>
   );
 }

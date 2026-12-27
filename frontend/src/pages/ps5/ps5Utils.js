@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -47,14 +48,7 @@ export function usePS5Data(interval = 10000) {
     bookings: [],
     sessions: [],
     memberships: [],
-    pricing: {
-      players: {
-        1: 129,
-        2: 199,
-        3: 299,
-        4: 369,
-      },
-    },
+    pricing: {},
   });
 
   const [loading, setLoading] = useState(true);
@@ -67,45 +61,77 @@ export function usePS5Data(interval = 10000) {
     }
 
     try {
-      // Do not request membership data when the Super Admin has disabled it.
-      // A 403 can still occur if access changes between the flag refresh and request.
       const membershipsRequest = membershipsEnabled
         ? api.get("/memberships").catch((error) => {
-            if (error.response?.status === 403) return { data: [] };
+            if (error.response?.status === 403) {
+              return { data: [] };
+            }
             throw error;
           })
         : Promise.resolve({ data: [] });
 
-      const [t, b, s, m, p] = await Promise.all([
+      const [t, b, s, m, p, g] = await Promise.all([
         api.get("/tables"),
         api.get("/bookings"),
         api.get("/sessions/active"),
         membershipsRequest,
         api.get("/settings/game-pricing"),
+        api.get("/booking-games"),
       ]);
 
-      const rows = Array.isArray(t.data) ? t.data : t.data?.tables || [];
-      const stations = rows;
+      const rows = Array.isArray(t.data)
+        ? t.data
+        : t.data?.tables || [];
+
+      const enabledGames = Array.isArray(g.data) ? g.data : [];
+
+      const normalizeGame = (value) =>
+        String(value || "")
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, "_");
+
+      const bookableGameNames = new Set(
+        enabledGames
+          .flatMap((game) => [
+            normalizeGame(game.normalized_name),
+            normalizeGame(game.name),
+          ])
+          .filter(Boolean)
+      );
+
+      // Only include tables supporting games enabled
+      // for bookings in Game Management.
+      const stations = rows.filter((table) => {
+        const supportedGames =
+          Array.isArray(table.supported_games) &&
+          table.supported_games.length
+            ? table.supported_games
+            : [table.game_type];
+
+        return supportedGames.some((game) =>
+          bookableGameNames.has(normalizeGame(game))
+        );
+      });
 
       setData({
         stations,
+
         bookings: Array.isArray(b.data) ? b.data : [],
-        sessions: (Array.isArray(s.data) ? s.data : []).filter((x) =>
-          stations.some((table) => table.id === x.table_id),
+
+        sessions: (
+          Array.isArray(s.data) ? s.data : []
+        ).filter((x) =>
+          stations.some((table) => table.id === x.table_id)
         ),
+
         memberships: (m.data || []).filter(
-          (x) => !x.is_expired && Number(x.remaining_total_seconds || 0) > 0,
+          (x) =>
+            !x.is_expired &&
+            Number(x.remaining_total_seconds || 0) > 0
         ),
-        pricing: p.data || {
-          ps5: {
-            players: {
-              1: 129,
-              2: 199,
-              3: 299,
-              4: 369,
-            },
-          },
-        },
+
+        pricing: p.data || {},
       });
 
       setError(null);
@@ -114,7 +140,9 @@ export function usePS5Data(interval = 10000) {
         e.response?.data?.detail ||
         "Could not load PS5 data. Check your connection and try again.";
 
-      if (!quiet) setError(message);
+      if (!quiet) {
+        setError(message);
+      }
     } finally {
       setLoading(false);
     }
@@ -145,7 +173,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
   }
 
   const active = sessions.find(
-    (s) => s.table_id === station.id && s.status === "active",
+    (s) => s.table_id === station.id && s.status === "active"
   );
 
   if (active) {
@@ -155,29 +183,33 @@ export function conflictFor(station, start, end, bookings, sessions) {
 
     let availableAt = null;
 
-    // Membership session availability
     if (active.billing_type === "membership") {
       if (active.membership_exhausted && active.pause_started_at) {
         availableAt = new Date(active.pause_started_at);
       } else if (!active.is_paused && active.membership_state) {
         const dailyRemaining = Math.max(
           0,
-          Number(active.membership_state.remaining_seconds_today || 0),
+          Number(active.membership_state.remaining_seconds_today || 0)
         );
 
         const totalRemaining = Math.max(
           0,
-          Number(active.membership_state.remaining_total_seconds || 0),
+          Number(active.membership_state.remaining_total_seconds || 0)
         );
 
-        const creditSeconds = Math.min(dailyRemaining, totalRemaining);
+        const creditSeconds = Math.min(
+          dailyRemaining,
+          totalRemaining
+        );
 
         const expiry = active.membership_state.expires_at
           ? new Date(active.membership_state.expires_at)
           : null;
 
         if (creditSeconds > 0) {
-          availableAt = new Date(Date.now() + creditSeconds * 1000);
+          availableAt = new Date(
+            Date.now() + creditSeconds * 1000
+          );
 
           if (
             expiry &&
@@ -192,7 +224,11 @@ export function conflictFor(station, start, end, bookings, sessions) {
       }
 
       if (availableAt && !Number.isNaN(availableAt.getTime())) {
-        if (sessionStart && start < availableAt && end > sessionStart) {
+        if (
+          sessionStart &&
+          start < availableAt &&
+          end > sessionStart
+        ) {
           return {
             kind: "live",
             label: `Membership live until ${availableAt.toLocaleTimeString(
@@ -200,7 +236,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
               {
                 hour: "2-digit",
                 minute: "2-digit",
-              },
+              }
             )}`,
           };
         }
@@ -211,7 +247,6 @@ export function conflictFor(station, start, end, bookings, sessions) {
         };
       }
     } else {
-      // Regular timed session
       if (active.game_timer_enabled) {
         const mode = active.timer_mode;
 
@@ -221,7 +256,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
           } else if (active.timer_started_at) {
             availableAt = new Date(
               new Date(active.timer_started_at).getTime() +
-                Number(active.timer_remaining_seconds || 0) * 1000,
+                Number(active.timer_remaining_seconds || 0) * 1000
             );
           }
         } else if (
@@ -231,7 +266,7 @@ export function conflictFor(station, start, end, bookings, sessions) {
         ) {
           availableAt = new Date(
             new Date(active.timer_started_at).getTime() +
-              Number(active.timer_remaining_seconds || 0) * 1000,
+              Number(active.timer_remaining_seconds || 0) * 1000
           );
         }
       }
@@ -243,37 +278,41 @@ export function conflictFor(station, start, end, bookings, sessions) {
         };
       }
 
-      if (start < availableAt) {
+      if (start < availableAt && end > (sessionStart || new Date(0))) {
         return {
           kind: "live",
-          label: `Live until ${availableAt.toLocaleTimeString("en-IN", {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}`,
+          label: `Live until ${availableAt.toLocaleTimeString(
+            "en-IN",
+            {
+              hour: "2-digit",
+              minute: "2-digit",
+            }
+          )}`,
         };
       }
     }
-  } else if (String(station.status || "").toLowerCase() === "running") {
+  }
+
+  const overlappingBooking = bookings.find((booking) => {
+    if (
+      booking.table_id !== station.id ||
+      booking.status !== "confirmed"
+    ) {
+      return false;
+    }
+
+    const bookingStart = new Date(booking.start_at);
+    const bookingEnd = new Date(booking.end_at);
+
+    return start < bookingEnd && end > bookingStart;
+  });
+
+  if (overlappingBooking) {
     return {
-      kind: "live",
-      label: "Currently running",
+      kind: "booked",
+      label: `Booked · ${overlappingBooking.customer_name || "Reserved"}`,
     };
   }
 
-  // Check confirmed bookings
-  const booking = bookings.find(
-    (b) =>
-      b.table_id === station.id &&
-      b.status === "confirmed" &&
-      new Date(b.start_at) < end &&
-      new Date(b.end_at) > start,
-  );
-
-  return booking
-    ? {
-        kind: "booked",
-        label: `Booked · ${booking.customer_name}`,
-        booking,
-      }
-    : null;
+  return null;
 }

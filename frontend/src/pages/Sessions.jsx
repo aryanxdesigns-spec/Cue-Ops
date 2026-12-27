@@ -742,6 +742,18 @@ export default function Sessions() {
             ? Math.max(0, Math.floor(Number(s.membership_state.remaining_seconds_today || 0) - (!s.is_paused && s.membership_state.as_of ? (Date.now() - new Date(s.membership_state.as_of).getTime()) / 1000 : 0)))
             : 0;
           const timerPromptTarget = pendingTimerPrompts.find((x) => x.id === s.id);
+          const timerPromptExtendOptions = timerPromptTarget && canExtend
+            ? (timerPromptTarget.managed_game_name
+              ? (timerPromptTarget.managed_fixed_options || [])
+              : [30, 60].map((duration_minutes) => ({ duration_minutes })))
+            : [];
+          const timerPromptCanContinue = Boolean(
+            timerPromptTarget &&
+            canResume &&
+            (timerPromptTarget.managed_game_name
+              ? timerPromptTarget.managed_time_based_enabled
+              : timerPromptTarget.game_type !== "pool" && timerPromptTarget.game_type !== "ps5"),
+          );
           return (
             <div
               key={s.id}
@@ -973,28 +985,35 @@ export default function Sessions() {
                       The selected time has ended. Billing for this block is frozen. Ask the customer whether they want to stop or continue.
                     </p>
                     <div className="grid grid-cols-2 gap-3">
-                      {canExtend && (timerPromptTarget.managed_game_name
-                        ? (timerPromptTarget.managed_fixed_options || []).map((option) => (
-                          <button key={option.duration_minutes} onClick={() => extendTimer(timerPromptTarget, Number(option.duration_minutes))} className="min-w-0 h-11 rounded-xl bg-green-700 hover:bg-green-800 px-2 text-white text-sm font-semibold">
-                            Add {option.duration_minutes} min · ₹{option.price}
-                          </button>
-                        ))
-                        : [30, 60].map((minutes) => (
-                          <button key={minutes} onClick={() => extendTimer(timerPromptTarget, minutes)} className="min-w-0 h-11 rounded-xl bg-green-700 hover:bg-green-800 px-2 text-white text-sm font-semibold">
-                            Add {minutes} min
-                          </button>
-                        )))}
-                      {canResume && (timerPromptTarget.managed_game_name
-                        ? timerPromptTarget.managed_time_based_enabled
-                        : timerPromptTarget.game_type !== "pool" && timerPromptTarget.game_type !== "ps5") && (
-                        <button onClick={() => continueTimer(timerPromptTarget)} className="min-w-0 h-11 rounded-xl border border-amber-500/40 bg-amber-500/10 px-2 text-amber-200 text-sm font-semibold">
-                          Continue normally
+                      {[
+                        ...timerPromptExtendOptions.map((option) => ({
+                          key: `extend-${option.duration_minutes}`,
+                          label: `Add ${option.duration_minutes} min${option.price == null ? "" : ` · ₹${option.price}`}`,
+                          onClick: () => extendTimer(timerPromptTarget, Number(option.duration_minutes)),
+                          className: "bg-green-700 hover:bg-green-800 text-white",
+                        })),
+                        ...(timerPromptCanContinue ? [{
+                          key: "continue-normally",
+                          label: "Continue normally",
+                          onClick: () => continueTimer(timerPromptTarget),
+                          className: "border border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15",
+                        }] : []),
+                        ...(canEnd ? [{
+                          key: "stop-generate-bill",
+                          label: i18n.t("sessions.stopGenerateBill"),
+                          onClick: () => endExpiredTimer(timerPromptTarget),
+                          className: "bg-red-900/50 hover:bg-red-900/70 border border-red-800 text-red-100",
+                        }] : []),
+                      ].map((action, index, actions) => (
+                        <button
+                          key={action.key}
+                          onClick={action.onClick}
+                          className={`min-w-0 h-11 rounded-xl px-2 text-sm font-semibold ${action.className} ${actions.length % 2 === 1 && index === actions.length - 1 ? "col-span-2" : ""}`}
+                        >
+                          {action.label}
                         </button>
-                      )}
+                      ))}
                     </div>
-                    {canEnd && <button onClick={() => endExpiredTimer(timerPromptTarget)} className="w-full h-11 rounded-xl bg-red-900/50 hover:bg-red-900/70 border border-red-800 text-red-100 font-semibold">
-                      {i18n.t("sessions.stopGenerateBill")}
-                    </button>}
                   </div>
                 </div>
               )}

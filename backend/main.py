@@ -492,20 +492,20 @@ class ResetPasswordReq(BaseModel):
 
 class TableTypeIn(BaseModel):
     name: str
-    size: Literal["large", "medium", "small", "ps"]
+    size: str
     supported_games: List[str]
     status: Literal["active", "inactive"] = "active"
 
 class TableTypeUpdate(BaseModel):
     name: Optional[str] = None
-    size: Optional[Literal["large", "medium", "small", "ps"]] = None
+    size: Optional[str] = None
     supported_games: Optional[List[str]] = None
     status: Optional[Literal["active", "inactive"]] = None
 
 class TableIn(BaseModel):
     table_number: str
     table_name: str
-    table_size: Literal["large", "medium", "small", "ps", "ps5"] = "large"
+    table_size: str = "large"
     table_type_id: Optional[str] = None
     table_type_name: Optional[str] = None
     supported_games: Optional[List[str]] = None
@@ -538,7 +538,7 @@ class TableUpdate(BaseModel):
     table_name: Optional[str] = None
     hourly_rate: Optional[float] = None
     status: Optional[str] = None
-    table_size: Optional[Literal["large", "medium", "small", "ps", "ps5"]] = None
+    table_size: Optional[str] = None
     table_type_id: Optional[str] = None
     table_type_name: Optional[str] = None
     supported_games: Optional[List[str]] = None
@@ -1362,6 +1362,63 @@ async def _developer_mode_is_allowed(user):
     return bool((club or {}).get("developer_mode_enabled", False))
 
 
+# ---- Personal user preferences ----
+class PreferencesUpdate(BaseModel):
+    timezone: str = "Asia/Kolkata"
+    date_format: Literal["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD MMM YYYY", "MMM DD, YYYY"] = "DD/MM/YYYY"
+    time_format: Literal["12h", "24h"] = "12h"
+    theme: Literal["dark", "light", "system"] = "dark"
+    language: Literal["en", "hi"] = "en"
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value):
+        value = str(value or "").strip()
+        try:
+            ZoneInfo(value)
+        except Exception:
+            raise ValueError("Choose a valid timezone")
+        return value
+
+
+@api.get("/settings/preferences")
+async def get_user_preferences(user=Depends(get_current_user)):
+    """Return the signed-in user's personal display and regional preferences."""
+    saved = await db.users.find_one(
+        {"id": user["id"]},
+        {"_id": 0, "preferences": 1},
+    )
+    defaults = {
+        "timezone": "Asia/Kolkata",
+        "date_format": "DD/MM/YYYY",
+        "time_format": "12h",
+        "theme": "dark",
+        "language": "en",
+    }
+    preferences = (saved or {}).get("preferences") or {}
+    # Ignore unknown/invalid legacy values and retain safe defaults.
+    try:
+        return PreferencesUpdate(**{**defaults, **preferences}).model_dump()
+    except Exception:
+        return defaults
+
+
+@api.put("/settings/preferences")
+async def update_user_preferences(
+    body: PreferencesUpdate,
+    user=Depends(get_current_user),
+):
+    """Save preferences only to the currently authenticated user's tenant record."""
+    preferences = body.model_dump()
+    result = await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"preferences": preferences, "updated_at": iso(now_utc())}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="User not found")
+    return preferences
+
+
 # ---- Developer timing controls (tenant-scoped; only users with settings_update) ----
 class DeveloperTimingUpdate(BaseModel):
     enabled: bool = False
@@ -1504,6 +1561,67 @@ async def update_game_pricing(body: GamePricingUpdate, user=Depends(require_perm
 
 
 # ---- Dynamic club-specific game management ----
+def _table_game_key(value) -> str:
+    """Canonical identifier shared by Game Management and table configurations."""
+    return re.sub(r"\s+", "_", str(value or "").strip().casefold())
+
+
+def _normalize_booking_pricing(raw, normal_player_options):
+    raw = raw if isinstance(raw, dict) else {}
+    mode = raw.get("mode", "sync")
+    if mode not in ("sync", "custom"):
+        raise HTTPException(status_code=400, detail="Booking pricing mode must be sync or custom")
+    extra_enabled = raw.get("extra_charge_enabled", False)
+    extra_amount = raw.get("extra_charge_amount", 0)
+    if not isinstance(extra_enabled, bool):
+        raise HTTPException(status_code=400, detail="Extra booking charge setting must be true or false")
+    if isinstance(extra_amount, bool) or not isinstance(extra_amount, (int, float)) or not math.isfinite(float(extra_amount)) or extra_amount < 0:
+        raise HTTPException(status_code=400, detail="Extra booking charge must be a valid non-negative amount")
+
+    source = normal_player_options if mode == "sync" else raw.get("player_options", [])
+    if not isinstance(source, list):
+        raise HTTPException(status_code=400, detail="Invalid booking player pricing")
+    normalized = []
+    seen = set()
+    for player in source:
+        if not isinstance(player, dict):
+            raise HTTPException(status_code=400, detail="Invalid booking player configuration")
+        count = player.get("players")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 100 or count in seen:
+            raise HTTPException(status_code=400, detail="Invalid or duplicate booking player count")
+        seen.add(count)
+        options = player.get("pricing_options") or []
+        if not isinstance(options, list):
+            raise HTTPException(status_code=400, detail="Invalid booking pricing options")
+        clean = []
+        durations = set()
+        for option in options:
+            if not isinstance(option, dict) or option.get("enabled", True) is False:
+                continue
+            kind = option.get("type")
+            if kind == "fixed_duration":
+                duration, price = option.get("duration_minutes"), option.get("price")
+                if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0 or duration > 10080 or duration in durations:
+                    raise HTTPException(status_code=400, detail="Invalid or duplicate booking duration")
+                if isinstance(price, bool) or not isinstance(price, (int, float)) or not math.isfinite(float(price)) or price < 0:
+                    raise HTTPException(status_code=400, detail="Invalid booking package price")
+                durations.add(duration)
+                clean.append({"type": kind, "duration_minutes": duration, "price": float(price), "enabled": True})
+            elif kind == "time_based":
+                minute_rate, hour_rate = option.get("minute_rate"), option.get("hour_rate")
+                unit = option.get("billing_unit")
+                if unit not in ("per_minute", "per_hour") or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) or v < 0 for v in (minute_rate, hour_rate)):
+                    raise HTTPException(status_code=400, detail="Invalid booking time-based rate")
+                clean.append({"type": kind, "minute_rate": float(minute_rate), "hour_rate": float(hour_rate), "billing_unit": unit, "enabled": True})
+        normalized.append({"players": count, "pricing_options": clean})
+    return {
+        "mode": mode,
+        "extra_charge_enabled": extra_enabled,
+        "extra_charge_amount": float(extra_amount) if extra_enabled else 0.0,
+        "player_options": normalized if mode == "custom" else [],
+    }
+
+
 def _normalize_game_payload(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid game data")
@@ -1584,6 +1702,7 @@ def _normalize_game_payload(payload: dict) -> dict:
     booking_enabled = payload.get("booking_enabled", False)
     if not isinstance(membership_enabled, bool) or not isinstance(booking_enabled, bool):
         raise HTTPException(status_code=400, detail="Membership and booking allowances must be true or false")
+    booking_pricing = _normalize_booking_pricing(payload.get("booking_pricing"), normalized_players)
 
     return {
         "name": name,
@@ -1593,6 +1712,7 @@ def _normalize_game_payload(payload: dict) -> dict:
         "status": "inactive" if payload.get("status") == "inactive" else "active",
         "membership_enabled": membership_enabled,
         "booking_enabled": booking_enabled,
+        "booking_pricing": booking_pricing,
     }
 
 
@@ -1764,7 +1884,13 @@ async def update_game(game_id: str, payload: dict = Body(...), user=Depends(requ
     if not existing:
         raise HTTPException(status_code=404, detail="Game not found")
     game = _normalize_game_payload(payload)
-    if game.get("player_options") != existing.get("player_options") and not has_permission(user, "games_manage_pricing"):
+    existing_booking_pricing = _normalize_booking_pricing(
+        existing.get("booking_pricing"), existing.get("player_options") or []
+    )
+    if (
+        game.get("player_options") != existing.get("player_options")
+        or game.get("booking_pricing") != existing_booking_pricing
+    ) and not has_permission(user, "games_manage_pricing"):
         raise HTTPException(status_code=403, detail="Permission denied: games_manage_pricing")
     duplicate = await db.games.find_one({"normalized_name": game["normalized_name"], "id": {"$ne": game_id}}, {"_id": 1})
     if duplicate:
@@ -2608,10 +2734,29 @@ async def _ps5_mark_no_shows(now=None):
 @api.get("/booking-games")
 async def list_booking_games(user=Depends(require_permission("view_bookings"))):
     await _assert_club_module_enabled(user, "bookings")
-    return await db.games.find(
+    games = await db.games.find(
         {"status": {"$ne": "inactive"}, "booking_enabled": True},
-        {"_id": 0, "id": 1, "name": 1, "normalized_name": 1, "membership_enabled": 1}
+        {"_id": 0, "id": 1, "name": 1, "normalized_name": 1, "membership_enabled": 1, "player_options": 1, "booking_pricing": 1}
     ).sort("created_at", 1).to_list(1000)
+    bookable = []
+    for game in games:
+        config = game.get("booking_pricing") or {}
+        player_options = (
+            config.get("player_options") or []
+            if config.get("mode") == "custom"
+            else game.get("player_options") or []
+        )
+        has_duration_price = any(
+            option.get("type") == "fixed_duration"
+            and option.get("enabled", True) is not False
+            and isinstance(option.get("duration_minutes"), int)
+            and isinstance(option.get("price"), (int, float))
+            for player in player_options
+            for option in (player.get("pricing_options") or [])
+        )
+        if has_duration_price:
+            bookable.append(game)
+    return bookable
 
 
 @api.get("/bookings")
@@ -2709,8 +2854,8 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
     start, end = _ps5_parse_datetime(body.start_at), _ps5_parse_datetime(body.end_at)
     duration_seconds = (end - start).total_seconds()
     duration_minutes = int(duration_seconds / 60)
-    if duration_seconds <= 0 or duration_seconds % 60 != 0 or duration_minutes not in (30, 60, 90, 120, 180, 240, 300, 360):
-        raise HTTPException(status_code=400, detail="Booking duration must be between 30 minutes and 6 hours in supported increments")
+    if duration_seconds <= 0 or duration_seconds % 60 != 0:
+        raise HTTPException(status_code=400, detail="Booking duration must be a positive whole number of minutes")
     if start < now_utc():
         raise HTTPException(status_code=400, detail="Cannot create a booking in the past")
     game_type = str(allowed_game.get("normalized_name") or allowed_game.get("name") or game_type).strip().casefold().replace(" ", "_")
@@ -2759,17 +2904,29 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
                 remaining = max(0, int((daily_allowance - used - reserved) // 60))
                 raise HTTPException(status_code=400, detail=f"Membership daily limit exceeded. Only {remaining} minute(s) remain for {day_cursor.isoformat()}.")
             day_cursor += timedelta(days=1)
-    pricing = await _get_game_pricing()
-    if game_type == "ps5":
-        hourly_rate = (pricing.get("ps5") or {}).get("players", {}).get(str(body.player_count))
-        if hourly_rate is None:
-            raise HTTPException(status_code=400, detail="Invalid PS5 player count or pricing")
-        amount = 0.0 if membership else round(float(hourly_rate) * duration_seconds / 3600, 2)
+    booking_config = allowed_game.get("booking_pricing") or {"mode": "sync", "extra_charge_enabled": False}
+    pricing_players = (
+        booking_config.get("player_options") or []
+        if booking_config.get("mode") == "custom"
+        else allowed_game.get("player_options") or []
+    )
+    player_config = next((row for row in pricing_players if int(row.get("players", 0)) == int(body.player_count)), None)
+    if not player_config:
+        raise HTTPException(status_code=400, detail="Selected player count is not configured for this game's bookings")
+    active_options = [option for option in (player_config.get("pricing_options") or []) if option.get("enabled", True) is not False]
+    fixed_option = next((option for option in active_options if option.get("type") == "fixed_duration" and int(option.get("duration_minutes", 0)) == duration_minutes), None)
+    time_option = next((option for option in active_options if option.get("type") == "time_based"), None)
+    if fixed_option:
+        base_amount = float(fixed_option.get("price", 0))
+    elif time_option:
+        unit = time_option.get("billing_unit")
+        rate = float(time_option.get("hour_rate" if unit == "per_hour" else "minute_rate", 0) or 0)
+        base_amount = rate * (duration_minutes / 60 if unit == "per_hour" else duration_minutes)
     else:
-        if game_type == "pool" and duration_minutes not in (30, 60):
-            raise HTTPException(status_code=400, detail="Pool bookings must be 30 or 60 minutes")
-        amount = 0.0 if membership else _fixed_block_price(game_type, int(body.player_count), duration_minutes, pricing)
-        hourly_rate = round(amount * 60 / duration_minutes, 2)
+        raise HTTPException(status_code=400, detail="Selected duration and player count have no active booking price configured")
+    extra_charge = float(booking_config.get("extra_charge_amount", 0) or 0) if booking_config.get("extra_charge_enabled") else 0.0
+    amount = 0.0 if membership else round(base_amount + extra_charge, 2)
+    hourly_rate = round(base_amount * 60 / duration_minutes, 2)
     selected = next((t for t in stations if t.get("id") == body.table_id), None) if body.table_id else None
     candidates = [selected] if selected else stations
     if body.table_id and not selected:
@@ -2795,7 +2952,9 @@ async def create_booking(body: PS5BookingCreate, user=Depends(get_current_user))
         "table_number": selected["table_number"], "table_name": selected.get("table_name", ""),
         "game_type": game_type, "start_at": iso(start), "end_at": iso(end),
         "duration_minutes": duration_minutes, "player_count": body.player_count,
-        "hourly_rate": float(hourly_rate), "billing_type": "membership" if membership else "normal",
+        "hourly_rate": float(hourly_rate), "base_amount": round(base_amount, 2),
+        "booking_extra_charge": round(extra_charge, 2),
+        "billing_type": "membership" if membership else "normal",
         "membership_id": membership["id"] if membership else None,
         "membership_name": membership.get("member_name") if membership else None,
         "amount": amount, "payment_due_at_session_end": bool(membership),
@@ -3008,6 +3167,68 @@ async def cancel_ps5_booking(booking_id: str, user=Depends(require_permission("b
     return {"ok": True, "message": "PS5 booking cancelled"}
 
 
+def _table_size_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().casefold()).strip("_")
+
+
+@api.get("/table-sizes")
+async def list_table_sizes(user=Depends(require_permission("view_table_types"))):
+    # Backfill labels for existing table types so upgrades preserve current data.
+    legacy = await db.table_types.find({}, {"_id": 0, "size": 1}).to_list(1000)
+    for item in legacy:
+        key = _table_size_key(item.get("size"))
+        if key:
+            label = " ".join(key.replace("_", " ").split()).title()
+            await db.table_sizes.update_one(
+                {"key": key},
+                {"$setOnInsert": {"id": str(uuid.uuid4()), "key": key, "name": label, "status": "active", "created_at": iso(now_utc())}},
+                upsert=True,
+            )
+    return await db.table_sizes.find({"status": "active"}, {"_id": 0}).sort("name", 1).to_list(500)
+
+
+@api.post("/table-sizes")
+async def create_table_size(body: dict = Body(...), user=Depends(require_permission("table_types_create"))):
+    name = " ".join(str(body.get("name") or "").strip().split())
+    key = _table_size_key(name)
+    if not name or not key:
+        raise HTTPException(status_code=400, detail="Size name is required")
+    if await db.table_sizes.find_one({"key": key}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail="A size with this name already exists")
+    doc = {"id": str(uuid.uuid4()), "key": key, "name": name, "status": "active", "created_at": iso(now_utc())}
+    await db.table_sizes.insert_one(doc.copy())
+    await _record_endpoint_activity(user, "table_size.created", "tables", f"Created table size {name}", locals())
+    return doc
+
+
+@api.put("/table-sizes/{size_id}")
+async def update_table_size(size_id: str, body: dict = Body(...), user=Depends(require_permission("table_types_edit"))):
+    current = await db.table_sizes.find_one({"id": size_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Table size not found")
+    name = " ".join(str(body.get("name") or "").strip().split())
+    if not name:
+        raise HTTPException(status_code=400, detail="Size name is required")
+    duplicate = await db.table_sizes.find_one({"id": {"$ne": size_id}, "name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}, {"_id": 1})
+    if duplicate:
+        raise HTTPException(status_code=409, detail="A size with this name already exists")
+    # Keep the key stable so existing table types and tables remain linked.
+    await db.table_sizes.update_one({"id": size_id}, {"$set": {"name": name, "updated_at": iso(now_utc())}})
+    return await db.table_sizes.find_one({"id": size_id}, {"_id": 0})
+
+
+@api.delete("/table-sizes/{size_id}")
+async def delete_table_size(size_id: str, user=Depends(require_permission("table_types_delete"))):
+    current = await db.table_sizes.find_one({"id": size_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Table size not found")
+    used = await db.table_types.find_one({"size": current["key"]}, {"_id": 1})
+    if used:
+        raise HTTPException(status_code=409, detail="This size is used by table types. Edit the size name instead of deleting it.")
+    await db.table_sizes.delete_one({"id": size_id})
+    return {"ok": True}
+
+
 @api.get("/table-types")
 async def list_table_types(user=Depends(require_permission("view_table_types"))):
     return await db.table_types.find({}, {"_id": 0}).sort("name", 1).to_list(500)
@@ -3022,20 +3243,21 @@ async def create_table_type(
         raise HTTPException(status_code=403, detail="Permission denied: table_types_assign_games")
     name = " ".join((body.name or "").strip().split())
     games = list(dict.fromkeys(
-        (g or "").strip().lower()
-        for g in body.supported_games
-        if (g or "").strip()
+        _table_game_key(game)
+        for game in body.supported_games
+        if _table_game_key(game)
     ))
 
     allowed_games = await db.games.find(
         {"status": {"$ne": "inactive"}},
-        {"_id": 0, "name": 1}
+        {"_id": 0, "name": 1, "normalized_name": 1}
     ).to_list(1000)
 
     allowed = {
-        str(game.get("name", "")).strip().casefold()
+        _table_game_key(value)
         for game in allowed_games
-        if str(game.get("name", "")).strip()
+        for value in (game.get("normalized_name"), game.get("name"))
+        if _table_game_key(value)
     }
 
     if not name:
@@ -3044,22 +3266,14 @@ async def create_table_type(
             detail="Table type name is required"
         )
 
+    size_key = _table_size_key(body.size)
+    if not await db.table_sizes.find_one({"key": size_key, "status": "active"}, {"_id": 1}):
+        raise HTTPException(status_code=400, detail="Select a valid configured table size")
+
     if not games or any(g not in allowed for g in games):
         raise HTTPException(
             status_code=400,
             detail="Select supported games from Game Management"
-        )
-
-    if body.size == "ps" and games != ["ps5"]:
-        raise HTTPException(
-            status_code=400,
-            detail="PS type can support PS5 only"
-        )
-
-    if body.size != "ps" and "ps5" in games:
-        raise HTTPException(
-            status_code=400,
-            detail="PS5 must use the PS table type"
         )
 
     duplicate = await db.table_types.find_one(
@@ -3081,7 +3295,7 @@ async def create_table_type(
     doc = {
         "id": str(uuid.uuid4()),
         "name": name,
-        "size": body.size,
+        "size": size_key,
         "supported_games": games,
         "status": body.status,
         "created_at": iso(now_utc())
@@ -3121,41 +3335,40 @@ async def update_table_type(
 
     if "supported_games" in update:
         update["supported_games"] = list(dict.fromkeys(
-            (g or "").strip().lower()
-            for g in update["supported_games"]
-            if (g or "").strip()
+            _table_game_key(game)
+            for game in update["supported_games"]
+            if _table_game_key(game)
         ))
 
     size = update.get("size", current["size"])
+    if "size" in update:
+        size = _table_size_key(size)
+        if not await db.table_sizes.find_one({"key": size, "status": "active"}, {"_id": 1}):
+            raise HTTPException(status_code=400, detail="Select a valid configured table size")
+        update["size"] = size
     games = update.get(
         "supported_games",
         current["supported_games"]
     )
 
-    allowed_games = await db.games.find(
-        {"status": {"$ne": "inactive"}},
-        {"_id": 0, "name": 1}
-    ).to_list(1000)
+    if "supported_games" in update:
+        allowed_games = await db.games.find(
+            {"status": {"$ne": "inactive"}},
+            {"_id": 0, "name": 1, "normalized_name": 1}
+        ).to_list(1000)
 
-    allowed = {
-        str(game.get("name", "")).strip().casefold()
-        for game in allowed_games
-        if str(game.get("name", "")).strip()
-    }
+        allowed = {
+            _table_game_key(value)
+            for game in allowed_games
+            for value in (game.get("normalized_name"), game.get("name"))
+            if _table_game_key(value)
+        }
 
-    if not games or any(g not in allowed for g in games):
-        raise HTTPException(
-            status_code=400,
-            detail="Select supported games from Game Management"
-        )
-
-    if (size == "ps" and games != ["ps5"]) or (
-        size != "ps" and "ps5" in games
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="PS table types must support PS5 only"
-        )
+        if not games or any(game_key not in allowed for game_key in games):
+            raise HTTPException(
+                status_code=400,
+                detail="One or more selected games are inactive or unavailable in Game Management"
+            )
 
     if "name" in update:
         duplicate = await db.table_types.find_one(
@@ -3285,11 +3498,13 @@ async def create_table(body: TableIn, user=Depends(require_permission("tables_cr
         if not table_type:
             raise HTTPException(status_code=400, detail="Selected table type is unavailable")
     size = table_type.get("size") if table_type else body.table_size
-    games = table_type.get("supported_games") if table_type else (body.supported_games or (["ps5"] if size in ("ps", "ps5") else (["snooker"] if size == "large" else ["pool", "mini_snooker"])))
-    is_ps = size in ("ps", "ps5") or games == ["ps5"]
+    games = table_type.get("supported_games") if table_type else (body.supported_games or [])
+    if not games:
+        raise HTTPException(status_code=400, detail="Select a table type with supported games")
+    is_ps = games == ["ps5"]
     t = {
         "id": str(uuid.uuid4()), "table_number": table_number, "table_name": table_name,
-        "table_size": "ps5" if is_ps else size,
+        "table_size": size,
         "table_type_id": table_type.get("id") if table_type else body.table_type_id,
         "table_type_name": table_type.get("name") if table_type else body.table_type_name,
         "supported_games": ["ps5"] if is_ps else games,
@@ -3474,16 +3689,16 @@ async def update_table(table_id: str, body: TableUpdate, user=Depends(require_pe
         selected_type = await db.table_types.find_one({"id": update["table_type_id"], "status": "active"}, {"_id": 0})
         if not selected_type:
             raise HTTPException(status_code=400, detail="Selected table type is unavailable")
-        update.update({"table_type_name": selected_type["name"], "table_size": "ps5" if selected_type["size"] == "ps" else selected_type["size"], "supported_games": selected_type["supported_games"]})
-        if selected_type["size"] == "ps":
+        update.update({"table_type_name": selected_type["name"], "table_size": selected_type["size"], "supported_games": selected_type["supported_games"]})
+        if selected_type.get("supported_games") == ["ps5"]:
             update["game_type"] = "ps5"
         else:
             update.pop("game_type", None)
     elif "table_size" in update and "supported_games" not in update:
-        update["supported_games"] = ["ps5"] if update["table_size"] in ("ps", "ps5") else (["snooker"] if update["table_size"] == "large" else ["pool", "mini_snooker"])
+        # A size label is descriptive metadata; it must not infer game compatibility.
+        update["supported_games"] = existing.get("supported_games", [])
     if "supported_games" in update and update["supported_games"] == ["ps5"]:
         update["game_type"] = "ps5"
-        update["table_size"] = "ps5"
     unset = {} if update.get("game_type") == "ps5" else ({"game_type": ""} if not is_ps5 else {})
     res = await db.tables.update_one({"id": table_id}, {"$set": update, **({"$unset": unset} if unset else {})})
     if res.matched_count == 0:
@@ -6432,17 +6647,19 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     ps5_auto_end_at = None
     ps5_auto_end_booking_id = None
     if game_type != "ps5" and body.booking_id:
+        # Resolve by reservation ID so it can be reassigned to a compatible station.
         linked_booking = await db.ps5_bookings.find_one({
-            "id": body.booking_id, "status": "confirmed", "table_id": table["id"], "game_type": game_type
+            "id": body.booking_id, "status": "confirmed", "game_type": game_type
         }, {"_id": 0})
         if not linked_booking:
-            raise HTTPException(status_code=404, detail="Confirmed booking not found for this station and game")
+            raise HTTPException(status_code=404, detail="Confirmed booking not found for this game")
         body.duration_minutes = int(linked_booking.get("duration_minutes") or body.duration_minutes or 60)
     if game_type == "ps5":
         await _ps5_mark_no_shows()
         if body.booking_id:
+            # Allow the reservation to move to another compatible PS5 station.
             linked_booking = await db.ps5_bookings.find_one(
-                {"id": body.booking_id, "status": "confirmed", "table_id": table["id"]},
+                {"id": body.booking_id, "status": "confirmed", "game_type": "ps5"},
                 {"_id": 0}
             )
             if not linked_booking:
@@ -6477,45 +6694,61 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
     managed_options = _enabled_game_options(managed_game, int(body.player_count or 1)) if managed_game else []
     selected_managed_option = None
     if managed_game and body.billing_type == "normal":
-        if not managed_player or not managed_options:
-            raise HTTPException(status_code=400, detail="This game has no enabled pricing for the selected player count. Configure it in Game Management.")
-        mode = body.billing_mode
-        available_modes = {o.get("type") for o in managed_options}
-        if mode not in ("fixed_duration", "time_based"):
-            if len(available_modes) == 1:
-                mode = next(iter(available_modes))
-            else:
-                raise HTTPException(status_code=400, detail="Select Fixed Timing or Continue Normally.")
-        if mode == "fixed_duration":
-            # A player count can have multiple fixed-duration packages (30, 60,
-            # 90 minutes, etc.). Select the exact enabled package requested;
-            # selecting the first fixed_duration option causes valid later
-            # durations to be rejected.
-            duration = int(body.duration_minutes or 0)
-            selected_managed_option = next(
-                (
-                    option for option in managed_options
-                    if option.get("type") == "fixed_duration"
-                    and int(option.get("duration_minutes") or 0) == duration
-                ),
-                None,
-            )
-            if not selected_managed_option:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Selected fixed duration is not configured for this game and player count.",
+        if linked_booking:
+            # A reservation already contains the customer's chosen duration and
+            # the booking price. Starting it must not ask staff to choose a
+            # second billing mode or silently switch to the walk-in price list.
+            duration = int(linked_booking.get("duration_minutes") or body.duration_minutes or 0)
+            booked_amount = linked_booking.get("amount")
+            if booked_amount is None:
+                booked_amount = (
+                    float(linked_booking.get("base_amount", 0) or 0)
+                    + float(linked_booking.get("booking_extra_charge", 0) or 0)
                 )
+            mode = "fixed_duration"
+            selected_managed_option = {
+                "type": "fixed_duration",
+                "duration_minutes": duration,
+                "price": round(float(booked_amount or 0), 2),
+                "source": "booking_snapshot",
+            }
         else:
-            selected_managed_option = next(
-                (option for option in managed_options if option.get("type") == mode),
-                None,
-            )
-            if not selected_managed_option:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Selected billing mode is not enabled for this player count.",
+            if not managed_player or not managed_options:
+                raise HTTPException(status_code=400, detail="This game has no enabled pricing for the selected player count. Configure it in Game Management.")
+            mode = body.billing_mode
+            available_modes = {o.get("type") for o in managed_options}
+            if mode not in ("fixed_duration", "time_based"):
+                if len(available_modes) == 1:
+                    mode = next(iter(available_modes))
+                else:
+                    raise HTTPException(status_code=400, detail="Select Fixed Timing or Continue Normally.")
+            if mode == "fixed_duration":
+                # Select the exact enabled package for this player count.
+                duration = int(body.duration_minutes or 0)
+                selected_managed_option = next(
+                    (
+                        option for option in managed_options
+                        if option.get("type") == "fixed_duration"
+                        and int(option.get("duration_minutes") or 0) == duration
+                    ),
+                    None,
                 )
-            duration = 0
+                if not selected_managed_option:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Selected fixed duration is not configured for this game and player count.",
+                    )
+            else:
+                selected_managed_option = next(
+                    (option for option in managed_options if option.get("type") == mode),
+                    None,
+                )
+                if not selected_managed_option:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Selected billing mode is not enabled for this player count.",
+                    )
+                duration = 0
     else:
         mode = "fixed_duration" if body.billing_type == "normal" else None
         duration = int(body.duration_minutes or 30)
@@ -6688,6 +6921,18 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "payment_method": None,
         "payment_notes": "",
     }
+    # A replacement station must not have another reservation overlapping
+    # the session's actual start and booked duration.
+    if linked_booking and linked_booking.get("table_id") != table["id"]:
+        reassignment_end = session_started_at + timedelta(
+            minutes=max(1, int(linked_booking.get("duration_minutes") or duration or 60))
+        )
+        if not await _ps5_station_is_available(table["id"], session_started_at, reassignment_end):
+            raise HTTPException(
+                status_code=409,
+                detail="The selected replacement station has an overlapping reservation. Choose another station.",
+            )
+
     # Atomically reserve the table so only one request can start it.
     claim = await db.tables.update_one(
         {
@@ -6725,7 +6970,10 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
                 "$set": {
                     "status": "started",
                     "started_at": iso(now_utc()),
-                    "session_id": session["id"]
+                    "session_id": session["id"],
+                    "table_id": table["id"],
+                    "table_number": table.get("table_number", ""),
+                    "table_name": table.get("table_name", ""),
                 }
             }
         )
