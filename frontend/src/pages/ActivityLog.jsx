@@ -6,11 +6,83 @@ const categories = ["all", "sessions", "bookings", "billing", "customers", "food
 
 const label = (value) => String(value || "Unknown").replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const formatDate = (value) => value ? new Date(value).toLocaleString() : "—";
-const safeValue = (value) => {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "object") return JSON.stringify(value, null, 2);
-  return String(value);
+const hiddenDetailKeys = /(^id$|_id$|token|secret|password|hash|normalized_name|^action$|^payload$)/i;
+const humanizeKey = (value) => String(value || "Details")
+  .replace(/([a-z])([A-Z])/g, "$1 $2")
+  .replaceAll("_", " ")
+  .replace(/\b\w/g, (c) => c.toUpperCase());
+
+const formatDetailValue = (key, value) => {
+  if (value === null || value === undefined || value === "") return "Not set";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") {
+    if (/price|rate|amount|total|paid|credit/i.test(key)) {
+      return `₹${value.toLocaleString("en-IN")}`;
+    }
+    return value.toLocaleString("en-IN");
+  }
+  if (typeof value === "string") {
+    if (/price|rate|amount|total|paid|credit/i.test(key) && /^\d+(\.\d+)?$/.test(value)) {
+      return `₹${Number(value).toLocaleString("en-IN")}`;
+    }
+    return value.replaceAll("_", " ");
+  }
+  return null;
 };
+
+function collectDetailBullets(value, prefix = "", depth = 0) {
+  if (value === null || value === undefined || depth > 5) return [];
+  if (Array.isArray(value)) {
+    return value.flatMap((entry, index) => {
+      const itemPrefix = prefix ? `${prefix} ${index + 1}` : `Item ${index + 1}`;
+      return entry && typeof entry === "object"
+        ? collectDetailBullets(entry, itemPrefix, depth + 1)
+        : [`${itemPrefix}: ${formatDetailValue(prefix, entry)}`];
+    });
+  }
+  if (typeof value !== "object") return [prefix ? `${prefix}: ${formatDetailValue(prefix, value)}` : String(value)];
+
+  const source = value.payload && typeof value.payload === "object" && !Array.isArray(value.payload)
+    ? { ...value, ...value.payload }
+    : value;
+  return Object.entries(source).flatMap(([key, entry]) => {
+    if (hiddenDetailKeys.test(key) || entry === undefined || entry === null) return [];
+    const name = humanizeKey(key);
+    const path = prefix ? `${prefix} · ${name}` : name;
+    if (typeof entry === "object") return collectDetailBullets(entry, path, depth + 1);
+    return [`${path}: ${formatDetailValue(key, entry)}`];
+  });
+}
+
+function BulletDetails({ title, value }) {
+  const bullets = collectDetailBullets(value);
+  if (!bullets.length) return null;
+  return <section>
+    {title && <h4 className="mb-1 text-xs font-semibold text-theme-secondary">{title}</h4>}
+    <ul className="list-disc space-y-1 pl-5 text-sm text-theme-primary">
+      {bullets.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
+    </ul>
+  </section>;
+}
+
+function ActivityDetails({ details }) {
+  const previous = details.before ?? details.old_values;
+  const updated = details.after ?? details.new_values;
+  const hasPrevious = previous !== undefined;
+  const hasUpdated = updated !== undefined;
+  const remainder = { ...details };
+  ["before", "old_values", "after", "new_values", "action"].forEach((key) => delete remainder[key]);
+  const hasRemainder = Object.keys(remainder).some((key) => !hiddenDetailKeys.test(key));
+
+  return <div className="mt-2 space-y-2 text-sm">
+    {hasPrevious && <BulletDetails title="Previous" value={previous} />}
+    {hasUpdated && <BulletDetails title="Updated" value={updated} />}
+    {hasRemainder && <BulletDetails title={hasPrevious || hasUpdated ? "Other details" : "Details"} value={remainder} />}
+    {!hasPrevious && !hasUpdated && !hasRemainder && (
+      <p className="text-sm text-theme-muted">No additional details available.</p>
+    )}
+  </div>;
+}
 
 export default function ActivityLog() {
   const [items, setItems] = useState([]);
@@ -108,12 +180,7 @@ export default function ActivityLog() {
                   {hasDetails && <button onClick={() => setExpanded((current) => ({ ...current, [item.id]: !current[item.id] }))} aria-expanded={isExpanded} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-theme-secondary hover:bg-[var(--surface-hover)]"><span>{isExpanded ? "Hide details" : "Details"}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "rotate-180" : ""}`} /></button>}
                 </div>
               </div>
-              {isExpanded && <div className="mt-3 rounded-lg bg-[var(--app-bg)] p-3 text-xs">
-                <p className="mb-2 text-theme-muted">Action: <span className="text-theme-primary">{item.action || "—"}</span></p>
-                {details.before !== undefined || details.old_values !== undefined ? <div className="mb-2"><p className="mb-1 font-medium text-theme-secondary">Previous values</p><pre className="overflow-x-auto whitespace-pre-wrap break-words text-theme-primary">{safeValue(details.before ?? details.old_values)}</pre></div> : null}
-                {details.after !== undefined || details.new_values !== undefined ? <div className="mb-2"><p className="mb-1 font-medium text-theme-secondary">Updated values</p><pre className="overflow-x-auto whitespace-pre-wrap break-words text-theme-primary">{safeValue(details.after ?? details.new_values)}</pre></div> : null}
-                <pre className="overflow-x-auto whitespace-pre-wrap break-words text-theme-primary">{safeValue(details)}</pre>
-              </div>}
+              {isExpanded && <ActivityDetails details={details} />}
             </div>;
           })}
         </div>}

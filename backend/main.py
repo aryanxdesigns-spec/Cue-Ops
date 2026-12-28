@@ -7129,12 +7129,11 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
         raise HTTPException(status_code=409, detail="The current timer has not expired")
     duration = int(body.duration_minutes)
     game_type = _game_type(s)
-    if game_type == "pool" and duration not in (30, 60):
-        raise HTTPException(status_code=400, detail="Pool packages are 30 or 60 minutes")
+    # Non-PS5 games use the active Game Management fixed-duration packages
+    # validated below. Do not hardcode 30/60-minute limits here: clubs may
+    # configure other durations (for example 90 or 120 minutes).
     if game_type == "ps5" and duration not in (30, 60, 90, 120):
         raise HTTPException(status_code=400, detail="PS5 extensions must be 30, 60, 90, or 120 minutes")
-    if game_type in ("snooker", "mini_snooker") and duration not in (30, 60):
-        raise HTTPException(status_code=400, detail="Choose a 30 or 60 minute extension")
     now = now_utc()
     segments = list(s.get("game_billing_segments", []))
     pricing = s.get("pricing_snapshot") or await _get_game_pricing()
