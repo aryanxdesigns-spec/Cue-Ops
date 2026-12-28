@@ -1937,7 +1937,19 @@ async def table_customer_add_snack(body: dict = Body(...), authorization: str | 
     finally:
         reset_tenant_database(tenant_token)
         reset_current_timezone(timezone_token)
-    return {"ok": True}
+    # The legacy session handler marks every table-customer item pending,
+    # regardless of whether it is instant or requires kitchen preparation.
+    pending_item = next((
+        item for item in (result or {}).get("snacks", [])
+        if item.get("approval_status") == "pending_approval"
+        and item.get("snack_id") == snack_id
+    ), None)
+    return {
+        "ok": True,
+        "approval_status": "pending_approval",
+        "message": "Order sent to staff for approval.",
+        "item_name": (pending_item or {}).get("name"),
+    }
 
 
 @app.get("/api/public/table-qr/{raw_token}/qr.svg")

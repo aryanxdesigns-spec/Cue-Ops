@@ -22,7 +22,7 @@ const links = [
   { to: "/bookings/reservations", label: "Reservations", labelHi: "रिज़र्वेशन", icon: CalendarCheck },
 ];
 
-export default function PS5Layout() {
+export default function BookingLayout() {
   const { user, logout, can } = useAuth();
   const { i18n } = useTranslation();
   const isHindi = (i18n.resolvedLanguage || i18n.language || "en").toLowerCase().startsWith("hi");

@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Clock3,
+  Timer,
 } from "lucide-react";
 
 const links = [
@@ -25,6 +26,7 @@ const links = [
   { to: "/settings/game-management", label: "Game Management", labelHi: "गेम प्रबंधन", icon: Settings2 },
   { to: "/settings/happy-hours", label: "Happy Hours", labelHi: "हैप्पी आवर्स", icon: Clock3 },
   { to: "/settings/table-management", label: "Table Management", labelHi: "टेबल प्रबंधन", icon: Table2 },
+  { to: "/settings/delayed-timer-extension", label: "Delayed Timer Extension", labelHi: "देरी से टाइमर एक्सटेंशन", icon: Timer },
   { to: "/settings/developer", label: "Developer Settings", labelHi: "डेवलपर सेटिंग्स", icon: Code2 },
 ];
 

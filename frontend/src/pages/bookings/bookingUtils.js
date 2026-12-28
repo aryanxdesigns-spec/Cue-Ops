@@ -39,7 +39,7 @@ export const timeOptions = Array.from({ length: 96 }, (_, i) => {
   };
 });
 
-export function usePS5Data(interval = 10000) {
+export function useBookingData(interval = 10000) {
   const { moduleEnabled } = useAuth();
   const membershipsEnabled = moduleEnabled("memberships");
 
@@ -138,7 +138,7 @@ export function usePS5Data(interval = 10000) {
     } catch (e) {
       const message =
         e.response?.data?.detail ||
-        "Could not load PS5 data. Check your connection and try again.";
+        "Could not load booking data. Check your connection and try again.";
 
       if (!quiet) {
         setError(message);

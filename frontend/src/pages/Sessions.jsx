@@ -248,6 +248,8 @@ export default function Sessions() {
   const [exhaustionTarget, setExhaustionTarget] = useState(null);
   const [exhaustionDuration, setExhaustionDuration] = useState(30);
   const [pendingTimerPrompts, setPendingTimerPrompts] = useState([]);
+  const [pendingFoodApprovals, setPendingFoodApprovals] = useState([]);
+  const [foodApprovalBusy, setFoodApprovalBusy] = useState(false);
   const dismissedExhaustionIdRef = useRef(null);
   const navigate = useNavigate();
 
@@ -334,6 +336,56 @@ export default function Sessions() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
+
+  // Customer QR orders requiring staff approval are surfaced as an actionable
+  // notification. Poll only while this screen is visible; decisions are guarded
+  // by the backend so two staff devices cannot approve the same item twice.
+  const loadPendingFoodApprovals = async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const { data } = await api.get("/sessions/food-approvals/pending");
+      setPendingFoodApprovals(Array.isArray(data) ? data : []);
+    } catch (error) {
+      // Staff without kitchen/order viewing permission should not see a noisy error.
+      if (![401, 403].includes(error.response?.status)) {
+        console.error("Food approval notification refresh failed:", error);
+      }
+    }
+  };
+
+  useEffect(() => {
+    loadPendingFoodApprovals();
+    const timer = window.setInterval(loadPendingFoodApprovals, 5000);
+    const refresh = () => {
+      if (document.visibilityState === "visible") loadPendingFoodApprovals();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  const decideFoodApproval = async (item, decision) => {
+    if (foodApprovalBusy) return;
+    setFoodApprovalBusy(true);
+    try {
+      await api.patch(`/sessions/${item.session_id}/snacks/${item.line_id}/approval`, { decision });
+      toast.success(decision === "accept" ? "Food order accepted" : "Food order rejected", {
+        description: `${item.name} · Table ${item.table_number}`,
+      });
+      setPendingFoodApprovals((current) => current.filter((row) => !(row.session_id === item.session_id && row.line_id === item.line_id)));
+      await Promise.all([loadPendingFoodApprovals(), loadActiveSessions()]);
+      if (decision === "reject") {
+        api.get("/snacks").then(({ data }) => setSnacks(Array.isArray(data) ? data : [])).catch(() => {});
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Could not update this food order");
+      await loadPendingFoodApprovals();
+    } finally {
+      setFoodApprovalBusy(false);
+    }
+  };
 
   useEffect(() => () => {
     if (snackRemovalTimerRef.current) {
@@ -683,6 +735,39 @@ export default function Sessions() {
 
   return (
     <div className="cueops-page space-y-6" data-testid="sessions-page">
+      {pendingFoodApprovals.length > 0 && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="alertdialog" aria-modal="true" aria-label="New customer food order">
+          <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[var(--surface-card)] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-[0.2em] text-amber-400">Customer order received</div>
+                <h2 className="mt-1 text-xl font-bold text-theme-primary">Approval required</h2>
+                <p className="mt-1 text-sm text-theme-muted">Review the request before it is added to the bill or sent to the kitchen.</p>
+              </div>
+              <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-300">{pendingFoodApprovals.length} pending</span>
+            </div>
+            <div className="mt-4 max-h-[45vh] space-y-3 overflow-y-auto">
+              {pendingFoodApprovals.map((item) => (
+                <div key={`${item.session_id}-${item.line_id}`} className="rounded-xl border border-[var(--border-default)] bg-[var(--surface-input)] p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-theme-primary">{item.name} × {item.quantity}</div>
+                      <div className="mt-1 text-xs text-theme-muted">Table {item.table_number} · {item.table_name}</div>
+                      <div className="text-xs text-theme-muted">Customer: {item.customer_name || "Walk-in"}</div>
+                      <div className="text-xs text-theme-muted">Station: {item.preparation_station || "Kitchen"}</div>
+                    </div>
+                    <div className="shrink-0 text-right font-semibold text-theme-primary">{inr(item.subtotal || 0)}</div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button type="button" disabled={foodApprovalBusy} onClick={() => decideFoodApproval(item, "reject")} className="h-10 rounded-lg border border-red-500/40 bg-red-500/10 font-semibold text-red-300 hover:bg-red-500/20 disabled:opacity-50">Reject</button>
+                    <button type="button" disabled={foodApprovalBusy} onClick={() => decideFoodApproval(item, "accept")} className="h-10 rounded-lg bg-green-700 font-semibold text-white hover:bg-green-800 disabled:opacity-50">Accept</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       <div>
         <div className="text-xs uppercase tracking-[0.25em] text-green-500 font-bold mb-2">
           {i18n.t("sessions.title")}
@@ -734,7 +819,7 @@ export default function Sessions() {
           const timerColor = countdownColor(s);
           const snacksAmount = (s.snacks || []).reduce((total, item, index) => {
             if (pendingSnackRemoval?.sessionId === s.id && pendingSnackRemoval?.idx === index) return total;
-            if (item.fulfillment_type === "preparation" && ["pending_approval", "rejected"].includes(item.approval_status)) return total;
+            if (["pending_approval", "rejected"].includes(item.approval_status)) return total;
             return total + Number(item.subtotal || (Number(item.price || 0) * Number(item.quantity || 0)));
           }, 0);
           const bill = tableAmount + snacksAmount;

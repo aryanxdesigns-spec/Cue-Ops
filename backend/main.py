@@ -424,7 +424,13 @@ async def _sync_game_timer(session, now=None):
                 "timer_mode": "awaiting_decision",
                 "timer_remaining_seconds": 0,
                 "timer_started_at": None,
-                "timer_expired_at": iso(now),
+                # Preserve the actual expiry instant, not the time a request or
+                # background worker happened to notice that the timer had expired.
+                "timer_expired_at": iso(
+                    datetime.fromisoformat(session["timer_started_at"])
+                    + timedelta(seconds=float(session.get("timer_remaining_seconds", 0) or 0)
+                                / max(1.0, min(120.0, float(session.get("test_time_multiplier", 1) or 1))))
+                ),
                 "game_billing_segments": segments,
             }
             await db.sessions.update_one({"id": session["id"], "status": "active"}, {"$set": updates})
@@ -1527,6 +1533,57 @@ async def update_developer_timing(body: DeveloperTimingUpdate, user=Depends(requ
     )
     await _record_endpoint_activity(user, "settings.developer_timing_updated", "settings", "Updated developer timing settings", locals())
     return {"ok": True, **value, "applied_to_active_sessions": True}
+
+
+# ---- Delayed fixed-timer extension behavior ----
+class DelayedTimerExtensionUpdate(BaseModel):
+    enabled_by_game: Dict[str, bool] = Field(default_factory=dict)
+
+
+@api.get("/settings/delayed-timer-extension")
+async def get_delayed_timer_extension(user=Depends(require_permission("view_settings"))):
+    saved = await db.settings.find_one({"key": "delayed_timer_extension"}, {"_id": 0})
+    value = (saved or {}).get("value") or {}
+    legacy_enabled = bool(value.get("enabled", True))
+    stored_by_game = value.get("enabled_by_game")
+    games = await db.games.find({}, {"_id": 0, "id": 1, "name": 1, "normalized_name": 1, "status": 1}).sort("created_at", 1).to_list(1000)
+    enabled_by_game = {
+        game.get("normalized_name") or str(game.get("name", "")).strip().casefold(): (
+            bool(stored_by_game.get(game.get("normalized_name") or str(game.get("name", "")).strip().casefold()))
+            if isinstance(stored_by_game, dict) and (game.get("normalized_name") or str(game.get("name", "")).strip().casefold()) in stored_by_game
+            else legacy_enabled
+        )
+        for game in games
+        if game.get("normalized_name") or game.get("name")
+    }
+    return {"games": games, "enabled_by_game": enabled_by_game}
+
+
+@api.put("/settings/delayed-timer-extension")
+async def update_delayed_timer_extension(
+    body: DelayedTimerExtensionUpdate,
+    user=Depends(require_permission("settings_update")),
+):
+    games = await db.games.find({}, {"_id": 0, "normalized_name": 1, "name": 1}).to_list(1000)
+    valid_keys = {
+        game.get("normalized_name") or str(game.get("name", "")).strip().casefold()
+        for game in games
+        if game.get("normalized_name") or game.get("name")
+    }
+    unknown_keys = set(body.enabled_by_game) - valid_keys
+    if unknown_keys:
+        raise HTTPException(status_code=400, detail="One or more selected games no longer exist. Reload settings and try again.")
+    value = {"enabled_by_game": {key: bool(enabled) for key, enabled in body.enabled_by_game.items()}}
+    now = now_utc()
+    await db.settings.update_one(
+        {"key": "delayed_timer_extension"},
+        {"$set": {"key": "delayed_timer_extension", "value": value,
+                  "updated_at": iso(now), "updated_by": user.get("id")}},
+        upsert=True,
+    )
+    await _record_endpoint_activity(user, "settings.delayed_timer_extension_updated", "settings",
+                                    "Updated per-game delayed timer extension settings", locals())
+    return {"ok": True, **value}
 
 
 # ---- Game pricing settings (admin only) ----
@@ -4587,10 +4644,10 @@ async def create_food_order(
     return order
 
 def _session_snacks_billable_amount(snacks):
-    """Only instant and staff-accepted preparation items contribute to a bill."""
+    """Only accepted items contribute to the bill; rejected/pending items never do."""
     total = 0.0
     for item in snacks or []:
-        if item.get("fulfillment_type") == "preparation" and item.get("approval_status") in ("pending_approval", "rejected"):
+        if item.get("approval_status") in ("pending_approval", "rejected"):
             continue
         subtotal = item.get("subtotal")
         if subtotal is None:
@@ -4640,7 +4697,7 @@ async def list_pending_food_orders(
 @api.get("/sessions/food-approvals/pending")
 async def list_pending_session_food_approvals(user=Depends(require_any_permission("view_kitchen", "view_food_orders"))):
     sessions = await db.sessions.find(
-        {"status": "active", "snacks": {"$elemMatch": {"fulfillment_type": "preparation", "approval_status": "pending_approval"}}},
+        {"status": "active", "snacks": {"$elemMatch": {"approval_status": "pending_approval"}}},
         {"_id": 0, "id": 1, "table_id": 1, "table_number": 1, "customer_name": 1, "snacks": 1, "started_at": 1, "created_at": 1}
     ).sort("started_at", 1).to_list(300)
     table_ids = list({s.get("table_id") for s in sessions if s.get("table_id")})
@@ -4650,7 +4707,7 @@ async def list_pending_session_food_approvals(user=Depends(require_any_permissio
     for session in sessions:
         table = table_map.get(session.get("table_id"), {})
         for item in session.get("snacks", []):
-            if item.get("fulfillment_type") != "preparation" or item.get("approval_status") != "pending_approval":
+            if item.get("approval_status") != "pending_approval":
                 continue
             pending.append({
                 "session_id": session["id"], "line_id": item.get("line_id"),
@@ -4676,8 +4733,8 @@ async def decide_session_food_approval(session_id: str, line_id: str, body: dict
     if not session:
         raise HTTPException(status_code=404, detail="Active table session not found")
     item = next((x for x in session.get("snacks", []) if x.get("line_id") == line_id), None)
-    if not item or item.get("fulfillment_type") != "preparation":
-        raise HTTPException(status_code=404, detail="Preparation item not found")
+    if not item:
+        raise HTTPException(status_code=404, detail="Food order item not found")
     if item.get("approval_status") != "pending_approval":
         raise HTTPException(status_code=409, detail="This food request has already been decided")
     new_approval = "accepted" if decision == "accept" else "rejected"
@@ -4685,7 +4742,9 @@ async def decide_session_food_approval(session_id: str, line_id: str, body: dict
     target = next(x for x in updated_items if x.get("line_id") == line_id)
     target.update({
         "approval_status": new_approval,
-        "prep_status": "preparing" if decision == "accept" else "rejected",
+        # Instant items are ready immediately once approved; preparation items
+        # enter the kitchen queue only after staff acceptance.
+        "prep_status": ("preparing" if target.get("fulfillment_type") == "preparation" else "served") if decision == "accept" else "rejected",
         "approval_decided_at": iso(now_utc()),
         "approval_decided_by": user["id"],
         "approval_decided_by_name": user.get("name", ""),
@@ -6301,13 +6360,22 @@ async def _scan_timer_alerts_once():
 async def _timer_alert_worker():
 
     while True:
+        lease_acquired = False
         try:
-            await _scan_timer_alerts_once()
+            lease_acquired = await _acquire_background_worker_lease("timer-alerts")
+            if lease_acquired:
+                await _scan_timer_alerts_once()
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("Timer alert scan failed")
-        await asyncio.sleep(1)
+            logger.exception("Timer alert worker failed")
+        finally:
+            if lease_acquired:
+                try:
+                    await _release_background_worker_lease("timer-alerts")
+                except Exception:
+                    logger.exception("Could not release timer-alert worker lease")
+        await asyncio.sleep(5)
 
 
 @api.get("/timer-alerts/pending")
@@ -7138,17 +7206,41 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
     segments = list(s.get("game_billing_segments", []))
     pricing = s.get("pricing_snapshot") or await _get_game_pricing()
     extension_seconds = duration * 60
+    delayed_setting = await db.settings.find_one({"key": "delayed_timer_extension"}, {"_id": 0})
+    delayed_value = (delayed_setting or {}).get("value") or {}
+    enabled_by_game = delayed_value.get("enabled_by_game")
+    if isinstance(enabled_by_game, dict):
+        game_setting_key = game_type.replace("_", " ").casefold()
+        delayed_enabled = bool(enabled_by_game.get(game_setting_key, delayed_value.get("enabled", True)))
+    else:
+        # Backward compatibility for clubs that still have the former global setting.
+        delayed_enabled = bool(delayed_value.get("enabled", True))
+    elapsed_after_expiry = 0
+    expiry_anchor = None
+    if delayed_enabled and s.get("timer_expired_at"):
+        try:
+            expiry_anchor = datetime.fromisoformat(s["timer_expired_at"])
+            elapsed_after_expiry = int(_dt_seconds_since(
+                s["timer_expired_at"], now, s.get("test_time_multiplier", 1)
+            ))
+        except (TypeError, ValueError):
+            expiry_anchor = None
+            elapsed_after_expiry = 0
+    extension_remaining_seconds = extension_seconds - elapsed_after_expiry
+    if extension_remaining_seconds <= 0:
+        raise HTTPException(status_code=409, detail="The selected extension duration has already elapsed. Choose a new duration or continue normally.")
     if game_type == "ps5" and s.get("ps5_auto_end_at"):
         cutoff = _ps5_parse_datetime(s["ps5_auto_end_at"])
         remaining_to_cutoff = int((cutoff - now).total_seconds())
         if remaining_to_cutoff <= 0:
             raise HTTPException(status_code=409, detail="The next reservation start time has been reached. This session will end automatically.")
-        extension_seconds = min(extension_seconds, remaining_to_cutoff)
+        extension_seconds = min(extension_remaining_seconds, remaining_to_cutoff)
         extension_minutes = max(1, math.ceil(extension_seconds / 60))
         segment = _new_fixed_segment(game_type, int(s.get("player_count") or 1), extension_minutes, now, pricing)
-        segment["duration_seconds"] = extension_seconds
-        segment["duration_minutes"] = extension_minutes
-        segment["amount"] = round(float(pricing["ps5"]["players"][str(int(s.get("player_count") or 1))]) * extension_seconds / 3600.0, 2)
+        segment["duration_seconds"] = extension_seconds + elapsed_after_expiry
+        segment["duration_minutes"] = max(1, math.ceil((extension_seconds + elapsed_after_expiry) / 60))
+        segment["played_seconds"] = elapsed_after_expiry
+        segment["amount"] = round(float(pricing["ps5"]["players"][str(int(s.get("player_count") or 1))]) * (extension_seconds + elapsed_after_expiry) / 3600.0, 2)
         segments.append(segment)
     else:
         managed_game = await db.games.find_one(
@@ -7165,11 +7257,12 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
             segment = {
                 "id": str(uuid.uuid4()), "kind": "fixed",
                 "duration_minutes": duration, "duration_seconds": extension_seconds,
-                "played_seconds": 0, "amount": float(managed_fixed.get("price", 0) or 0),
+                "played_seconds": elapsed_after_expiry, "amount": float(managed_fixed.get("price", 0) or 0),
                 "rate_per_minute": 0, "started_at": iso(now), "status": "active",
             }
         else:
             segment = _new_fixed_segment(game_type, int(s.get("player_count") or 2), duration, now, pricing)
+            segment["played_seconds"] = elapsed_after_expiry
         segments.append(segment)
     # Append atomically so a simultaneous timer sync/alert request cannot replace
     # earlier completed billing blocks with only the newest extension.
@@ -7180,7 +7273,7 @@ async def extend_game_timer(session_id: str, body: TimerExtend, user=Depends(req
             "$push": {"game_billing_segments": new_segment},
             "$set": {
                 "timer_mode": "countdown",
-                "timer_remaining_seconds": extension_seconds,
+                "timer_remaining_seconds": extension_remaining_seconds if not (game_type == "ps5" and s.get("ps5_auto_end_at")) else extension_seconds,
                 "timer_started_at": iso(now),
                 "timer_expired_at": None,
             },
@@ -7219,6 +7312,9 @@ async def add_snack_to_session(session_id: str, body: SnackOrderItem, user=Depen
     fulfillment_type = snack.get("fulfillment_type", "instant")
     if fulfillment_type not in ("instant", "preparation"):
         fulfillment_type = "instant"
+    # QR customer orders always require staff approval, including instant items.
+    customer_order = user.get("id") == "table-customer"
+    requires_approval = customer_order or fulfillment_type == "preparation"
     item = {
         "line_id": str(uuid.uuid4()),
         "snack_id": snack["id"],
@@ -7231,14 +7327,14 @@ async def add_snack_to_session(session_id: str, body: SnackOrderItem, user=Depen
         "preparation_station": snack.get("preparation_station") or "Kitchen",
         "requested_by": user["id"],
         "requested_by_name": user.get("name", ""),
-        "approval_status": "pending_approval" if fulfillment_type == "preparation" else "accepted",
-        "prep_status": "preparing" if fulfillment_type == "preparation" else "served",
+        "approval_status": "pending_approval" if requires_approval else "accepted",
+        "prep_status": "awaiting_approval" if requires_approval else ("preparing" if fulfillment_type == "preparation" else "served"),
     }
     snacks = s.get("snacks", [])
 
     # Keep preparation items as separate lines so each kitchen ticket has
     # an independently trackable lifecycle. Instant items can still merge.
-    existing = None if fulfillment_type == "preparation" else next(
+    existing = None if requires_approval or fulfillment_type == "preparation" else next(
         (snack_item for snack_item in snacks
          if snack_item.get("snack_id") == item["snack_id"]
          and snack_item.get("fulfillment_type", "instant") == "instant"),
@@ -11223,6 +11319,27 @@ async def initialize_saas_tenant_database(database):
             [("status", 1), ("session_ended_alert_sent", 1), ("ended_at", 1)],
             name="idx_recent_session_end_alerts",
         )
+        # Indexed predicates used by the scheduled background workers.
+        await db.ps5_bookings.create_index(
+            [("status", 1), ("start_at", 1)],
+            name="idx_ps5_bookings_status_start_at",
+        )
+        await db.ps5_bookings.create_index(
+            [("table_id", 1), ("status", 1), ("start_at", 1)],
+            name="idx_ps5_bookings_table_status_start",
+        )
+        await db.sessions.create_index(
+            [("status", 1), ("game_type", 1), ("ps5_auto_end_at", 1)],
+            name="idx_sessions_ps5_cutoff_due",
+        )
+        await db.sessions.create_index(
+            [("status", 1), ("game_timer_enabled", 1), ("timer_mode", 1)],
+            name="idx_sessions_timer_alert_candidates",
+        )
+        await db.sessions.create_index(
+            [("status", 1), ("billing_type", 1), ("is_paused", 1)],
+            name="idx_sessions_membership_alert_candidates",
+        )
         await db.timer_alert_deliveries.create_index(
             [("alert_id", 1), ("user_id", 1)],
             unique=True,
@@ -11232,27 +11349,88 @@ async def initialize_saas_tenant_database(database):
 
 _ps5_no_show_task = None
 _ps5_reservation_cutoff_task = None
+_timer_alert_task = None
+
+# One worker of each type may process SaaS tenants at a time across all API replicas.
+# The lease lives in the platform database; expiry makes it recoverable after a crash.
+_BACKGROUND_WORKER_OWNER = f"{os.getenv('RAILWAY_REPLICA_ID', '')}:{uuid.uuid4().hex}"
+_BACKGROUND_WORKER_LEASE_SECONDS = 45
+
+
+async def _acquire_background_worker_lease(worker_name: str) -> bool:
+    if not SAAS_MODE:
+        return True
+    from pymongo.errors import DuplicateKeyError
+    platform = get_platform_db()
+    now = now_utc()
+    lease_id = f"background-worker:{worker_name}"
+    expires_at = now + timedelta(seconds=_BACKGROUND_WORKER_LEASE_SECONDS)
+    try:
+        result = await platform.background_worker_leases.update_one(
+            {
+                "_id": lease_id,
+                "$or": [
+                    {"lease_until": {"$lte": now}},
+                    {"owner": _BACKGROUND_WORKER_OWNER},
+                    {"lease_until": {"$exists": False}},
+                ],
+            },
+            {"$set": {
+                "owner": _BACKGROUND_WORKER_OWNER,
+                "lease_until": expires_at,
+                "heartbeat_at": now,
+            }, "$setOnInsert": {"created_at": now}},
+            upsert=True,
+        )
+        return bool(result.matched_count or result.upserted_id)
+    except DuplicateKeyError:
+        # Another replica currently owns this worker lease.
+        return False
+
+
+async def _release_background_worker_lease(worker_name: str) -> None:
+    if not SAAS_MODE:
+        return
+    platform = get_platform_db()
+    await platform.background_worker_leases.update_one(
+        {
+            "_id": f"background-worker:{worker_name}",
+            "owner": _BACKGROUND_WORKER_OWNER,
+        },
+        {"$set": {"lease_until": now_utc(), "released_at": now_utc()}},
+    )
+
+
 
 async def _ps5_no_show_worker():
     while True:
+        lease_acquired = False
         try:
-            if SAAS_MODE:
-                for club_id, tenant_db, timezone_name in await get_active_tenant_databases():
-                    token = set_tenant_database(tenant_db)
-                    timezone_token = set_current_timezone(timezone_name)
-                    try:
-                        await _ps5_mark_no_shows()
-                    except Exception:
-                        logger.exception("PS5 no-show worker failed for club %s", club_id)
-                    finally:
-                        reset_tenant_database(token)
-                        reset_current_timezone(timezone_token)
-            else:
-                await _ps5_mark_no_shows()
+            lease_acquired = await _acquire_background_worker_lease("ps5-no-show")
+            if lease_acquired:
+                if SAAS_MODE:
+                    for club_id, tenant_db, timezone_name in await get_active_tenant_databases():
+                        token = set_tenant_database(tenant_db)
+                        timezone_token = set_current_timezone(timezone_name)
+                        try:
+                            await _ps5_mark_no_shows()
+                        except Exception:
+                            logger.exception("PS5 no-show worker failed for club %s", club_id)
+                        finally:
+                            reset_tenant_database(token)
+                            reset_current_timezone(timezone_token)
+                else:
+                    await _ps5_mark_no_shows()
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("PS5 no-show worker failed")
+        finally:
+            if lease_acquired:
+                try:
+                    await _release_background_worker_lease("ps5-no-show")
+                except Exception:
+                    logger.exception("Could not release PS5 no-show worker lease")
         await asyncio.sleep(30)
 
 
@@ -11342,12 +11520,12 @@ async def start_saas_background_workers():
     global _ps5_no_show_task, _ps5_reservation_cutoff_task, _timer_alert_task
     if not SAAS_MODE:
         raise RuntimeError("SaaS workers require CUEOPS_SAAS_MODE=1")
-    active = (_ps5_no_show_task, _ps5_reservation_cutoff_task, _timer_alert_task)
-    if any(task is not None and not task.done() for task in active):
-        return
-    _ps5_no_show_task = asyncio.create_task(_ps5_no_show_worker(), name="saas-ps5-no-show")
-    _ps5_reservation_cutoff_task = asyncio.create_task(_ps5_reservation_cutoff_worker(), name="saas-ps5-cutoff")
-    _timer_alert_task = asyncio.create_task(_timer_alert_worker(), name="saas-timer-alerts")
+    if _ps5_no_show_task is None or _ps5_no_show_task.done():
+        _ps5_no_show_task = asyncio.create_task(_ps5_no_show_worker(), name="saas-ps5-no-show")
+    if _ps5_reservation_cutoff_task is None or _ps5_reservation_cutoff_task.done():
+        _ps5_reservation_cutoff_task = asyncio.create_task(_ps5_reservation_cutoff_worker(), name="saas-ps5-cutoff")
+    if _timer_alert_task is None or _timer_alert_task.done():
+        _timer_alert_task = asyncio.create_task(_timer_alert_worker(), name="saas-timer-alerts")
 
 
 async def stop_saas_background_workers():
@@ -11433,21 +11611,30 @@ async def _ps5_reservation_cutoff_worker():
         await _ps5_reservation_cutoff_worker_single_tenant()
         return
     while True:
+        lease_acquired = False
         try:
-            for club_id, tenant_db, timezone_name in await get_active_tenant_databases():
-                token = set_tenant_database(tenant_db)
-                timezone_token = set_current_timezone(timezone_name)
-                try:
-                    await _ps5_reservation_cutoff_scan_once()
-                except Exception:
-                    logger.exception("PS5 reservation cutoff failed for club %s", club_id)
-                finally:
-                    reset_tenant_database(token)
-                    reset_current_timezone(timezone_token)
+            lease_acquired = await _acquire_background_worker_lease("ps5-reservation-cutoff")
+            if lease_acquired:
+                for club_id, tenant_db, timezone_name in await get_active_tenant_databases():
+                    token = set_tenant_database(tenant_db)
+                    timezone_token = set_current_timezone(timezone_name)
+                    try:
+                        await _ps5_reservation_cutoff_scan_once()
+                    except Exception:
+                        logger.exception("PS5 reservation cutoff failed for club %s", club_id)
+                    finally:
+                        reset_tenant_database(token)
+                        reset_current_timezone(timezone_token)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("SaaS PS5 reservation cutoff worker failed")
+        finally:
+            if lease_acquired:
+                try:
+                    await _release_background_worker_lease("ps5-reservation-cutoff")
+                except Exception:
+                    logger.exception("Could not release PS5 cutoff worker lease")
         await asyncio.sleep(1)
 
 

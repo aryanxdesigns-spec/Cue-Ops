@@ -41,6 +41,7 @@ const HappyHours = lazy(() => import("@/pages/settings/HappyHours"));
 const TableManagement = lazy(() => import("@/pages/settings/TableManagement"));
 const SettingsLayout = lazy(() => import("@/pages/settings/SettingsLayout"));
 const DeveloperSettings = lazy(() => import("@/pages/settings/DeveloperSettings"));
+const DelayedTimerExtension = lazy(() => import("@/pages/settings/DelayedTimerExtension"));
 
 const Bill = lazy(() => import("@/pages/Bill"));
 const PublicTableQR = lazy(() => import("@/pages/PublicTableQR"));
@@ -73,11 +74,11 @@ const LiveTVOverview = lazy(() => import("@/pages/live-tv/LiveTVOverview"));
 const LiveTVManage = lazy(() => import("@/pages/live-tv/LiveTVManage"));
 const LiveTVSettings = lazy(() => import("@/pages/live-tv/LiveTVSettings"));
 
-const PS5Layout = lazy(() => import("@/pages/ps5/PS5Layout"));
-const PS5Overview = lazy(() => import("@/pages/ps5/PS5Overview"));
-const PS5BookingPage = lazy(() => import("@/pages/ps5/PS5BookingPage"));
-const PS5Reservations = lazy(() => import("@/pages/ps5/PS5Reservations"));
-const PS5LiveSessions = lazy(() => import("@/pages/ps5/PS5LiveSessions"));
+const BookingLayout = lazy(() => import("@/pages/bookings/BookingLayout"));
+const BookingOverview = lazy(() => import("@/pages/bookings/BookingOverview"));
+const BookingPage = lazy(() => import("@/pages/bookings/BookingPage"));
+const Reservations = lazy(() => import("@/pages/bookings/Reservations"));
+const LiveSessions = lazy(() => import("@/pages/bookings/LiveSessions"));
 
 function CafeDefaultRedirect() {
   const { can } = useAuth();
@@ -567,14 +568,14 @@ export default function App() {
               path="/bookings"
               element={
                 <Protected perm="view_bookings" module="bookings">
-                  <PS5Layout />
+                  <BookingLayout />
                 </Protected>
               }
             >
-              <Route index element={<PS5Overview />} />
-              <Route path="bookings" element={<PS5BookingPage />} />
-              <Route path="reservations" element={<PS5Reservations />} />
-              <Route path="live" element={<PS5LiveSessions />} />
+              <Route index element={<BookingOverview />} />
+              <Route path="bookings" element={<BookingPage />} />
+              <Route path="reservations" element={<Reservations />} />
+              <Route path="live" element={<LiveSessions />} />
             </Route>
 
             <Route path="/ps5" element={<Navigate to="/bookings" replace />} />
@@ -613,6 +614,7 @@ export default function App() {
               <Route path="happy-hours" element={<Protected perm="view_happy_hours"><HappyHours /></Protected>} />
               <Route path="table-management" element={<Protected perm="view_table_types"><TableManagement /></Protected>} />
               <Route path="developer" element={<Protected perm="settings_update"><DeveloperSettings /></Protected>} />
+              <Route path="delayed-timer-extension" element={<DelayedTimerExtension />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

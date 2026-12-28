@@ -138,11 +138,11 @@ function getStationAvailability(station, start, end, bookings, activeSessions) {
   };
 }
 
-export default function PS5Bookings() {
+export default function BookingPage() {
   const navigate = useNavigate();
   const { can, moduleEnabled } = useAuth();
   const membershipsEnabled = moduleEnabled("memberships");
-  const canCreateBooking = can("bookings_create") || can("ps5_create_booking");
+  const canCreateBooking = can("bookings_create");
   const canStartSession = can("sessions_start");
   const [tables, setTables] = useState([]);
   const [games, setGames] = useState([]);
@@ -376,7 +376,7 @@ export default function PS5Bookings() {
       await api.post("/sessions/start", {
         table_id: booking.table_id, booking_id: booking.id,
         customer_name: booking.customer_name, notes: booking.notes || "",
-        player_count: Number(booking.player_count || 1), game_type: booking.game_type || "ps5",
+        player_count: Number(booking.player_count || 1), game_type: booking.game_type,
         duration_minutes: Number(booking.duration_minutes || 60),
         billing_type: booking.membership_id ? "membership" : "normal",
         membership_id: booking.membership_id || null
