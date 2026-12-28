@@ -37,7 +37,8 @@ export default function PublicTableQR() {
   const [menu, setMenu] = useState([]);
   const [showSnackMenu, setShowSnackMenu] = useState(false);
   const [notice, setNotice] = useState("");
-  const [addingSnackId, setAddingSnackId] = useState("");
+  const [cart, setCart] = useState({});
+  const [placingOrder, setPlacingOrder] = useState(false);
   const [snackSearch, setSnackSearch] = useState("");
 
   const loadStatus = useCallback(async () => {
@@ -198,21 +199,37 @@ export default function PublicTableQR() {
     }
   };
 
-  const addSnack = async (item) => {
-    if (addingSnackId) return;
-    setAddingSnackId(item.id);
+  const updateCartQuantity = (item, nextQuantity) => {
+    const quantity = Math.max(0, Math.min(20, Number(nextQuantity) || 0));
+    setCart((current) => {
+      const next = { ...current };
+      if (quantity === 0) delete next[item.id];
+      else next[item.id] = quantity;
+      return next;
+    });
+  };
+
+  const cartItems = menu
+    .filter((item) => Number(cart[item.id] || 0) > 0)
+    .map((item) => ({ ...item, quantity: Number(cart[item.id]), subtotal: Number(item.price || 0) * Number(cart[item.id]) }));
+  const cartTotal = cartItems.reduce((sum, item) => sum + item.subtotal, 0);
+
+  const placeOrder = async () => {
+    if (!cartItems.length || placingOrder) return;
+    setPlacingOrder(true);
     setNotice("");
     try {
       await customerRequest("snacks", {
         method: "POST",
-        body: JSON.stringify({ snack_id: item.id, quantity: 1 }),
+        body: JSON.stringify({ items: cartItems.map((item) => ({ snack_id: item.id, quantity: item.quantity })) }),
       });
+      setCart({});
       await loadCustomerData(customerToken);
-      setNotice(`${item.name} added to your table order.`);
+      setNotice("Your complete order has been sent to staff for approval.");
     } catch (e) {
-      setNotice(e.message || "Unable to add item");
+      setNotice(e.message || "Unable to place order. Please try again.");
     } finally {
-      setAddingSnackId("");
+      setPlacingOrder(false);
     }
   };
 
@@ -308,9 +325,11 @@ export default function PublicTableQR() {
                   {filteredMenu.map((item) => (
                     <div key={item.id} className="flex items-center justify-between gap-3 border-b border-white/5 py-2 last:border-0">
                       <div><div className="font-medium">{item.name}</div><div className="text-sm text-zinc-400">₹{Number(item.price || 0).toFixed(2)}</div></div>
-                      <button disabled={!!addingSnackId} onClick={() => addSnack(item)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold disabled:opacity-50">
-                        {addingSnackId === item.id ? "Adding..." : "Add"}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => updateCartQuantity(item, Number(cart[item.id] || 0) - 1)} className="h-9 w-9 rounded-lg border border-white/15 text-lg" aria-label={`Decrease ${item.name}`}>−</button>
+                        <span className="w-5 text-center text-sm font-semibold">{Number(cart[item.id] || 0)}</span>
+                        <button type="button" onClick={() => updateCartQuantity(item, Number(cart[item.id] || 0) + 1)} className="h-9 w-9 rounded-lg bg-emerald-700 text-lg" aria-label={`Increase ${item.name}`}>+</button>
+                      </div>
                     </div>
                   ))}
                   {menu.length === 0 && <p className="py-2 text-sm text-zinc-500">No snacks are currently available.</p>}
@@ -318,12 +337,26 @@ export default function PublicTableQR() {
                 </div>
               )}
             </section>
+            {cartItems.length > 0 && (
+              <section className="rounded-xl border border-emerald-500/30 bg-[#151515] p-4 space-y-3">
+                <div className="flex items-center justify-between"><h2 className="font-semibold">Your cart</h2><span className="text-xs text-zinc-400">{cartItems.reduce((sum, item) => sum + item.quantity, 0)} items</span></div>
+                {cartItems.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                    <div className="min-w-0"><div className="font-medium">{item.name} × {item.quantity}</div><div className="text-xs text-zinc-500">₹{Number(item.price || 0).toFixed(2)} each</div></div>
+                    <span className="font-semibold">₹{item.subtotal.toFixed(2)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t border-white/10 pt-3 font-semibold"><span>Order total</span><span>₹{cartTotal.toFixed(2)}</span></div>
+                <button type="button" onClick={placeOrder} disabled={placingOrder} className="h-11 w-full rounded-xl bg-emerald-700 font-semibold disabled:opacity-50">{placingOrder ? "Placing order…" : "Place order"}</button>
+                <p className="text-[11px] text-zinc-500">Items will be added to your bill only after staff approval.</p>
+              </section>
+            )}
             {customer.snacks?.length > 0 && (
               <section className="rounded-xl border border-white/10 bg-[#151515] p-4 space-y-2">
                 <h2 className="font-semibold">Your orders</h2>
                 {customer.snacks.map((item) => (
                   <div key={item.line_id} className="flex justify-between gap-3 text-sm">
-                    <span>{item.name} × {item.quantity}</span>
+                    <span className="min-w-0"><span className="block">{item.name} × {item.quantity}</span><span className="text-xs text-zinc-500">₹{Number(item.subtotal || 0).toFixed(2)}</span></span>
                     <span className={`text-right ${item.approval_status === "rejected" ? "text-red-300" : item.approval_status === "pending_approval" ? "text-amber-300" : "text-zinc-400"}`}>{getSnackStatus(item)}</span>
                   </div>
                 ))}

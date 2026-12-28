@@ -14,6 +14,7 @@ import api, { getStoredToken } from "@/lib/api";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import AppLayout from "@/components/AppLayout";
 import TimerAlertListener from "@/components/TimerAlertListener";
+import FoodApprovalNotifications from "@/components/FoodApprovalNotifications";
 import Login from "@/pages/Login";
 import RegisterClub from "@/pages/RegisterClub";
 
@@ -402,6 +403,7 @@ export default function App() {
         <SpeedInsights />
         <MaintenanceGate>
           <TimerAlertListener />
+          <FoodApprovalNotifications />
           <Suspense fallback={<AppLoadingScreen />}>
             <Routes>
             <Route path="/login" element={<Login />} />

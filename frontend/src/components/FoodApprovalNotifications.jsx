@@ -23,6 +23,34 @@ export default function FoodApprovalNotifications() {
   // null means the first response is a baseline, not a new arrival.
   const previousPendingKeysRef = useRef(null);
   const requestInFlightRef = useRef(false);
+  const reminderCountsRef = useRef({});
+  const reminderTimersRef = useRef({});
+
+  const playReminderSound = () => {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      const context = new AudioContext();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(740, context.currentTime);
+      gain.gain.setValueAtTime(0.12, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.35);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.35);
+      oscillator.onended = () => context.close();
+    } catch (error) {
+      console.warn("Food reminder sound unavailable", error);
+    }
+  };
+
+  useEffect(() => () => {
+    Object.values(reminderTimersRef.current).forEach((timer) => window.clearTimeout(timer));
+    reminderTimersRef.current = {};
+  }, []);
 
   // Restore the logged-in user's dismissed requests when the account changes.
   useEffect(() => {
@@ -52,14 +80,8 @@ export default function FoodApprovalNotifications() {
       const currentKeys = new Set(rows.map((item) => `${item.session_id}:${item.line_id}`));
       const previousKeys = previousPendingKeysRef.current;
 
-      // Play once only for genuinely new pending food items. The initial fetch,
-      // focus refreshes and the 4-second polling refresh do not replay old orders.
-      if (previousKeys !== null) {
-        const newKeys = [...currentKeys].filter((key) => !previousKeys.has(key));
-        newKeys.forEach(() => {
-          window.dispatchEvent(new Event("cueops:play-kitchen-bell"));
-        });
-      }
+      // First arrival is intentionally quiet. Sound is reserved for reminders
+      // after staff explicitly chooses "Dismiss for now".
       previousPendingKeysRef.current = currentKeys;
       setPending(rows);
       // Remove stale dismissals after a request is accepted/rejected or otherwise disappears.
@@ -103,6 +125,19 @@ export default function FoodApprovalNotifications() {
   const dismiss = (item) => {
     const key = `${item.session_id}:${item.line_id}`;
     if (!hiddenIds.includes(key)) saveHiddenIds([...hiddenIds, key]);
+    const remindersAlreadySent = reminderCountsRef.current[key] || 0;
+    if (reminderTimersRef.current[key]) window.clearTimeout(reminderTimersRef.current[key]);
+    if (remindersAlreadySent >= 3) return; // initial popup + maximum 3 reminders
+    reminderTimersRef.current[key] = window.setTimeout(() => {
+      delete reminderTimersRef.current[key];
+      reminderCountsRef.current[key] = remindersAlreadySent + 1;
+      setHiddenIds((previous) => {
+        const next = previous.filter((id) => id !== key);
+        try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* optional */ }
+        return next;
+      });
+      playReminderSound();
+    }, 10000);
   };
 
   const review = (item) => {
@@ -121,6 +156,9 @@ export default function FoodApprovalNotifications() {
       );
       setPending((rows) => rows.filter((item) => !(item.session_id === current.session_id && item.line_id === current.line_id)));
       const currentKey = `${current.session_id}:${current.line_id}`;
+      if (reminderTimersRef.current[currentKey]) window.clearTimeout(reminderTimersRef.current[currentKey]);
+      delete reminderTimersRef.current[currentKey];
+      delete reminderCountsRef.current[currentKey];
       saveHiddenIds(hiddenIds.filter((id) => id !== currentKey));
       toast.success(decision === "accept" ? "Food order accepted · sent to preparation" : "Food order rejected · stock restored");
     } catch (error) {

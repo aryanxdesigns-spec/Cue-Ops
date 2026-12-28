@@ -1919,37 +1919,58 @@ async def table_customer_menu(authorization: str | None = Header(default=None)):
 @app.post("/api/public/table-customer/snacks")
 async def table_customer_add_snack(body: dict = Body(...), authorization: str | None = Header(default=None)):
     claims, tenant_db, session, table = await _resolve_table_customer_token(authorization)
-    snack_id = str(body.get("snack_id") or "").strip()
-    try:
-        quantity = int(body.get("quantity", 1))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid quantity")
-    if not snack_id or quantity < 1 or quantity > 20:
-        raise HTTPException(status_code=400, detail="Choose a valid item and quantity")
+    requested_items = body.get("items")
+    if requested_items is None:
+        requested_items = [{"snack_id": body.get("snack_id"), "quantity": body.get("quantity", 1)}]
+    if not isinstance(requested_items, list) or not requested_items or len(requested_items) > 30:
+        raise HTTPException(status_code=400, detail="Choose between 1 and 30 food items")
+
+    normalized = []
+    seen_ids = set()
+    for row in requested_items:
+        if not isinstance(row, dict):
+            raise HTTPException(status_code=400, detail="Invalid food item")
+        snack_id = str(row.get("snack_id") or "").strip()
+        try:
+            quantity = int(row.get("quantity", 1))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid quantity")
+        if not snack_id or quantity < 1 or quantity > 20:
+            raise HTTPException(status_code=400, detail="Choose a valid item and quantity")
+        if snack_id in seen_ids:
+            raise HTTPException(status_code=400, detail="Each food item should appear only once")
+        seen_ids.add(snack_id)
+        snack = await tenant_db.snacks.find_one(
+            {"id": snack_id, "status": {"$ne": "inactive"}},
+            {"_id": 0, "id": 1, "name": 1, "stock_quantity": 1},
+        )
+        if not snack:
+            raise HTTPException(status_code=404, detail=f"Food item not found: {snack_id}")
+        if int(snack.get("stock_quantity", 0) or 0) < quantity:
+            raise HTTPException(status_code=409, detail=f"Insufficient stock for {snack.get('name', 'selected item')}")
+        normalized.append({"snack_id": snack_id, "quantity": quantity})
+
     timezone_token = set_current_timezone("Asia/Kolkata")
     tenant_token = set_tenant_database(tenant_db)
+    submitted = []
     try:
-        result = await legacy_club_api.add_snack_to_session(
-            session["id"],
-            legacy_club_api.SnackOrderItem(snack_id=snack_id, quantity=quantity),
-            user={"id": "table-customer", "name": "Table Customer"},
-        )
+        # Each selected item is recorded as its own pending session line so the
+        # existing stock reservation and approval lifecycle remain in force.
+        for row in normalized:
+            result = await legacy_club_api.add_snack_to_session(
+                session["id"],
+                legacy_club_api.SnackOrderItem(snack_id=row["snack_id"], quantity=row["quantity"]),
+                user={"id": "table-customer", "name": "Table Customer"},
+            )
+            submitted.append(row["snack_id"])
+    except Exception:
+        # Do not silently claim success if any line could not be added. Already
+        # submitted lines remain pending and visible for staff/customer review.
+        raise
     finally:
         reset_tenant_database(tenant_token)
         reset_current_timezone(timezone_token)
-    # The legacy session handler marks every table-customer item pending,
-    # regardless of whether it is instant or requires kitchen preparation.
-    pending_item = next((
-        item for item in (result or {}).get("snacks", [])
-        if item.get("approval_status") == "pending_approval"
-        and item.get("snack_id") == snack_id
-    ), None)
-    return {
-        "ok": True,
-        "approval_status": "pending_approval",
-        "message": "Order sent to staff for approval.",
-        "item_name": (pending_item or {}).get("name"),
-    }
+    return {"ok": True, "approval_status": "pending_approval", "submitted_items": len(submitted), "message": "Order sent to staff for approval."}
 
 
 @app.get("/api/public/table-qr/{raw_token}/qr.svg")
