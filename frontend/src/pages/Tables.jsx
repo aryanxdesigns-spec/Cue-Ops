@@ -381,6 +381,7 @@ export default function Tables() {
           {
             table_id: startModal.id,
             customer_name: form.customer_name || "",
+            customer_phone: form.customer_phone || "",
             player_names: form.player_names || [],
             player_count: Number(form.player_count || 2),
             rd_selected: Boolean(form.rd_selected),
@@ -405,6 +406,7 @@ export default function Tables() {
         const response = await api.post("/sessions/start", {
           table_id: startModal.id,
           customer_name: form.customer_name,
+          customer_phone: form.customer_phone || "",
           player_names: form.player_names || [],
           game_type: form.game_type,
           billing_mode: membershipsEnabled && form.billing_type === "membership" ? null : (form.billing_mode || null),
@@ -1108,9 +1110,10 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
     String(table.game_type || "").toLowerCase() === "ps5" ||
     String(table.table_size || "").toLowerCase() === "ps5";
   const supportedGames = isPS5 ? ["ps5"] : (table.supported_games || (table.table_size === "small" || ["pool", "mini_snooker"].includes(table.game_type) ? ["pool", "mini_snooker"] : ["snooker"]));
+  const [step, setStep] = useState(1);
   const [f, setF] = useState({
     game_type: isPS5 ? "ps5" : (supportedGames.includes("snooker") ? "snooker" : "pool"),
-    customer_name: "",
+    customer_phone: "",
     player_names: ["", ""],
     billing_type: "normal",
     billing_mode: "",
@@ -1238,14 +1241,14 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           ...f,
           game_type: gameType,
           player_names: playerNames,
-          customer_name: f.billing_type === "membership"
-            ? (f.customer_name || namedPlayers[0] || "")
-            : (namedPlayers.join(", ") || f.customer_name || ""),
+          customer_name: namedPlayers.join(", "),
+          customer_phone: String(f.customer_phone || "").trim(),
         });
       }}
       className="space-y-2.5"
       data-testid="start-session-form"
     >
+      {step === 1 && <>
       {!isPS5 && (
         <Field label="Select Game">
           <select value={f.game_type} onChange={(e) => setF({ ...f, game_type: e.target.value, billing_type: "normal", membership_id: "", player_count: 2, player_names: Array.from({ length: 2 }, (_, index) => f.player_names?.[index] || ""), duration_minutes: 30, rd_selected: false })} className="form-input" data-testid="start-game-type">
@@ -1497,6 +1500,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                               ...f,
                               membership_id: memberId,
                               customer_name: m.member_name || "",
+                              customer_phone: m.phone || "",
                               player_names: Array.from(
                                 { length: f.player_count || 1 },
                                 (_, index) => index === 0
@@ -1552,7 +1556,7 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
                   <button
                     type="button"
                     onClick={() => {
-                      setF({ ...f, membership_id: "", customer_name: "" });
+                      setF({ ...f, membership_id: "" });
                       setMembershipSearch("");
                       setShowMembershipResults(false);
                     }}
@@ -1611,6 +1615,14 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           {memberships.length === 0 && <p className="text-sm text-amber-400">No active memberships found. Add a member first.</p>}
         </div>
       )}
+      </>}
+      {step === 2 && <>
+      <div className="rounded-xl border border-green-700/30 bg-green-900/10 p-3">
+        <div className="text-xs uppercase tracking-wider text-theme-subtle">Session summary</div>
+        <div className="mt-1 font-semibold text-theme-primary capitalize">{gameType.replaceAll("_", " ")} · {f.player_count} {f.player_count === 1 ? "player" : "players"}</div>
+        <div className="text-sm text-theme-secondary">{f.billing_mode === "time_based" ? "Continue Normally" : `${f.duration_minutes} minutes`}</div>
+        <div className="text-sm text-green-400 font-semibold mt-1">{inr(previewAmount)}</div>
+      </div>
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <Field label="Player Names (optional)">
@@ -1641,16 +1653,65 @@ function StartSessionForm({ table, onSubmit, foodOrderId, pricing, managedGames 
           ))}
         </div>
       </div>
-      <button
-        type="submit"
-        disabled={(membershipAvailable && f.billing_type === "membership" && !f.membership_id) || (!(membershipAvailable && f.billing_type === "membership") && Boolean(managedGame) && (!f.billing_mode || !selectedPricingOption))}
-        data-testid="confirm-start-session"
-        className="sticky bottom-0 z-10 w-full h-11 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold shadow-[0_-8px_18px_rgba(20,20,20,0.9)]"
-      >
-        {membershipAvailable && f.billing_type === "membership"
-          ? `Start ${gameType.replaceAll("_", " ")} with Membership`
-          : `Start ${gameType.replaceAll("_", " ")} ${managedGame && f.billing_mode === "time_based" ? "Normally" : "Timer"}`}
-      </button>
+      <Field label="Contact Number (optional)">
+        <input
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          maxLength={10}
+          pattern="[6-9][0-9]{9}"
+          title="Enter a valid 10-digit Indian mobile number, or leave this field blank."
+          value={f.customer_phone || ""}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+            setF((old) => ({ ...old, customer_phone: digits }));
+          }}
+          className="form-input"
+          placeholder="10-digit mobile number"
+          data-testid="start-customer-phone"
+        />
+        <p className="mt-1 text-[11px] text-theme-subtle">Optional. Enter 10 digits if you want to save a contact number.</p>
+      </Field>
+      </>}
+      <div className="flex gap-2 sticky bottom-0 z-10 bg-[var(--surface-card)] pt-2">
+        {step === 2 && (
+          <button
+            type="button"
+            onClick={() => setStep(1)}
+            className="flex-1 h-11 rounded-xl border border-[var(--border-strong)] hover:bg-[var(--surface-hover)] text-theme-primary font-semibold"
+            data-testid="previous-start-session"
+          >
+            Previous
+          </button>
+        )}
+        {step === 1 ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              // Moving to the details step must never submit the session form.
+              e.preventDefault();
+              e.stopPropagation();
+              setStep(2);
+            }}
+            disabled={(membershipAvailable && f.billing_type === "membership" && !f.membership_id) || (!(membershipAvailable && f.billing_type === "membership") && Boolean(managedGame) && (!f.billing_mode || !selectedPricingOption))}
+            className="flex-1 h-11 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold"
+            data-testid="next-start-session"
+          >
+            Next
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={(membershipAvailable && f.billing_type === "membership" && !f.membership_id)}
+            data-testid="confirm-start-session"
+            className="flex-1 h-11 rounded-xl bg-green-700 hover:bg-green-800 disabled:opacity-40 text-white font-semibold"
+          >
+            {membershipAvailable && f.billing_type === "membership"
+              ? `Start ${gameType.replaceAll("_", " ")} with Membership`
+              : `Start ${gameType.replaceAll("_", " ")} ${managedGame && f.billing_mode === "time_based" ? "Normally" : "Timer"}`}
+          </button>
+        )}
+      </div>
       <style>{`.form-input{width:100%;height:40px;padding:7px 12px;border-radius:10px;background:#0f0f0f;border:1px solid #262626;color:#fff;outline:none}.form-input:focus{border-color:#15803d}`}</style>
     </form>
   );

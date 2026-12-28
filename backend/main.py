@@ -583,6 +583,7 @@ class CategoryIn(BaseModel):
 class SessionStart(BaseModel):
     table_id: str
     customer_name: Optional[str] = ""
+    customer_phone: Optional[str] = ""
     player_names: List[str] = Field(default_factory=list, max_length=6)
     notes: Optional[str] = ""
     billing_type: Literal["normal", "membership"] = "normal"
@@ -696,6 +697,7 @@ class FoodOrderCreate(BaseModel):
 class FoodOrderAttach(BaseModel):
     table_id: str
     customer_name: Optional[str] = ""
+    customer_phone: Optional[str] = ""
     player_names: List[str] = Field(default_factory=list, max_length=6)
     # PS5 is a valid game type when starting a session from a food order.
     game_type: Optional[str] = None
@@ -5147,6 +5149,7 @@ async def start_table_from_food_order(
             game_type=body.game_type,
             billing_mode=body.billing_mode,
             customer_name=body.customer_name or order.get("customer_name", ""),
+            customer_phone=body.customer_phone or order.get("customer_phone", ""),
             player_names=body.player_names,
             notes="",
             billing_type=body.billing_type,
@@ -6936,8 +6939,9 @@ async def start_session(body: SessionStart, user=Depends(require_permission("ses
         "customer_name": (
             (body.customer_name or ", ".join(name for name in body.player_names if name))
             if body.billing_type == "membership"
-            else (", ".join(name for name in body.player_names if name) or body.customer_name or "")
+            else (body.customer_name or ", ".join(name for name in body.player_names if name))
         ),
+        "customer_phone": (body.customer_phone or "").strip(),
         "player_names": list(body.player_names or []),
         "notes": body.notes or "",
         "billing_type": body.billing_type,
