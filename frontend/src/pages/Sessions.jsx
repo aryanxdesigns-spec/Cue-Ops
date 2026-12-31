@@ -18,6 +18,70 @@ import {
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 
+
+const DEFAULT_DATE_TIME_PREFERENCES = {
+  timezone: "Asia/Kolkata",
+  date_format: "DD/MM/YYYY",
+  time_format: "12h",
+};
+
+function formatPreferenceDate(value, preferences) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const timezone = preferences?.timezone || DEFAULT_DATE_TIME_PREFERENCES.timezone;
+  const dateFormat = preferences?.date_format || DEFAULT_DATE_TIME_PREFERENCES.date_format;
+
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date).reduce((result, part) => {
+      result[part.type] = part.value;
+      return result;
+    }, {});
+    if (dateFormat === "MM/DD/YYYY") return `${parts.month}/${parts.day}/${parts.year}`;
+    if (dateFormat === "YYYY-MM-DD") return `${parts.year}-${parts.month}-${parts.day}`;
+    if (dateFormat === "DD MMM YYYY") {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: timezone, day: "2-digit", month: "short", year: "numeric",
+      }).format(date);
+    }
+    if (dateFormat === "MMM DD, YYYY") {
+      return new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone, month: "short", day: "2-digit", year: "numeric",
+      }).format(date);
+    }
+    return `${parts.day}/${parts.month}/${parts.year}`;
+  } catch {
+    return date.toLocaleDateString();
+  }
+}
+
+
+function formatPreferenceDateTime(value, preferences) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const timezone = preferences?.timezone || DEFAULT_DATE_TIME_PREFERENCES.timezone;
+  const timeFormat = preferences?.time_format || DEFAULT_DATE_TIME_PREFERENCES.time_format;
+  try {
+    const formattedDate = formatPreferenceDate(value, preferences);
+    const formattedTime = new Intl.DateTimeFormat("en-IN", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: timeFormat !== "24h",
+    }).format(date);
+    return `${formattedDate}, ${formattedTime}`;
+  } catch {
+    return "—";
+  }
+}
+
 function elapsed(startIso, multiplier = 1) {
   const ms = (Date.now() - new Date(startIso).getTime()) * Number(multiplier || 1);
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -222,6 +286,34 @@ function countdownColor(session) {
 export default function Sessions() {
   useTranslation();
   const [sessions, setSessions] = useState([]);
+  const [dateTimePreferences, setDateTimePreferences] = useState(DEFAULT_DATE_TIME_PREFERENCES);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/settings/preferences")
+      .then(({ data }) => {
+        if (active) {
+          setDateTimePreferences({
+            ...DEFAULT_DATE_TIME_PREFERENCES,
+            ...(data || {}),
+          });
+        }
+      })
+      .catch(() => {
+        // Keep defaults if preferences cannot be loaded.
+      });
+
+    const handlePreferencesUpdated = (event) => {
+      if (event.detail) {
+        setDateTimePreferences((current) => ({ ...current, ...event.detail }));
+      }
+    };
+    window.addEventListener("cueops:preferences-updated", handlePreferencesUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("cueops:preferences-updated", handlePreferencesUpdated);
+    };
+  }, []);
   const { can, moduleEnabled } = useAuth();
   const membershipsEnabled = moduleEnabled("memberships");
   const canPause = can("sessions_pause");
@@ -865,6 +957,9 @@ export default function Sessions() {
                   <div className="text-sm text-theme-muted mt-1">
                     {s.customer_name || "Walk-in"} · {membershipsEnabled && s.billing_type === "membership" ? `${s.membership_state?.plan || "Membership"} · ${s.membership_state?.member_name || "Member"}` : s.game_timer_enabled ? `${(s.game_type || "snooker").replaceAll("_", " ")} · ${s.player_count ? `${s.player_count} players` : "Package"}${s.rd_selected ? " · R.D." : ""}` : `@${inr(s.rate_used)}/hr`}
                   </div>
+                  <div className="mt-1 text-xs text-theme-subtle">
+                    Started {formatPreferenceDateTime(s.start_time, dateTimePreferences)}
+                  </div>
                 </div>
                 <div className="text-right">
                   <div className="text-xs uppercase tracking-wider text-theme-subtle">
@@ -899,7 +994,7 @@ export default function Sessions() {
                   <span className="mx-2">·</span>
                   {Math.floor((s.membership_state?.used_seconds_today || 0) / 60)} min used of {s.membership_state?.daily_minutes || 0} min today
                   <span className="mx-2">·</span>
-                  Expires {s.membership_state?.expires_at ? new Date(s.membership_state.expires_at).toLocaleDateString("en-IN") : "—"}
+                  Expires {formatPreferenceDate(s.membership_state?.expires_at, dateTimePreferences)}
                 </div>
               )}
               <div className="p-6 grid grid-cols-3 gap-3">

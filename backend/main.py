@@ -42,11 +42,13 @@ from openpyxl.styles import Font, PatternFill, Alignment
 # In SaaS mode it must never read MONGO_URL/DB_NAME or create a legacy client.
 SAAS_MODE = os.getenv("CUEOPS_SAAS_MODE") == "1"
 if SAAS_MODE:
+    from saas_core.config import SaaSSettings
     from saas_core.database import (
         TenantDatabaseProxy, TenantMongoClientProxy, get_active_tenant_databases,
         get_database_for_club, set_tenant_database, reset_tenant_database,
-        get_platform_db,
+        get_platform_db, initialize_database, close_database,
     )
+    from saas_core.provisioning import ensure_platform_indexes
     from saas_core.tenant_context import (
         get_current_timezone, set_current_timezone, reset_current_timezone,
     )
@@ -11645,6 +11647,22 @@ async def _ps5_reservation_cutoff_worker():
 @app.on_event("startup")
 async def on_startup():
     global _ps5_no_show_task, _ps5_reservation_cutoff_task, _timer_alert_task
+
+    # SaaS startup is platform-scoped. Never run legacy tenant-proxy operations
+    # here because no tenant is bound during application startup.
+    if SAAS_MODE:
+        settings = SaaSSettings.from_env()
+        initialize_database(settings)
+        await get_platform_db().command("ping")
+        await ensure_platform_indexes()
+        await start_saas_background_workers()
+        logger.info(
+            "CueOps SaaS startup complete; platform database=%s",
+            settings.platform_db_name,
+        )
+        return
+
+    # Legacy single-club startup remains unchanged below.
     await seed()
     await db.password_reset_tokens.create_index("token_hash", unique=True, name="idx_password_reset_token_hash")
     await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0, name="ttl_password_reset_expiry")
@@ -11697,4 +11715,8 @@ async def on_shutdown():
                 await task
             except asyncio.CancelledError:
                 pass
-    client.close()
+
+    if SAAS_MODE:
+        await close_database()
+    else:
+        client.close()

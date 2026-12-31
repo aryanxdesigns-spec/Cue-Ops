@@ -43,6 +43,61 @@ import PageState from "@/components/states/PageState";
 
 const COLORS = ["#15803d", "#f59e0b", "#3b82f6", "#a855f7", "#ef4444"];
 
+const DEFAULT_DATE_TIME_PREFERENCES = {
+  timezone: "Asia/Kolkata",
+  date_format: "DD/MM/YYYY",
+  time_format: "12h",
+};
+
+function formatPreferenceDateTime(value, preferences) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  const timezone = preferences?.timezone || DEFAULT_DATE_TIME_PREFERENCES.timezone;
+  const dateFormat = preferences?.date_format || DEFAULT_DATE_TIME_PREFERENCES.date_format;
+  const timeFormat = preferences?.time_format || DEFAULT_DATE_TIME_PREFERENCES.time_format;
+
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date).reduce((result, part) => {
+      result[part.type] = part.value;
+      return result;
+    }, {});
+
+    let formattedDate = `${parts.day}/${parts.month}/${parts.year}`;
+    if (dateFormat === "MM/DD/YYYY") formattedDate = `${parts.month}/${parts.day}/${parts.year}`;
+    if (dateFormat === "YYYY-MM-DD") formattedDate = `${parts.year}-${parts.month}-${parts.day}`;
+    if (dateFormat === "DD MMM YYYY") {
+      formattedDate = new Intl.DateTimeFormat("en-GB", {
+        timeZone: timezone, day: "2-digit", month: "short", year: "numeric",
+      }).format(date);
+    }
+    if (dateFormat === "MMM DD, YYYY") {
+      formattedDate = new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone, month: "short", day: "2-digit", year: "numeric",
+      }).format(date);
+    }
+
+    const formattedTime = new Intl.DateTimeFormat("en-IN", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: timeFormat !== "24h",
+    }).format(date);
+
+    return `${formattedDate}, ${formattedTime}`;
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
+
 function StatCard({ icon: Icon, label, value, hint, accent = "green", className = "" }) {
   const accentMap = {
     green: {
@@ -184,6 +239,34 @@ export default function Dashboard() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [detailsVisible, setDetailsVisible] = useState(false);
+  const [dateTimePreferences, setDateTimePreferences] = useState(DEFAULT_DATE_TIME_PREFERENCES);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/settings/preferences")
+      .then(({ data }) => {
+        if (active) {
+          setDateTimePreferences({
+            ...DEFAULT_DATE_TIME_PREFERENCES,
+            ...(data || {}),
+          });
+        }
+      })
+      .catch(() => {
+        // Keep the safe defaults if preferences cannot be loaded.
+      });
+
+    const handlePreferencesUpdated = (event) => {
+      if (event.detail) {
+        setDateTimePreferences((current) => ({ ...current, ...event.detail }));
+      }
+    };
+    window.addEventListener("cueops:preferences-updated", handlePreferencesUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("cueops:preferences-updated", handlePreferencesUpdated);
+    };
+  }, []);
 
   // Financial details stay hidden by default. A reveal lasts for 10 seconds.
   useEffect(() => {
@@ -613,7 +696,7 @@ export default function Dashboard() {
                   </div>
 
                   <div className="text-xs text-theme-subtle mt-1">
-                    {new Date(s.start_time).toLocaleString()}
+                    {formatPreferenceDateTime(s.start_time, dateTimePreferences)}
                   </div>
                 </div>
 
